@@ -1,0 +1,189 @@
+# APIs, Eventos, Hotkeys e Schemas — StreamMedia Engine
+
+Referência completa de integrações externas do **StreamMedia Engine** (`stream-media-plugin` v1.4.5).
+
+---
+
+## 1. OBS WebSocket 5.x (`CallVendorRequest`)
+
+- **Vendor Name:** `stream_media`
+- **Endereçamento de instância:** passe `"uuid"` (UUID da instância `stream_media`) ou `"sourceName"` em `requestData`. Quando existem múltiplas instâncias e nenhum identificador é fornecido, o roteador recusa com erro para evitar ambiguidade.
+
+### 1.1 Comandos Suportados (33 comandos)
+
+| Grupo | Comando | Parâmetros principais (`requestData`) | Retorno / Efeito |
+|---|---|---|---|
+| **Vídeo** | `Play` | `uuid` | Inicia ou retoma reprodução |
+| **Vídeo** | `Pause` | `uuid` | Pausa reprodução |
+| **Vídeo** | `Stop` | `uuid` | Para reprodução (marca parada manual, bloqueando Stop Stream) |
+| **Vídeo** | `Restart` | `uuid` | Reinicia a partir de `trim_in_ms` |
+| **Vídeo** | `Seek` | `uuid`, `positionMs` | Reposiciona linha do tempo (ms) |
+| **Vídeo** | `SetVideo` | `uuid`, `filePath`, `autoplay` (opcional) | Define arquivo de mídia (vídeo ou imagem) |
+| **Vídeo** | `SetVolume` | `uuid`, `volume` (`0..100`) | Ajusta volume percentual |
+| **Vídeo** | `SetLooping` | `uuid`, `looping` (`bool`) | Liga/desliga loop individual |
+| **Vídeo** | `GetMediaStatus` | `uuid` | Retorna estado, duração, posição, tipo, velocidade, transição, trim, crossfade |
+| **Browser** | `SetOverlayVisible` | `uuid`, `visible` (`bool`) | Mostra/oculta Browser Layer sem interromper a mídia |
+| **Browser** | `SetOverlayUrl` | `uuid`, `url`, `isLocalFile` (opcional) | Altera URL externa ou arquivo HTML local |
+| **Browser** | `ReloadOverlay` | `uuid` | Recarrega Browser Layer sem cache |
+| **Browser** | `GetOverlayStatus` | `uuid` | Retorna estado, URL/arquivo, resolução, FPS, visibilidade, `reloadCount` |
+| **Automação** | `SetStopStreamOnVideoEnd` | `uuid`, `enabled` (`bool`) | Ativa/desativa encerramento automático da transmissão |
+| **Estado** | `GetStreamMediaState` | `uuid` | Estado completo: canvas, `inProgram`, `inPreview`, `activeBlockId`, `queuedNextItemId`, `resolvedNextItemId`, `resolvedNextTitle`, mídia, overlay e playlist |
+| **Playlist** | `GetPlaylist` | `uuid` | Retorna itens (incl. `itemType`, `headerCollapsed`, `blockEndAction`, `blockEndActionName`, `blockEndTargetScene`, `blockEndTargetId`, `blockSequential`, `played`, `colorTag`, `colorHex`, `note`, `speedPercent`, `transitionType`, `stillDurationMs`, `effectiveDurationMs`), `activeItemId`, `queuedNextItemId`, `sequentialPlayback`, `playlistLoop` |
+| **Playlist** | `PlayPlaylistItem` | `uuid`, `itemId` **ou** `index` (`0`-based) | Reproduz item específico com suas configurações individuais |
+| **Playlist** | `PlayItemToProgram` | `uuid`, `itemId` **ou** `index` (`0`-based) | Reproduz item específico e transiciona a cena da fonte para o Program |
+| **Playlist** | `SendToProgram` | `uuid` | Transiciona a cena da fonte para o Program |
+| **Playlist** | `NextPlaylistItem` | `uuid` | Avança para o próximo item válido (priorizando `queuedNextItemId`, pulando blocos e ausentes) |
+| **Playlist** | `PreviousPlaylistItem` | `uuid` | Volta ao item válido anterior |
+| **Playlist** | `SetPlaylistModes` | `uuid`, `sequentialPlayback` (`bool`), `playlistLoop` (`bool`) | Atualiza modos da lista |
+| **Rundown** | `SetItemPlayed` | `uuid`, `itemId`, `played` (`bool`) | Marca ou desmarca item como "Já exibido" |
+| **Rundown** | `ResetPlayed` | `uuid` | Limpa o estado "Já exibido" de toda a playlist |
+| **Rundown** | `SetItemColor` | `uuid`, `itemId`, `colorTag` (`0..5` ou `"none"/"blue"/"purple"/"red"/"green"/"amber"`) | Define cor broadcast do item |
+| **Rundown** | `SetItemNote` | `uuid`, `itemId`, `note` (`string`) | Define anotação curta do item |
+| **Rundown** | `ReorderItem` | `uuid`, `itemId`, `targetIndex` (`0`-based) | Reordena o item na playlist |
+| **Rundown** | `SetNextItem` | `uuid`, `itemId` (`""` limpa fila) | Define/cancela a fila manual *Play Next* |
+| **Rundown** | `SetItemSpeed` | `uuid`, `itemId`, `speedPercent` (`50..200`) | Ajusta velocidade de reprodução do vídeo (ao vivo se ativo) |
+| **Rundown** | `SetItemTransition` | `uuid`, `itemId`, `transitionType` (`"Crossfade"/"DipToBlack"/"SlideLeft"/"WipeLeft"` ou `0..3`), `durationMs` (`0..2000`) | Ajusta estilo e duração da transição GPU do item |
+| **Blocos / Ocorrências** | `PlayBlock` | `uuid`, `blockId` | Inicia o bloco/intervalo especificado na cena da fonte (Prévia) |
+| **Blocos / Ocorrências** | `PlayBlockToProgram` | `uuid`, `blockId` | Inicia o bloco/intervalo especificado e transiciona a cena da fonte para o Program |
+| **Blocos / Ocorrências** | `DuplicateItem` | `uuid`, `itemId` | Duplica a ocorrência com novo UUID e estado limpo (`played = false`) |
+
+### 1.2 Eventos Emitidos (`VendorEvent`)
+
+| Evento | Campos principais | Quando dispara |
+|---|---|---|
+| `MediaStateChanged` | `uuid`, `sourceName`, `state`, `filePath` | Transição de estado de mídia (`PLAYING`, `PAUSED`, `STOPPED`, `ENDED`, `ERROR`) |
+| `OverlayStateChanged` | `uuid`, `sourceName`, `visible`, `url` | Mudança de visibilidade, URL ou recarregamento do Browser Layer |
+| `AutomationTriggered` | `uuid`, `sourceName`, `state: "STOP_STREAM_REQUESTED"` | Encerramento automático da transmissão disparado com segurança |
+| `MediaCuePointReached` | `uuid`, `sourceName`, `state` (`itemId`), `message` (`remainingMs`) | Disparo único quando tempo restante atinge `cue_remaining_ms` |
+| `MediaError` | `uuid`, `sourceName`, `state: "ERROR"`, `message` | Arquivo ausente, incompatível ou falha de mídia |
+
+---
+
+## 2. Eventos JavaScript no Browser Layer (`obs-browser`)
+
+O módulo `sm_browser_layer_t` envia eventos nativos via `proc_handler_call(ph, "javascript_event", ...)` para a página HTML carregada no Browser Layer:
+
+| Evento DOM (`window`) | Frequência | Uso típico |
+|---|---|---|
+| `streammedia:state` | A cada mudança de estado ou troca de vídeo | Mostrar/ocultar lower-thirds, atualizar título do vídeo no ar |
+| `streammedia:time` | A cada ~250 ms durante `PLAYING` | Barras de progresso, contadores regressivos (`remainingMs`) |
+| `streammedia:cue` | Uma vez por reprodução ao atingir `cue_remaining_ms` | Animar vinheta de saída ou próximo assunto antes do fim do vídeo |
+
+### Exemplo de consumo em HTML/JS
+
+```javascript
+window.addEventListener("streammedia:state", (ev) => {
+  const data = ev.detail;
+  console.log("Estado:", data.state, "Título:", data.title);
+});
+
+window.addEventListener("streammedia:time", (ev) => {
+  const { positionMs, durationMs, remainingMs } = ev.detail;
+  // Atualizar contador regressivo na tela
+});
+
+window.addEventListener("streammedia:cue", (ev) => {
+  console.log("Cue Point atingido! Restam ms:", ev.detail.remainingMs);
+});
+```
+
+### Estrutura JSON do `ev.detail`
+
+```json
+{
+  "itemId": "uuid-do-item",
+  "title": "Abertura Live",
+  "filePath": "C:\\Videos\\abertura.mp4",
+  "state": "PLAYING",
+  "positionMs": 12500,
+  "durationMs": 60000,
+  "remainingMs": 47500,
+  "trimInMs": 2000,
+  "trimOutMs": 55000,
+  "loop": false,
+  "progress": 0.1981,
+  "note": "Bloco 1",
+  "colorTag": 1,
+  "colorHex": "#3b82f6",
+  "inProgram": true,
+  "nextTitle": "Matéria Principal"
+}
+```
+
+### Templates Prontos (`data/templates/`) & Painel Web Remoto (`data/remote/`)
+
+- `data/templates/lower-third.html`: lower-third broadcast reativo a `streammedia:state` (`title`, `note`, `colorHex`, `inProgram`).
+- `data/templates/progress-bar.html`: barra de progresso + contagem regressiva reativa a `streammedia:time` / `streammedia:cue`.
+- `data/templates/cue-countdown.html`: badge de contagem regressiva que aparece apenas ao disparar `streammedia:cue`.
+- `data/remote/index.html`: painel web remoto autocontido (sem CDN, autenticação SHA-256 compatível com rede local HTTP) conectado diretamente ao `obs-websocket 5.x` (`ws://<host>:4455`), com controles de blocos (`▶` / `PGM`), próximo item automático (`NEXT`), contador restante do bloco (`Bloco: -MM:SS`) e progresso (`2/5 · 01:45`), aberto pela Dock em `⋯ → Abrir Painel Remoto (Web)...`.
+
+---
+
+## 3. Atalhos Nativos do OBS (17 Frontend Hotkeys)
+
+Registrados em `src/plugin-main.cpp` via `obs_hotkey_register_frontend` e configuráveis em **Configurações → Teclas de Atalho** no OBS Studio (executados sempre na thread `OBS_TASK_UI`):
+
+| Identificador interno | Ação |
+|---|---|
+| `sm_play_pause` | Alternar Play / Pause na cena editável |
+| `sm_stop` | Parar reprodução |
+| `sm_restart` | Reiniciar vídeo atual (em `trim_in_ms`) |
+| `sm_next` | Próximo vídeo válido da lista |
+| `sm_previous` | Vídeo válido anterior da lista |
+| `sm_toggle_overlay` | Alternar visibilidade do Browser Layer |
+| `sm_reload_overlay` | Recarregar Browser Layer |
+| `sm_play_item_1` … `sm_play_item_10` | Tocar diretamente os itens `#1` a `#10` da lista da cena |
+
+---
+
+## 4. Schemas de Persistência JSON
+
+### 4.1 Playlist Export/Import (`.json`)
+
+Gerado por `sm_playlist_export_to_file()` e lido por `sm_playlist_import_from_file()`:
+
+```json
+[
+  {
+    "id": "uuid-item",
+    "title": "Vinheta Principal",
+    "file_path": "C:\\Videos\\vinheta.mp4",
+    "volume_percent": 100.0,
+    "loop": false,
+    "scale_mode": 0,
+    "end_behavior": 0,
+    "stop_stream_on_end": false,
+    "trim_in_ms": 0,
+    "trim_out_ms": 0,
+    "crossfade_ms": 500,
+    "target_scene_on_end": "Cena Camera",
+    "cue_remaining_ms": 3000,
+    "cue_show_overlay": true,
+    "use_custom_overlay": false,
+    "overlay_visible": true,
+    "overlay_is_local_file": false,
+    "overlay_url": "",
+    "overlay_local_file": ""
+  }
+]
+```
+
+Valores de enum:
+- `scale_mode`: `0` = `FIT`, `1` = `COVER`, `2` = `STRETCH`
+- `end_behavior`: `0` = `SM_END_FREEZE_LAST_FRAME` (Congelar), `1` = `SM_END_CLEAR_SCREEN` (Limpar)
+
+### 4.2 Configuração Global (`stream-media-config.json`)
+
+Salva em `%APPDATA%\obs-studio\plugin_config\stream-media-plugin\stream-media-config.json`:
+
+```json
+{
+  "drop_mode": 0,
+  "preview_drop_action": 1,
+  "prefer_stream_media": true,
+  "safety_strict_mode": true
+}
+```
+
+- `drop_mode`: `0` = `SM_DROP_MODE_STREAM_MEDIA_DEFAULT`, `1` = `SM_DROP_MODE_PRESERVE_OBS`, `2` = `SM_DROP_MODE_ASK`
+- `preview_drop_action`: `0` = `SM_PREVIEW_DROP_ADD_AND_PLAY`, `1` = `SM_PREVIEW_DROP_ADD_ONLY` (**padrão**)

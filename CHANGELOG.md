@@ -1,0 +1,153 @@
+# Changelog — StreamMedia Engine
+
+Todas as alterações relevantes do **StreamMedia Engine** (`stream-media-plugin`) são documentadas neste arquivo.
+
+O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
+
+---
+
+## [1.4.5] — 2026-11-22
+
+### Adicionado & Melhorado
+- **Redesign Completo das Janelas & Modais (`v1.4.2`–`v1.4.4`)**:
+  - Janela unificada **Configurações da Fonte (`[⚙ Fonte]`)** em 4 abas (*Perfil & Comportamento*, *Padrões de Novos Itens*, *Pasta Monitorada* e *Browser Layer Base*), com opção para aplicar padrões a todos os itens existentes em 1 clique.
+  - Modal **Configurar Vídeo / Mídia** com cabeçalho identidade sempre visível no topo, mini-preview GPU com botões de salto rápidos (`⇥ In`, `⇥ Cue`, `⇥ Out - 3s`), botão **`Abrir HTML`** e navegação **`◀ Anterior` / `Próximo ▶`** in-place sem fechar a janela.
+  - **Dock Compact Pro & Evoluções UI/UX**: movimentação atômica de blocos inteiros (`sm_playlist_move_block`), drop externo direcionado sobre blocos, contador `2/5 · 01:45` e botão `+` nos cabeçalhos, contagem regressiva do bloco (`Bloco: -MM:SS`) no Player Card, timer clicável/responsivo, rolagem horizontal em abas, atalho 1-clique de Modo/Fixar (`📌`), botão rápido de renomear (`✎`) e auto-scroll inteligente para o item ativo.
+- **Produtividade por Teclado & Ações em Bloco (`v1.4.5`)**:
+  - Navegação na Dock por teclado (`↑`/`↓`, `Shift+↑`/`↓` para múltipla seleção, `Alt+↑`/`↓` para mover, `Ctrl+A`, `Ctrl+E`, `F2`, `Delete`).
+  - Submenu **`Mover para o bloco ▸`** no menu de contexto de itens/lote e novas ações no menu do bloco (*Selecionar todos os itens deste bloco* e *Resetar exibidos deste bloco*).
+  - **Painel Web Remoto & WebSocket (`v1.4.5`)**: `GetStreamMediaState` passa a exportar `activeBlockId`, `resolvedNextItemId` e `resolvedNextTitle`, e [data/remote/index.html](data/remote/index.html) exibe `NEXT` automático, `Bloco: -MM:SS` e contador `2/5 · 01:45` nos cabeçalhos.
+
+### Corrigido
+- **Remoção segura de blocos (`v1.4.5`)**: remover um cabeçalho com vídeos filhos agora pergunta entre remover apenas o separador ou remover o bloco inteiro com seus vídeos (evitando fusões acidentais).
+- **Consistência de seleção & bloco ativo**: `Shift+Clique` e `Ctrl+A` ignoram cabeçalhos de bloco durante seleção em lote, e `active_block_id_` é recalculado automaticamente após mover, reordenar ou remover itens/blocos.
+- **Engine & Studio Mode**: transição `PGM`/`→ Program` resiliente via UUID mesmo com cena renomeada, preservação de overlay personalizado durante atualizações no OBS, proteção contra reentrância em mutex e Watch Folder multi-fonte em segundo plano.
+
+---
+
+## [1.4.0] — 2026-11-22
+
+### Adicionado
+- **Múltiplas Fontes Independentes & 3 Modos de Operação da Dock (`Automático`, `Fixo`, `Abas`)**:
+  - Novo **Modo Abas** com barra compacta no topo da Dock, aba dinâmica `Auto` opcional à esquerda, abas fixadas apontando para uma **Fonte completa** ou para um **Bloco/Intervalo específico**, indicador **Mini-Tally** em tempo real (`🔴`/`🟠`/`🟢`) em cada aba, menu `[+]` para fixar abas ou criar novas fontes nomeadas em qualquer cena do OBS, menu de contexto nas abas (Renomear, Configurar Fonte, Duplicar, Mover, Fechar) e recuperação elegante (*Reconectar / Fechar*) caso uma fonte seja removida.
+  - Resolução resiliente por `source_uuid` caso o usuário renomeie a cena no OBS.
+- **Blocos Executáveis / Múltiplos Intervalos (`Intervalo 1`, `Intervalo 2`, `Intervalo 3`)**:
+  - Os separadores (`SM_ITEM_HEADER`) agora possuem botões **`▶`** (Tocar Bloco no Preview), **`PGM`** (Tocar Bloco no Program) e **`⚙`** (Configurar Bloco), além de duração parcial e contador de tempo restante do bloco no rodapé.
+  - **Isolamento automático de blocos (`isolate_blocks = true`)**: ao terminar o último vídeo de um bloco, a reprodução nunca vaza automaticamente para o bloco seguinte.
+  - **7 ações configuráveis ao finalizar cada bloco**: *Parar completamente*, *Repetir bloco em loop*, *Parar e preparar 1º item (Cue)*, *Reproduzir 1º item (Abertura) uma vez e parar* (com trava anti-loop), *Trocar para outra cena* (incluindo `(Voltar para cena anterior)`), *Tocar outro bloco ou item* e *Encerrar transmissão (Stop Stream)* (obedecendo todas as regras de segurança).
+- **Ocorrências Independentes & Repetição Intencional de Vídeos**:
+  - Diálogo de confirmação ao adicionar um vídeo já presente na sequência (`"Este vídeo já foi adicionado à sequência. Deseja adicioná-lo novamente?"` -> `Adicionar novamente` / `Cancelar`, e variante em lote `Adicionar todos` / `Ignorar repetidos` / `Cancelar`), com política configurável por fonte (`Perguntar`, `Ignorar`, `Permitir`).
+  - Chip visual de ocorrência (`#1`, `#2`) para arquivos repetidos, atalho **`F2`** e menu de contexto para **`Renomear ocorrência...`** (ex.: *Abertura* / *Encerramento*) e **`Duplicar ocorrência`**, além do submenu **`Reutilizar mídia desta fonte`** no botão `+ Adicionar ▾`.
+- **Templates Reutilizáveis de Bloco**:
+  - Salve qualquer bloco/intervalo como template global (*Salvar como Template...*), insira novos blocos prontos em 1 clique com UUIDs independentes e estado limpo (`played = false`), duplique blocos existentes e gerencie templates no modal dedicado.
+- **Configurações Independentes por Fonte (`[⚙ Fonte]`)**:
+  - Modal dedicado com presets de finalidade (**Matérias / Individual**, **Intervalos / Sequências**, **Personalizado**), política individual ao sair da cena (*Herdar global*, *Parar*, *Pausar mantendo posição*, *Continuar em segundo plano*), isolamento de blocos, política de repetidos e valores padrão para novos itens (escala, fim de vídeo, transição, crossfade e cena destino).
+- **WebSocket 5.x (33 comandos) & Painel Web Remoto**:
+  - Novos comandos `PlayBlock`, `PlayBlockToProgram` e `DuplicateItem`, metadados de bloco no `GetPlaylist` e botões `▶` / `PGM` nos cabeçalhos de bloco no Painel Web Remoto (`data/remote/index.html`).
+
+---
+
+## [1.3.0] — 2026-11-22
+
+### Adicionado
+- **Dock Pro & Ergonomia em Larguras Estreitas**:
+  - Títulos com elipse limpa (`sm_elided_label_t`), ações da linha (`👁 ⚙ ×`) exibidas sob demanda no hover (configurável em *Aparência da Dock*) e **tooltip rico** com arquivo, duração efetiva, corte, velocidade, transição, ação ao terminar e anotação.
+  - **Atualização incremental in-place** dos cards da playlist: chegadas de miniaturas/durações, alternância de *Já exibido*, *NEXT* e mudança de Tally atualizam os widgets existentes sem destruir a lista nem perder a posição do scroll.
+  - **Separadores / Blocos de Rundown recolhíveis**: organize listas grandes em blocos (`▾ BLOCO 1 — MATÉRIAS`) com cor de destaque, soma automática da duração parcial do bloco e suporte a arraste (Drag & Drop), ignorados automaticamente na reprodução sequencial.
+  - **Indicador `NEXT` & *Play Next* (fila manual)**: defina qualquer mídia como próxima pelo menu de contexto (`Definir como próximo`), exibindo chip ciano `NEXT` no card e linha compacta `A seguir: <título>` no Player Card (com prioridade acima do sequencial).
+  - **Timeline visual de Trim & Cue**: os sliders do Player Card, Monitor de Prévia (Cue) e Trim Visual pintam regiões escurecidas fora de `[Trim In, Trim Out]`, colchetes verticais e marcador amarelo no ponto de `Cue Point`.
+  - **Filtros rápidos na linha da busca**: botão toggle **`Pendentes`** (ocultar itens já exibidos) e filtro por **cor de identificação** sem ocupar altura extra.
+  - **Auto-ocultar inteligente de `Overlay / Reload`**: a linha do Browser Layer no Player só aparece quando há URL/arquivo HTML configurado na fonte ou em algum item da playlist.
+  - **Voltar para cena anterior (`__previous_scene__`)**: nova opção no topo de *Trocar cena ao terminar* (e em *Editar em lote*) retornando automaticamente para a cena anterior do Program.
+  - **Relocalização inteligente em lote**: ao relocalizar um arquivo ausente, o plugin detecta automaticamente outros itens ausentes na mesma pasta nova e oferece relocalizar todos com 1 clique.
+  - **Cache persistente de miniaturas e durações em disco (`thumb_cache/`)**: até 500 entradas validadas por `tamanho + data de modificação`, tornando a abertura do OBS praticamente instantânea mesmo em pastas de rede (limpo automaticamente ao usar *Reverificar arquivos*).
+- **Suporte a Imagens / Cartelas (`image_source`) na Playlist**:
+  - Adicione `.png`, `.jpg`, `.jpeg`, `.webp` e `.bmp` via `+ Adicionar`, arraste na Dock ou Watch Folder (mantendo o arraste de imagens no Preview do OBS no comportamento nativo).
+  - Duração configurável por cartela (`0 s` = manual/infinito `∞`, ou tempo fixo com contagem regressiva e disparo de automações/próximo item) + chip `IMG`.
+- **4 Transições GPU & Velocidade de Reprodução (`50%–200%`)**:
+  - Shader GPU expandido com **`Crossfade`**, **`Dip to Black`**, **`Slide (deslizar)`** e **`Wipe suave`** operando entre Vídeo ↔ Vídeo, Vídeo ↔ Imagem e Imagem ↔ Imagem.
+  - Controle de velocidade (`50%–200%` com presets `0.5× / 1.0× / 1.25× / 1.5× / 2.0×`) em *Configurar Vídeo* e *Editar em lote*, com ajuste automático da duração efetiva e da contagem regressiva.
+- **Pasta Monitorada (`Watch Folder`) por Fonte**:
+  - Configure uma pasta monitorada no menu `⋯` da Dock com verificação de estabilidade de tamanho (`~1,5 s`), importando vídeos e/ou imagens apenas após o fim da cópia/exportação sem nunca interromper a reprodução no ar, com badge clicável `WF:` no rodapé.
+- **3 Templates Prontos de Browser Layer (`data/templates/`)**:
+  - `lower-third.html`, `progress-bar.html` e `cue-countdown.html` selecionáveis em 1 clique em *Configurar Vídeo → Automação & Browser Layer* e nas *Propriedades da Fonte*, alimentados por eventos `streammedia:*` enriquecidos (`note`, `colorTag`, `colorHex`, `inProgram`, `nextTitle`).
+- **OBS WebSocket 5.x Pro (30 comandos)**:
+  - 8 novos comandos no vendor `stream_media`: `SetItemPlayed`, `ResetPlayed`, `SetItemColor`, `SetItemNote`, `ReorderItem`, `SetNextItem`, `SetItemSpeed` e `SetItemTransition`, além de `GetStreamMediaState` e `GetPlaylist` enriquecidos com `inProgram`, `inPreview`, `queuedNextItemId`, `itemType`, `played`, `colorTag`, `colorHex`, `note`, `speedPercent`, `transitionType`, `stillDurationMs` e `effectiveDurationMs`.
+- **Painel Web Remoto Autocontido (`data/remote/index.html`)**:
+  - Interface responsiva (celular, tablet ou 2º monitor) sem dependências externas/CDN, conectada nativamente ao `obs-websocket 5.x` com autenticação SHA-256 (inclusive em rede local HTTP), Tally ao vivo (`PGM`/`PRV`), transporte, rundown com blocos/cores e atalho **`Abrir Painel Remoto (Web)...`** no menu `⋯` da Dock.
+
+---
+
+## [1.2.5] — 2026-11-22
+
+### Adicionado
+- **Duração efetiva na lista & Rodapé do Rundown**: cada card da playlist exibe sua duração efetiva (`MM:SS`, descontando `Trim In/Out`), e o rodapé da Dock mostra **`Total: MM:SS · Restante: MM:SS`** (somando apenas os itens ainda não exibidos) — ambos com toggle em *Aparência da Dock*.
+- **Miniaturas (Thumbnails) em background (`48×27 px`)**: geradas de forma assíncrona via APIs nativas do Windows Shell (sem dependência de DLLs do FFmpeg — compatível com OBS 30, 31, 32, 33+), ativas por padrão na densidade *Confortável* e ocultas automaticamente na densidade *Compacta* ou pelo toggle em *Aparência da Dock*.
+- **Verificação assíncrona de arquivos (NAS / rede)**: existência em disco, duração e miniatura rodam em um worker dedicado em background com cache em memória (zero travamentos na UI thread mesmo com listas em pastas de rede) + opção **Reverificar arquivos** no menu `⋯`.
+- **Estado "Já exibido" (`✓`)**: marcado automaticamente somente quando o vídeo toca no **Program** (nunca apenas na Prévia), com check discreto `✓`, título esmaecido, opção no clique direito e **Resetar vídeos exibidos** no menu `⋯`.
+- **Ações em lote (Multi-seleção `Ctrl` / `Shift`)**: ao selecionar 2 ou mais vídeos, surge a barra contextual (`N selecionados · Editar em lote · Remover · Limpar seleção`) com modal de edição em lote (checkboxes individuais para Escala, Fim do vídeo, Crossfade, Cor, Anotação e Estado Exibido).
+- **Cores Broadcast & Anotação curta por item**: 6 cores pré-definidas (Sem cor, Azul = Matéria, Roxo = Vinheta, Vermelho = Comercial, Verde = Ao Vivo/Link, Âmbar = Destaque) na borda esquerda do card + chip de anotação curta, editáveis via *Configurar Vídeo*, edição em lote ou clique direito.
+- **Menu de Contexto completo (clique direito)**: nos cards (ícones + textos curtos: Prévia, Program, Cue, Mover topo/fim, Exibido, Cor, Abrir pasta, Relocalizar, Configurar, Remover) e na área vazia da lista (`+ Adicionar`, `Selecionar todos`, `Resetar exibidos`, `Reverificar arquivos`, `Limpar lista`).
+- **Evolução da janela *Configurar Vídeo***: cabeçalho rico com miniatura `64×36` + duração + tamanho em MB, botões segmentados visuais (`FIT / COVER / STRETCH` e `Congelar / Limpar`), bolinhas clicáveis de cor, indicador `•` nas abas com ajustes ativos e rodapé simplificado apenas com **Restaurar padrões**, **Cancelar** e **Salvar** (removido *Salvar e tocar* para evitar disparos acidentais ao vivo).
+- **Botão Play/Pause na linha da playlist**: clicar em `▶` no vídeo ativo alterna entre **Pausar (`⏸`)** e **Retomar (`▶`)** em vez de reiniciar do zero, com atualização do ícone em tempo real.
+
+### Alterado / Corrigido
+- **Volume principal centralizado no Audio Mixer do OBS**: removidos os controles redundantes de volume dos vídeos (slider `Vol` na Dock, tag `%` nos cards, *Configurar Vídeo*, *Edição em lote* e Propriedades da fonte) com ganho unitário (`100%`) enviado diretamente ao Audio Mixer nativo do OBS — mantendo o **Medidor VU na Dock** e o **volume local do fone no Monitor de Prévia (Cue)**.
+- **Estabilidade dos botões da lista de vídeos**: corrigido loop infinito de re-enfileiramento no cache de miniaturas (quando um arquivo não possuía miniatura do Shell) e proteção contra destruição de widgets durante cliques, menus de contexto e modais de confirmação (*Remover* / *Relocalizar* / *Configurar*), preservando a posição do scroll e evitando roubo de foco de teclado (`Espaço`).
+
+---
+
+## [1.2.0] — 2026-11-21
+
+### Adicionado
+- **Audio Mixer nativo do OBS (`OBS_SOURCE_AUDIO`)**: a fonte `StreamMedia` agora aparece diretamente no Audio Mixer do OBS com fader, mudo, medidor VU nativo, filtros de áudio, faixas 1–6 e **Propriedades de Áudio Avançadas (Retorno / Monitoramento)** usando encaminhamento zero-copy via `obs_source_output_audio()`.
+- **Migração automática de faixas de áudio (`sm_load`)**: fontes salvas em versões anteriores sem faixas atribuídas recebem automaticamente faixas 1–6 (`0x3F`), evitando o aviso *Unassigned*.
+- **Modal de Configurações Globais em 4 abas** (`Geral`, `Aparência da Dock`, `Drag & Drop`, `Áudio`) com botão **Restaurar padrões**, acessível pelo botão `⚙` no cabeçalho da Dock.
+- **Personalização completa da Dock**: toggles individuais para exibir/ocultar cada elemento (Player, `→ Program`, Volume, Overlay/Recarregar, VU, Contagem regressiva, Modos da lista, Busca rápida, Exportar/Importar, Numeração `01, 02...`, botão `PGM`, Metadados, Monitor de Prévia Cue), densidade configurável (**Confortável** / **Compacta**) e presets rápidos (**Completo** e **Compacto Ao Vivo**).
+- **Evolução Visual *Broadcast Studio Moderno* na Dock**: Tally visual real no Player (`PGM` vermelho no Program, `PRV` verde/âmbar na Prévia), tipografia tabular monospace em tempos/contagem, sliders finos clicáveis, barra de ferramentas consolidada em 1 linha com menu `⋯`, cards de rundown com índice monospace `01, 02...`, chips coloridos (`TRIM`, `FADE`, `LOOP`, `OVL`, `END LIVE`), barra de progresso de `2px` no item ativo e destaque visual ao arrastar (Drag & Drop).
+- **Monitor de Prévia (`PRV · CUE`) embutido na Dock**: pré-visualize outro vídeo da mesma playlist em GPU nativo (`obs_display_create`) enquanto um vídeo toca ao vivo no Program, com scrub, Play/Pause, escuta local opcional no fone (`🎧` com `mixers = 0`, zero risco de vazamento para a live), controle de volume global persistente e botão **`→ PGM (Take)`** (100% desligável nas Configurações Globais ou via flag CMake `SM_ENABLE_CUE_PREVIEW`).
+- **Nova janela *Configurar Vídeo* em 3 abas**: *Vídeo & Reprodução*, *Corte (Trim) & Cue* (com **Mini-Preview GPU sob demanda**, **Marcar In**, **Marcar Out**, **Testar Corte**, escuta `🎧` e duração efetiva calculada) e *Automação & Browser Layer*, com cabeçalho de status do arquivo + **Abrir pasta**, presets rápidos de Crossfade (`0 / 300 / 500 / 1000 ms`), validação silenciosa inline e botão **Restaurar padrões**.
+- **Clique direto nas barras de progresso e volume**: todos os sliders da Dock, Prévia e Configurar Vídeo agora saltam diretamente para o ponto clicado (além de suportar arrastar).
+- **Contagem regressiva (`-MM:SS`)** no card *No Ar* respeitando `Trim Out`, com alertas visuais configuráveis (amarelo nos últimos `15s` e vermelho nos últimos `5s` por padrão).
+- **Seletores de Cena e Fonte na Dock**: filtro exibindo apenas cenas com fontes `StreamMedia` (além de *Auto*), persistência da cena/fonte escolhida entre reinícios do OBS e estado vazio limpo com CTA (**+ Criar StreamMedia** e **+ Criar e adicionar vídeos...**).
+- **Reordenação por Drag & Drop nas linhas da playlist**, **barra de busca/filtro rápido** e **atalhos de teclado na Dock** (`Delete`, `Enter`, `Espaço`, configuráveis).
+- **Duplo clique em item da lista → Program** (configurável para Prévia).
+- **Prevenção de vídeos duplicados** na lista (normalizando barras e maiúsculas/minúsculas) com aviso silencioso.
+- **Modais silenciosos de confirmação** para ações destrutivas (**Limpar lista** e **Remover item**), sem som de alerta do Windows e com o botão **Confirmar** pré-selecionado para confirmação rápida com `Enter`.
+- **Ciclo de vida Program vs. Prévia**: parada automática ao sair do Program ou da Prévia (`stop_on_scene_leave`, ativada por padrão) e bloqueio de loop infinito e automações de fim de vídeo enquanto estiver apenas em Prévia.
+- **Áudio avançado**: Anti-pop fade configurável (`0..300 ms`) no encaminhamento de áudio e encaminhamento opcional de áudio da Browser Layer para o Audio Mixer do OBS (zero custo quando desligado).
+- **Hotkeys `#1..#10` configuráveis** (tocar na Prévia ou enviar direto ao Program).
+- **OBS WebSocket 5.x (22 comandos)**: adicionados `PlayItemToProgram` e `SendToProgram`.
+
+### Corrigido
+- **Persistência de posição/visibilidade da Dock**: registro movido para `obs_module_post_load()` antes do `restoreState()` do OBS, mantendo a Dock aberta e acoplada no mesmo local ao reiniciar o OBS.
+- **VU Meter da Dock**: captura direta lock-free em escala dB (`-60 dB` a `0 dB`) com decaimento suave e atualização a cada `100 ms`.
+- **Responsividade da Dock**: layout otimizado para larguras estreitas sem corte lateral de botões, combos ou títulos longos.
+- **Suporte completo UTF-8 para nomes de arquivo no Windows**: vídeos com caracteres coreanos, japoneses, chineses, emojis ou acentos não geram mais falso positivo de *"Arquivo ausente"*.
+- **Limpeza ao remover vídeo ativo ou limpar a lista**: para e limpa ambos os slots de vídeo e restaura a `Browser Layer` para a configuração base da fonte (sem contaminar a configuração salva ao reiniciar o OBS).
+
+---
+
+## [1.1.0] — 2026-04-01
+
+### Adicionado
+- **Double-buffering + Crossfade GPU**: dois slots privados `ffmpeg_source` com promoção sem quadros pretos e shader GPU inline `Fade` (`0..2000 ms`).
+- **Trim In / Trim Out**: corte não-destrutivo por vídeo (`trim_in_ms`, `trim_out_ms`).
+- **17 Hotkeys nativas do OBS** (`obs_hotkey_register_frontend`).
+- **Exportar / Importar lista JSON** (Substituir ou Anexar).
+- **Troca automática de cena ao terminar** (`target_scene_on_end`) com prioridade `Stop Stream > Switch Scene > Sequential Next`.
+- **Cue Point por tempo restante** (`cue_remaining_ms`, `cue_show_overlay`) com eventos WebSocket e JavaScript (`streammedia:state`, `streammedia:time`, `streammedia:cue`).
+- **Detecção de arquivos ausentes** (`⚠ Arquivo ausente`) com botão **Relocalizar...** e skip automático na reprodução sequencial.
+- **Modo Estúdio (`Studio Mode`)**: botões `PGM` e `→ Program`, resolução pela cena de Prévia e proteção contra interrupção ao adicionar/editar itens.
+- **UI compatível com tema `Yami`**: ícones vetoriais HiDPI (`QPainter`) e botões compactos sem clipping.
+- **CI/CD & Assinatura Windows**: workflow GitHub Actions e script Authenticode condicional.
+
+---
+
+## [1.0.0] — 2026-03-01
+
+### Adicionado
+- Primeira versão estável do **StreamMedia Engine** (`stream_media`) para OBS Studio 31+ (C++20 / Qt6).
+- Fonte composta com player de vídeo (`FIT` / `COVER` / `STRETCH`, `Congelar` / `Limpar`), camada HTML transparente (`Browser Layer`), automação segura de encerramento de transmissão (`Stop Stream`), Drag & Drop na pré-visualização e Dock Qt.
+- Integração **OBS WebSocket 5.x** (vendor `stream_media`, 20 comandos iniciais) e 6 suítes de testes unitários standalone (`CTest`).
+- Instalador Windows 64-bit (Inno Setup 6) com suporte a OBS padrão e OBS Portable.
