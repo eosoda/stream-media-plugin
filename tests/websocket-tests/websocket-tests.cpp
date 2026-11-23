@@ -1,0 +1,675 @@
+/*
+StreamMedia Engine - WebSocket API Unit Tests
+*/
+
+#include "automation/stream-automation.h"
+#include "browser/browser-layer.h"
+#include "canvas/canvas-manager.h"
+#include "video/video-engine.h"
+#include "websocket/websocket-api.h"
+
+#include <iostream>
+#include <string>
+#include <vector>
+
+using namespace sm;
+
+#define SM_CHECK(expr)                                                                                               \
+	do {                                                                                                         \
+		if (!(expr)) {                                                                                       \
+			std::cerr << "[FAIL] " << __FILE__ << ":" << __LINE__ << " -> " << #expr << "\n";           \
+			return 1;                                                                                    \
+		}                                                                                                    \
+	} while (false)
+
+namespace {
+
+class mock_ws_instance_t final : public sm_ws_target_t {
+public:
+	mock_ws_instance_t(std::string uuid, std::string name) : uuid_(std::move(uuid)), name_(std::move(name))
+	{
+		video_.set_check_disk_exists(false);
+		video_.set_media_dimensions_for_test(1920, 1080, 120000);
+	}
+
+	std::string uuid() const override { return uuid_; }
+	std::string source_name() const override { return name_; }
+
+	void seed_playlist(std::vector<sm_playlist_item_t> items) { playlist_ = std::move(items); }
+
+	bool ws_play() override { return video_.play(); }
+	bool ws_pause() override { return video_.pause(); }
+	bool ws_stop() override
+	{
+		automation_.on_manual_stop();
+		return video_.stop();
+	}
+	bool ws_restart() override
+	{
+		automation_.on_restarting();
+		return video_.restart();
+	}
+	bool ws_seek(int64_t position_ms) override { return video_.seek(position_ms); }
+	bool ws_set_video(const std::string &file_path, bool has_autoplay, bool autoplay) override
+	{
+		if (has_autoplay) {
+			sm_video_settings_t s;
+			s.file_path = file_path;
+			s.autoplay = autoplay;
+			video_.apply_settings(s);
+			return video_.get_status().state != sm_playback_state_t::SM_MEDIA_STATE_ERROR;
+		}
+		return video_.set_file(file_path);
+	}
+	bool ws_set_volume(double volume_percent) override
+	{
+		video_.set_volume(volume_percent);
+		return true;
+	}
+	bool ws_set_looping(bool looping) override
+	{
+		automation_.set_looping(looping);
+		video_.set_loop(looping);
+		return true;
+	}
+	sm_video_status_t ws_get_media_status() const override { return video_.get_status(); }
+
+	bool ws_set_overlay_visible(bool visible) override
+	{
+		browser_.set_visible(visible);
+		return true;
+	}
+	bool ws_set_overlay_url(const std::string &url, bool has_is_local, bool is_local_file) override
+	{
+		browser_.set_url(url, has_is_local && is_local_file);
+		return true;
+	}
+	bool ws_reload_overlay() override { return browser_.reload(); }
+	sm_browser_status_t ws_get_overlay_status() const override { return browser_.get_status(); }
+
+	bool ws_set_stop_stream_on_video_end(bool enabled) override
+	{
+		automation_.set_stop_stream_on_video_end(enabled);
+		return true;
+	}
+	sm_stream_media_state_t ws_get_full_state() const override
+	{
+		sm_stream_media_state_t st;
+		st.instance_uuid = uuid_;
+		st.source_name = name_;
+		st.canvas_width = canvas_.width();
+		st.canvas_height = canvas_.height();
+		st.stop_stream_on_video_end = automation_.stop_stream_on_video_end();
+		st.media = video_.get_status();
+		st.overlay = browser_.get_status();
+		st.playlist = playlist_;
+		st.active_item_id = active_item_id_;
+		st.queued_next_item_id = queued_next_item_id_;
+		st.in_program = in_program_;
+		st.in_preview = in_preview_;
+		st.sequential_playback = sequential_playback_;
+		st.playlist_loop = playlist_loop_;
+		return st;
+	}
+
+	std::vector<sm_playlist_item_t> ws_get_playlist() const override { return playlist_; }
+	std::string ws_get_active_item_id() const override { return active_item_id_; }
+	std::string ws_get_queued_next_item_id() const override { return queued_next_item_id_; }
+	bool ws_get_sequential_playback() const override { return sequential_playback_; }
+	bool ws_get_playlist_loop() const override { return playlist_loop_; }
+
+	bool ws_play_playlist_item(const std::string &item_id, int index) override
+	{
+		if (!item_id.empty()) {
+			for (const auto &it : playlist_) {
+				if (it.id == item_id) {
+					active_item_id_ = it.id;
+					return video_.set_file(it.file_path);
+				}
+			}
+			return false;
+		}
+		if (index >= 0 && index < static_cast<int>(playlist_.size())) {
+			active_item_id_ = playlist_[static_cast<size_t>(index)].id;
+			return video_.set_file(playlist_[static_cast<size_t>(index)].file_path);
+		}
+		return false;
+	}
+
+	bool ws_play_playlist_item_to_program(const std::string &item_id, int index) override
+	{
+		const bool ok = ws_play_playlist_item(item_id, index);
+		if (ok)
+			++program_transitions_;
+		return ok;
+	}
+
+	bool ws_send_to_program() override
+	{
+		++program_transitions_;
+		return true;
+	}
+
+	int program_transitions() const { return program_transitions_; }
+
+	bool ws_next_playlist_item() override
+	{
+		if (playlist_.empty())
+			return false;
+		int cur = -1;
+		for (int i = 0; i < static_cast<int>(playlist_.size()); ++i) {
+			if (playlist_[static_cast<size_t>(i)].id == active_item_id_) {
+				cur = i;
+				break;
+			}
+		}
+		const int next = (cur + 1 < static_cast<int>(playlist_.size())) ? (cur + 1) : 0;
+		return ws_play_playlist_item("", next);
+	}
+
+	bool ws_previous_playlist_item() override
+	{
+		if (playlist_.empty())
+			return false;
+		int cur = 0;
+		for (int i = 0; i < static_cast<int>(playlist_.size()); ++i) {
+			if (playlist_[static_cast<size_t>(i)].id == active_item_id_) {
+				cur = i;
+				break;
+			}
+		}
+		const int prev = (cur > 0) ? (cur - 1) : static_cast<int>(playlist_.size()) - 1;
+		return ws_play_playlist_item("", prev);
+	}
+
+	bool ws_set_playlist_modes(bool has_sequential, bool sequential, bool has_loop, bool playlist_loop) override
+	{
+		if (has_sequential)
+			sequential_playback_ = sequential;
+		if (has_loop)
+			playlist_loop_ = playlist_loop;
+		return true;
+	}
+
+	bool ws_set_item_played(const std::string &item_id, bool played) override
+	{
+		for (auto &it : playlist_) {
+			if (it.id == item_id) {
+				it.played = played;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool ws_reset_played() override
+	{
+		for (auto &it : playlist_)
+			it.played = false;
+		return true;
+	}
+
+	bool ws_set_item_color(const std::string &item_id, sm_item_color_t color_tag) override
+	{
+		for (auto &it : playlist_) {
+			if (it.id == item_id) {
+				it.color_tag = color_tag;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool ws_set_item_note(const std::string &item_id, const std::string &note) override
+	{
+		for (auto &it : playlist_) {
+			if (it.id == item_id) {
+				it.note = note;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool ws_reorder_item(const std::string &item_id, int target_index) override
+	{
+		int cur = -1;
+		for (int i = 0; i < static_cast<int>(playlist_.size()); ++i) {
+			if (playlist_[static_cast<size_t>(i)].id == item_id) {
+				cur = i;
+				break;
+			}
+		}
+		if (cur < 0 || target_index < 0 || target_index >= static_cast<int>(playlist_.size()))
+			return false;
+		if (cur == target_index)
+			return true;
+		sm_playlist_item_t moved = std::move(playlist_[static_cast<size_t>(cur)]);
+		playlist_.erase(playlist_.begin() + cur);
+		playlist_.insert(playlist_.begin() + target_index, std::move(moved));
+		return true;
+	}
+
+	bool ws_set_next_item(const std::string &item_id) override
+	{
+		if (item_id.empty()) {
+			queued_next_item_id_.clear();
+			return true;
+		}
+		for (const auto &it : playlist_) {
+			if (it.id == item_id) {
+				queued_next_item_id_ = item_id;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool ws_set_item_speed(const std::string &item_id, int speed_percent) override
+	{
+		for (auto &it : playlist_) {
+			if (it.id == item_id) {
+				it.speed_percent = sm_clamp_speed_percent(speed_percent);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool ws_set_item_transition(const std::string &item_id, bool has_type, sm_transition_type_t transition_type,
+				    bool has_duration_ms, int duration_ms) override
+	{
+		for (auto &it : playlist_) {
+			if (it.id == item_id) {
+				if (has_type)
+					it.transition_type = transition_type;
+				if (has_duration_ms)
+					it.crossfade_ms = sm_clamp_crossfade_ms(duration_ms);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool ws_play_block(const std::string &block_id) override
+	{
+		const int bidx = sm_playlist_find_block_index_by_id(playlist_, block_id);
+		if (bidx < 0)
+			return false;
+		const int first = sm_playlist_find_first_playable_in_block(playlist_, bidx, nullptr);
+		if (first < 0)
+			return false;
+		return ws_play_playlist_item("", first);
+	}
+
+	bool ws_play_block_to_program(const std::string &block_id) override
+	{
+		if (!ws_play_block(block_id))
+			return false;
+		++program_transitions_;
+		return true;
+	}
+
+	bool ws_duplicate_item(const std::string &item_id) override
+	{
+		for (size_t i = 0; i < playlist_.size(); ++i) {
+			if (playlist_[i].id == item_id && playlist_[i].item_type != sm_item_type_t::SM_ITEM_HEADER) {
+				sm_playlist_item_t copy = playlist_[i];
+				copy.id = sm_generate_uuid();
+				copy.played = false;
+				playlist_.insert(playlist_.begin() + static_cast<ptrdiff_t>(i + 1), std::move(copy));
+				return true;
+			}
+		}
+		return false;
+	}
+
+private:
+	std::string uuid_;
+	std::string name_;
+	sm_canvas_manager_t canvas_;
+	sm_video_engine_t video_;
+	sm_browser_layer_t browser_;
+	sm_stream_automation_t automation_;
+	std::vector<sm_playlist_item_t> playlist_;
+	std::string active_item_id_;
+	std::string queued_next_item_id_;
+	bool in_program_ = true;
+	bool in_preview_ = false;
+	bool sequential_playback_ = false;
+	bool playlist_loop_ = false;
+	int program_transitions_ = 0;
+};
+
+} // namespace
+
+int main()
+{
+	auto &router = sm_websocket_router_t::instance();
+	SM_CHECK(sm_websocket_router_t::supported_commands().size() == 33);
+
+	std::vector<sm_ws_event_t> emitted;
+	router.set_event_sink([&](const sm_ws_event_t &evt) { emitted.push_back(evt); });
+
+	mock_ws_instance_t inst_a("11111111-1111-4111-8111-111111111111", "PlayerA");
+	mock_ws_instance_t inst_b("22222222-2222-4222-8222-222222222222", "PlayerB");
+
+	sm_playlist_item_t item1 = sm_playlist_make_item_from_path("C:\\videos\\clip1.mp4");
+	item1.id = "item-1";
+	item1.trim_in_ms = 1000;
+	item1.trim_out_ms = 15000;
+	item1.crossfade_ms = 500;
+	item1.target_scene_on_end = "CenaFinal";
+	item1.cue_remaining_ms = 3000;
+	item1.cue_show_overlay = true;
+	sm_playlist_item_t item2 = sm_playlist_make_item_from_path("C:\\videos\\clip2.mp4");
+	item2.id = "item-2";
+	inst_a.seed_playlist({item1, item2});
+
+	router.register_instance(inst_a.uuid(), &inst_a);
+	router.register_instance(inst_b.uuid(), &inst_b);
+
+	// 1. Ambiguous request without UUID when multiple instances exist must fail safely
+	{
+		sm_ws_request_t req;
+		req.command = "Play";
+		const auto res = router.dispatch(req);
+		SM_CHECK(!res.ok);
+	}
+
+	// 2. Unknown UUID must fail safely
+	{
+		sm_ws_request_t req;
+		req.command = "GetMediaStatus";
+		req.uuid = "99999999-9999-4999-8999-999999999999";
+		const auto res = router.dispatch(req);
+		SM_CHECK(!res.ok);
+	}
+
+	// 3. Exercise all commands on Instance A and verify Instance B remains untouched
+	auto send = [&](sm_ws_request_t req) {
+		req.uuid = inst_a.uuid();
+		return router.dispatch(req);
+	};
+
+	{
+		sm_ws_request_t r;
+		r.command = "SetVideo";
+		r.string_arg = "C:\\videos\\main_show.mp4";
+		SM_CHECK(send(r).ok);
+	}
+	SM_CHECK(send({"Pause"}).ok);
+	SM_CHECK(send({"GetMediaStatus"}).media_status.state == sm_playback_state_t::SM_MEDIA_STATE_PAUSED);
+	SM_CHECK(send({"Play"}).ok);
+	SM_CHECK(send({"GetMediaStatus"}).media_status.state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+
+	{
+		sm_ws_request_t r;
+		r.command = "Seek";
+		r.position_ms = 45000;
+		SM_CHECK(send(r).ok);
+		SM_CHECK(send({"GetMediaStatus"}).media_status.position_ms == 45000);
+	}
+	{
+		sm_ws_request_t r;
+		r.command = "SetVolume";
+		r.volume_percent = 60.0;
+		SM_CHECK(send(r).ok);
+		SM_CHECK(send({"GetMediaStatus"}).media_status.volume_percent == 60.0);
+	}
+	{
+		sm_ws_request_t r;
+		r.command = "SetLooping";
+		r.bool_arg = true;
+		SM_CHECK(send(r).ok);
+		SM_CHECK(send({"GetMediaStatus"}).media_status.looping);
+	}
+	SM_CHECK(send({"Stop"}).ok);
+	SM_CHECK(send({"GetMediaStatus"}).media_status.state == sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
+	SM_CHECK(send({"Restart"}).ok);
+	SM_CHECK(send({"GetMediaStatus"}).media_status.state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+
+	// Browser commands
+	{
+		sm_ws_request_t r;
+		r.command = "SetOverlayUrl";
+		r.string_arg = "https://stream.local/lower-third";
+		SM_CHECK(send(r).ok);
+	}
+	{
+		sm_ws_request_t r;
+		r.command = "SetOverlayVisible";
+		r.bool_arg = false;
+		SM_CHECK(send(r).ok);
+	}
+	SM_CHECK(send({"ReloadOverlay"}).ok);
+	{
+		const auto ov = send({"GetOverlayStatus"});
+		SM_CHECK(ov.ok && ov.has_overlay_status);
+		SM_CHECK(!ov.overlay_status.visible);
+		SM_CHECK(ov.overlay_status.url == "https://stream.local/lower-third");
+		SM_CHECK(ov.overlay_status.reload_count == 1);
+	}
+
+	// Playlist WebSocket commands
+	{
+		sm_ws_request_t r;
+		r.command = "PlayPlaylistItem";
+		r.string_arg = "item-1";
+		SM_CHECK(send(r).ok);
+
+		SM_CHECK(send({"NextPlaylistItem"}).ok);
+		auto pl = send({"GetPlaylist"});
+		SM_CHECK(pl.ok && pl.has_playlist);
+		SM_CHECK(pl.playlist_items.size() == 2);
+		SM_CHECK(pl.playlist_items[0].trim_in_ms == 1000);
+		SM_CHECK(pl.playlist_items[0].trim_out_ms == 15000);
+		SM_CHECK(pl.playlist_items[0].crossfade_ms == 500);
+		SM_CHECK(pl.playlist_items[0].target_scene_on_end == "CenaFinal");
+		SM_CHECK(pl.playlist_items[0].cue_remaining_ms == 3000);
+		SM_CHECK(pl.playlist_items[0].cue_show_overlay);
+		SM_CHECK(pl.active_item_id == "item-2");
+		SM_CHECK(!pl.sequential_playback);
+		SM_CHECK(!pl.playlist_loop);
+
+		SM_CHECK(send({"PreviousPlaylistItem"}).ok);
+		pl = send({"GetPlaylist"});
+		SM_CHECK(pl.active_item_id == "item-1");
+
+		sm_ws_request_t modes;
+		modes.command = "SetPlaylistModes";
+		modes.has_bool_arg = true;
+		modes.bool_arg = true;
+		modes.has_extra_bool = true;
+		modes.extra_bool = true;
+		SM_CHECK(send(modes).ok);
+
+		pl = send({"GetPlaylist"});
+		SM_CHECK(pl.sequential_playback);
+		SM_CHECK(pl.playlist_loop);
+	}
+
+	// Automation & full state commands
+	{
+		sm_ws_request_t r;
+		r.command = "SetStopStreamOnVideoEnd";
+		r.bool_arg = true;
+		SM_CHECK(send(r).ok);
+	}
+	{
+		const auto st = send({"GetStreamMediaState"});
+		SM_CHECK(st.ok && st.has_full_state);
+		SM_CHECK(st.full_state.instance_uuid == inst_a.uuid());
+		SM_CHECK(st.full_state.stop_stream_on_video_end);
+		SM_CHECK(st.full_state.playlist.size() == 2);
+		SM_CHECK(st.full_state.active_item_id == "item-1");
+	}
+
+	// Verify Instance B was completely isolated
+	{
+		sm_ws_request_t req;
+		req.command = "GetStreamMediaState";
+		req.uuid = inst_b.uuid();
+		const auto st_b = router.dispatch(req);
+		SM_CHECK(st_b.ok);
+		SM_CHECK(st_b.full_state.media.file_path.empty());
+		SM_CHECK(st_b.full_state.playlist.empty());
+		SM_CHECK(!st_b.full_state.stop_stream_on_video_end);
+		SM_CHECK(st_b.full_state.overlay.visible);
+		SM_CHECK(st_b.full_state.overlay.reload_count == 0);
+	}
+
+	// Verify PlayItemToProgram & SendToProgram commands
+	{
+		const int before = inst_a.program_transitions();
+		sm_ws_request_t req;
+		req.command = "PlayItemToProgram";
+		req.uuid = inst_a.uuid();
+		req.string_arg = "item-2";
+		const auto res = router.dispatch(req);
+		SM_CHECK(res.ok);
+		SM_CHECK(inst_a.ws_get_active_item_id() == "item-2");
+		SM_CHECK(inst_a.program_transitions() == before + 1);
+
+		sm_ws_request_t send_req;
+		send_req.command = "SendToProgram";
+		send_req.uuid = inst_a.uuid();
+		const auto send_res = router.dispatch(send_req);
+		SM_CHECK(send_res.ok);
+		SM_CHECK(inst_a.program_transitions() == before + 2);
+	}
+
+	// Verify v1.3.0 Phase 3 WebSocket Pro commands (SetItemPlayed, ResetPlayed, SetItemColor,
+	// SetItemNote, ReorderItem, SetNextItem, SetItemSpeed, SetItemTransition)
+	{
+		sm_ws_request_t r;
+		r.command = "SetItemPlayed";
+		r.string_arg = "item-1";
+		r.has_bool_arg = true;
+		r.bool_arg = true;
+		SM_CHECK(send(r).ok);
+		SM_CHECK(send({"GetPlaylist"}).playlist_items[0].played);
+
+		SM_CHECK(send({"ResetPlayed"}).ok);
+		SM_CHECK(!send({"GetPlaylist"}).playlist_items[0].played);
+
+		sm_ws_request_t col;
+		col.command = "SetItemColor";
+		col.string_arg = "item-1";
+		col.has_secondary_string_arg = true;
+		col.secondary_string_arg = "purple";
+		SM_CHECK(send(col).ok);
+		SM_CHECK(send({"GetPlaylist"}).playlist_items[0].color_tag == sm_item_color_t::SM_COLOR_PURPLE);
+
+		sm_ws_request_t col_int;
+		col_int.command = "SetItemColor";
+		col_int.string_arg = "item-2";
+		col_int.has_secondary_int_arg = true;
+		col_int.secondary_int_arg = static_cast<int>(sm_item_color_t::SM_COLOR_GREEN);
+		SM_CHECK(send(col_int).ok);
+		SM_CHECK(send({"GetPlaylist"}).playlist_items[1].color_tag == sm_item_color_t::SM_COLOR_GREEN);
+
+		sm_ws_request_t note;
+		note.command = "SetItemNote";
+		note.string_arg = "item-1";
+		note.has_secondary_string_arg = true;
+		note.secondary_string_arg = "Bloco 2";
+		SM_CHECK(send(note).ok);
+		SM_CHECK(send({"GetPlaylist"}).playlist_items[0].note == "Bloco 2");
+
+		sm_ws_request_t nxt;
+		nxt.command = "SetNextItem";
+		nxt.string_arg = "item-2";
+		SM_CHECK(send(nxt).ok);
+		SM_CHECK(send({"GetPlaylist"}).queued_next_item_id == "item-2");
+		SM_CHECK(send({"GetStreamMediaState"}).full_state.queued_next_item_id == "item-2");
+		SM_CHECK(send({"GetStreamMediaState"}).full_state.in_program);
+
+		nxt.string_arg.clear();
+		SM_CHECK(send(nxt).ok);
+		SM_CHECK(send({"GetPlaylist"}).queued_next_item_id.empty());
+
+		sm_ws_request_t spd;
+		spd.command = "SetItemSpeed";
+		spd.string_arg = "item-1";
+		spd.has_secondary_int_arg = true;
+		spd.secondary_int_arg = 150;
+		SM_CHECK(send(spd).ok);
+		SM_CHECK(send({"GetPlaylist"}).playlist_items[0].speed_percent == 150);
+
+		sm_ws_request_t tr;
+		tr.command = "SetItemTransition";
+		tr.string_arg = "item-1";
+		tr.has_secondary_string_arg = true;
+		tr.secondary_string_arg = "SlideLeft";
+		tr.has_secondary_int_arg = true;
+		tr.secondary_int_arg = 750;
+		SM_CHECK(send(tr).ok);
+		auto pl_after = send({"GetPlaylist"});
+		SM_CHECK(pl_after.playlist_items[0].transition_type == sm_transition_type_t::SM_TRANSITION_SLIDE_LEFT);
+		SM_CHECK(pl_after.playlist_items[0].crossfade_ms == 750);
+
+		sm_ws_request_t reord;
+		reord.command = "ReorderItem";
+		reord.string_arg = "item-2";
+		reord.index_arg = 0;
+		SM_CHECK(send(reord).ok);
+		SM_CHECK(send({"GetPlaylist"}).playlist_items[0].id == "item-2");
+
+		// Invalid itemId must fail cleanly
+		sm_ws_request_t bad;
+		bad.command = "SetItemPlayed";
+		bad.string_arg = "nonexistent";
+		bad.has_bool_arg = true;
+		bad.bool_arg = true;
+		SM_CHECK(!send(bad).ok);
+	}
+
+	// Verify v1.4.0 WebSocket commands: PlayBlock, PlayBlockToProgram, DuplicateItem
+	{
+		sm_playlist_item_t blk = sm_playlist_make_header_item("INTERVALO 1", sm_item_color_t::SM_COLOR_AMBER);
+		blk.id = "blk-1";
+		sm_playlist_item_t v1 = sm_playlist_make_item_from_path("C:\\breaks\\open.mp4");
+		v1.id = "brk-open";
+		inst_a.seed_playlist({blk, v1});
+
+		sm_ws_request_t pb;
+		pb.command = "PlayBlock";
+		pb.string_arg = "blk-1";
+		SM_CHECK(send(pb).ok);
+		SM_CHECK(inst_a.ws_get_active_item_id() == "brk-open");
+
+		const int before_pgm = inst_a.program_transitions();
+		sm_ws_request_t pbp;
+		pbp.command = "PlayBlockToProgram";
+		pbp.string_arg = "blk-1";
+		SM_CHECK(send(pbp).ok);
+		SM_CHECK(inst_a.program_transitions() == before_pgm + 1);
+
+		sm_ws_request_t dup;
+		dup.command = "DuplicateItem";
+		dup.string_arg = "brk-open";
+		SM_CHECK(send(dup).ok);
+		SM_CHECK(send({"GetPlaylist"}).playlist_items.size() == 3);
+		SM_CHECK(send({"GetPlaylist"}).playlist_items[1].id != send({"GetPlaylist"}).playlist_items[2].id);
+	}
+
+	// Verify event emission
+	sm_websocket_emit_error(inst_a.uuid(), inst_a.source_name(), "Erro simulado");
+	SM_CHECK(!emitted.empty());
+	SM_CHECK(emitted.back().event_name == "MediaError");
+	SM_CHECK(emitted.back().uuid == inst_a.uuid());
+
+	sm_websocket_emit_cue_point(inst_a.uuid(), inst_a.source_name(), "item-1", 3000);
+	SM_CHECK(emitted.back().event_name == "MediaCuePointReached");
+	SM_CHECK(emitted.back().uuid == inst_a.uuid());
+	SM_CHECK(emitted.back().state == "item-1");
+	SM_CHECK(emitted.back().message == "3000");
+
+	router.unregister_instance(inst_a.uuid());
+	router.unregister_instance(inst_b.uuid());
+	router.set_event_sink(nullptr);
+
+	std::cout << "[PASS] websocket-tests\n";
+	return 0;
+}
