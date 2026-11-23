@@ -1,0 +1,48 @@
+name: Build Windows (x64)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ "v*" ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build, Test & Package (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache OBS dependencies (.deps)
+        uses: actions/cache@v4
+        with:
+          path: .deps
+          key: obs-deps-win64-${{ hashFiles('buildspec.json') }}
+
+      - name: Ensure Inno Setup 6
+        shell: pwsh
+        run: |
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Run Unit Tests, Build Plugin & Package Installer
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}
+          WINDOWS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          .\build-windows.ps1 -Mode all -Configuration RelWithDebInfo
+
+      - name: Upload Windows Installer & Plugin Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: stream-media-plugin-windows-x64
+          path: |
+            release/stream-media-plugin-*-windows-x64-installer.exe
+            release/RelWithDebInfo/stream-media-plugin/**
+          if-no-files-found: error

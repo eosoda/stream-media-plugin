@@ -1,0 +1,40 @@
+# Build & dependency directories
+build*/
+.deps/
+release/
+out/
+
+# Visual Studio / IDE / Editor files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.sln
+*.vcxproj*
+*.opensdf
+*.sdf
+
+# Compiled binaries, symbols & logs
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.obj
+*.ilk
+*.log
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# CMake / Packaging / Local secrets & certs
+cmake/.CMakeBuildNumber
+*.lock.json
+.env
+.env.*
+*.pfx
+*.p12
+*.cer
