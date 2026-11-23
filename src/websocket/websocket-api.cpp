@@ -1,0 +1,824 @@
+/*
+StreamMedia Engine
+Copyright (C) 2026 StreamMedia Contributors
+*/
+
+#include "websocket/websocket-api.h"
+
+#include <algorithm>
+#include <cassert>
+#include <cctype>
+#include <cstring>
+
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+#include <obs-module.h>
+#include <util/platform.h>
+#endif
+#if defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
+#include "media/media-probe-cache.h"
+#endif
+
+namespace sm {
+
+namespace {
+
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+
+using sm_obs_ws_vendor_t = void *;
+using sm_obs_ws_req_cb_t = void (*)(obs_data_t *request_data, obs_data_t *response_data, void *priv_data);
+
+struct sm_obs_ws_callback_wrapper_t {
+	sm_obs_ws_req_cb_t callback;
+	void *priv_data;
+};
+
+std::mutex g_obs_ws_mutex;
+proc_handler_t *g_obs_ws_ph = nullptr;
+sm_obs_ws_vendor_t g_obs_ws_vendor = nullptr;
+
+proc_handler_t *obs_ws_get_ph()
+{
+	if (g_obs_ws_ph)
+		return g_obs_ws_ph;
+
+	proc_handler_t *global_ph = obs_get_proc_handler();
+	if (!global_ph)
+		return nullptr;
+
+	calldata_t cd{};
+	if (!proc_handler_call(global_ph, "obs_websocket_api_get_ph", &cd)) {
+		calldata_free(&cd);
+		return nullptr;
+	}
+	g_obs_ws_ph = static_cast<proc_handler_t *>(calldata_ptr(&cd, "ph"));
+	calldata_free(&cd);
+	return g_obs_ws_ph;
+}
+
+bool obs_ws_run_simple_proc(sm_obs_ws_vendor_t vendor, const char *proc_name, calldata_t *cd)
+{
+	proc_handler_t *ph = obs_ws_get_ph();
+	if (!ph || !vendor || !proc_name || !cd)
+		return false;
+	calldata_set_ptr(cd, "vendor", vendor);
+	proc_handler_call(ph, proc_name, cd);
+	return calldata_bool(cd, "success");
+}
+
+sm_obs_ws_vendor_t obs_ws_register_vendor(const char *vendor_name)
+{
+	proc_handler_t *ph = obs_ws_get_ph();
+	if (!ph || !vendor_name)
+		return nullptr;
+	calldata_t cd{};
+	calldata_set_string(&cd, "name", vendor_name);
+	proc_handler_call(ph, "vendor_register", &cd);
+	sm_obs_ws_vendor_t vendor = calldata_ptr(&cd, "vendor");
+	calldata_free(&cd);
+	return vendor;
+}
+
+bool obs_ws_register_request(sm_obs_ws_vendor_t vendor, const char *request_type, sm_obs_ws_req_cb_t cb_fn,
+			     void *priv_data)
+{
+	calldata_t cd{};
+	sm_obs_ws_callback_wrapper_t cb{cb_fn, priv_data};
+	calldata_set_string(&cd, "type", request_type);
+	calldata_set_ptr(&cd, "callback", &cb);
+	const bool ok = obs_ws_run_simple_proc(vendor, "vendor_request_register", &cd);
+	calldata_free(&cd);
+	return ok;
+}
+
+bool obs_ws_emit_event_raw(sm_obs_ws_vendor_t vendor, const char *event_name, obs_data_t *event_data)
+{
+	if (!vendor || !event_name || !event_data)
+		return false;
+	calldata_t cd{};
+	calldata_set_string(&cd, "type", event_name);
+	calldata_set_ptr(&cd, "data", static_cast<void *>(event_data));
+	const bool ok = obs_ws_run_simple_proc(vendor, "vendor_event_emit", &cd);
+	calldata_free(&cd);
+	return ok;
+}
+
+void write_playlist_to_obs_data(const std::vector<sm_playlist_item_t> &items, const std::string &active_id,
+				const std::string &queued_next_id, bool sequential, bool loop_list, obs_data_t *out)
+{
+	if (!out)
+		return;
+	obs_data_set_string(out, "activeItemId", active_id.c_str());
+	obs_data_set_string(out, "queuedNextItemId", queued_next_id.c_str());
+	obs_data_set_bool(out, "sequentialPlayback", sequential);
+	obs_data_set_bool(out, "playlistLoop", loop_list);
+
+	obs_data_array_t *arr = obs_data_array_create();
+	for (const auto &it : items) {
+		obs_data_t *obj = obs_data_create();
+		obs_data_set_string(obj, "id", it.id.c_str());
+		obs_data_set_string(obj, "title", it.title.c_str());
+		obs_data_set_string(obj, "filePath", it.file_path.c_str());
+		obs_data_set_int(obj, "itemType", static_cast<long long>(it.item_type));
+		obs_data_set_bool(obj, "headerCollapsed", it.header_collapsed);
+		obs_data_set_int(obj, "blockEndAction", static_cast<long long>(it.block_end_action));
+		obs_data_set_string(obj, "blockEndActionName", sm_block_end_action_to_string(it.block_end_action));
+		obs_data_set_string(obj, "blockEndTargetScene", it.block_end_target_scene.c_str());
+		obs_data_set_string(obj, "blockEndTargetId", it.block_end_target_id.c_str());
+		obs_data_set_bool(obj, "blockSequential", it.block_sequential);
+		obs_data_set_bool(obj, "played", it.played);
+		obs_data_set_int(obj, "colorTag", static_cast<long long>(it.color_tag));
+		obs_data_set_string(obj, "colorHex", sm_item_color_hex(it.color_tag));
+		obs_data_set_string(obj, "note", it.note.c_str());
+		obs_data_set_double(obj, "volume", it.volume_percent);
+		obs_data_set_bool(obj, "loop", it.loop);
+		obs_data_set_string(obj, "scaleMode", sm_scale_mode_to_string(it.scale_mode));
+		obs_data_set_string(obj, "endBehavior", sm_end_behavior_to_string(it.end_behavior));
+		obs_data_set_bool(obj, "stopStreamOnEnd", it.stop_stream_on_end);
+		obs_data_set_int(obj, "trimInMs", it.trim_in_ms);
+		obs_data_set_int(obj, "trimOutMs", it.trim_out_ms);
+		obs_data_set_int(obj, "crossfadeMs", it.crossfade_ms);
+		obs_data_set_string(obj, "transitionType", sm_transition_type_to_string(it.transition_type));
+		obs_data_set_int(obj, "speedPercent", sm_clamp_speed_percent(it.speed_percent));
+		obs_data_set_int(obj, "stillDurationMs", std::max<int64_t>(0, it.still_duration_ms));
+		int64_t raw_dur_ms = 0;
+#if defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
+		if (it.item_type == sm_item_type_t::SM_ITEM_VIDEO && !it.file_path.empty())
+			raw_dur_ms = sm_media_probe_cache_t::instance().cached_duration_ms(it.file_path);
+#endif
+		const int64_t eff_ms = sm_compute_item_effective_duration_ms(
+			raw_dur_ms, it.trim_in_ms, it.trim_out_ms, it.speed_percent, it.item_type,
+			it.still_duration_ms);
+		obs_data_set_int(obj, "effectiveDurationMs", eff_ms);
+		obs_data_set_string(obj, "targetSceneOnEnd", it.target_scene_on_end.c_str());
+		obs_data_set_int(obj, "cueRemainingMs", it.cue_remaining_ms);
+		obs_data_set_bool(obj, "cueShowOverlay", it.cue_show_overlay);
+		obs_data_set_bool(obj, "useCustomOverlay", it.use_custom_overlay);
+		obs_data_set_bool(obj, "overlayVisible", it.overlay_visible);
+		obs_data_set_bool(obj, "overlayIsLocalFile", it.overlay_is_local_file);
+		obs_data_set_string(obj, "overlayUrl", it.overlay_url.c_str());
+		obs_data_set_string(obj, "overlayLocalFile", it.overlay_local_file.c_str());
+		obs_data_array_push_back(arr, obj);
+		obs_data_release(obj);
+	}
+	obs_data_set_array(out, "items", arr);
+	obs_data_array_release(arr);
+}
+
+void write_media_status_to_obs_data(const sm_video_status_t &st, obs_data_t *out)
+{
+	if (!out)
+		return;
+	obs_data_set_string(out, "filePath", st.file_path.c_str());
+	obs_data_set_string(out, "state", sm_playback_state_to_string(st.state));
+	obs_data_set_int(out, "itemType", static_cast<long long>(st.item_type));
+	obs_data_set_int(out, "durationMs", st.duration_ms);
+	obs_data_set_int(out, "positionMs", st.position_ms);
+	obs_data_set_int(out, "trimInMs", st.trim_in_ms);
+	obs_data_set_int(out, "trimOutMs", st.trim_out_ms);
+	obs_data_set_int(out, "crossfadeMs", st.crossfade_ms);
+	obs_data_set_string(out, "transitionType", sm_transition_type_to_string(st.transition_type));
+	obs_data_set_int(out, "speedPercent", sm_clamp_speed_percent(st.speed_percent));
+	obs_data_set_int(out, "stillDurationMs", std::max<int64_t>(0, st.still_duration_ms));
+	obs_data_set_double(out, "volume", st.volume_percent);
+	obs_data_set_bool(out, "looping", st.looping);
+	obs_data_set_bool(out, "autoplay", st.autoplay);
+	obs_data_set_bool(out, "restartOnActivate", st.restart_on_activate);
+	obs_data_set_string(out, "scaleMode", sm_scale_mode_to_string(st.scale_mode));
+	obs_data_set_string(out, "endBehavior", sm_end_behavior_to_string(st.end_behavior));
+	obs_data_set_int(out, "width", st.width);
+	obs_data_set_int(out, "height", st.height);
+	obs_data_set_string(out, "errorMessage", st.error_message.c_str());
+}
+
+void write_overlay_status_to_obs_data(const sm_browser_status_t &st, obs_data_t *out)
+{
+	if (!out)
+		return;
+	obs_data_set_bool(out, "available", st.available);
+	obs_data_set_bool(out, "enabled", st.enabled);
+	obs_data_set_bool(out, "visible", st.visible);
+	obs_data_set_bool(out, "isLocalFile", st.is_local_file);
+	obs_data_set_string(out, "url", st.url.c_str());
+	obs_data_set_string(out, "localFile", st.local_file.c_str());
+	obs_data_set_bool(out, "autoResolution", st.auto_resolution);
+	obs_data_set_int(out, "width", st.width);
+	obs_data_set_int(out, "height", st.height);
+	obs_data_set_bool(out, "transparent", st.transparent);
+	obs_data_set_int(out, "fps", st.fps);
+	obs_data_set_bool(out, "audioEnabled", st.audio_enabled);
+	obs_data_set_int(out, "reloadCount", static_cast<long long>(st.reload_count));
+}
+
+void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, void *priv_data)
+{
+	const char *cmd = static_cast<const char *>(priv_data);
+	sm_ws_request_t req;
+	req.command = cmd ? cmd : "";
+
+	if (request_data) {
+		if (const char *u = obs_data_get_string(request_data, "uuid"))
+			req.uuid = u;
+		if (const char *sn = obs_data_get_string(request_data, "sourceName"))
+			req.source_name = sn;
+
+		if (obs_data_has_user_value(request_data, "positionMs"))
+			req.position_ms = obs_data_get_int(request_data, "positionMs");
+		else if (obs_data_has_user_value(request_data, "timeMs"))
+			req.position_ms = obs_data_get_int(request_data, "timeMs");
+
+		if (obs_data_has_user_value(request_data, "volume"))
+			req.volume_percent = obs_data_get_double(request_data, "volume");
+		else if (obs_data_has_user_value(request_data, "volumePercent"))
+			req.volume_percent = obs_data_get_double(request_data, "volumePercent");
+
+		if (req.command == "SetVideo") {
+			if (const char *fp = obs_data_get_string(request_data, "filePath"); fp && fp[0])
+				req.string_arg = fp;
+			else if (const char *f = obs_data_get_string(request_data, "file"); f && f[0])
+				req.string_arg = f;
+			else if (const char *vf = obs_data_get_string(request_data, "videoFile"); vf && vf[0])
+				req.string_arg = vf;
+			if (obs_data_has_user_value(request_data, "autoplay")) {
+				req.has_extra_bool = true;
+				req.extra_bool = obs_data_get_bool(request_data, "autoplay");
+			}
+		} else if (req.command == "SetOverlayUrl") {
+			if (const char *u = obs_data_get_string(request_data, "url"); u && u[0])
+				req.string_arg = u;
+			else if (const char *lf = obs_data_get_string(request_data, "localFile"); lf && lf[0])
+				req.string_arg = lf;
+			if (obs_data_has_user_value(request_data, "isLocalFile")) {
+				req.has_extra_bool = true;
+				req.extra_bool = obs_data_get_bool(request_data, "isLocalFile");
+			}
+		} else if (req.command == "SetLooping") {
+			req.has_bool_arg = true;
+			req.bool_arg = obs_data_has_user_value(request_data, "looping")
+					       ? obs_data_get_bool(request_data, "looping")
+					       : obs_data_get_bool(request_data, "loop");
+		} else if (req.command == "SetOverlayVisible") {
+			req.has_bool_arg = true;
+			req.bool_arg = obs_data_get_bool(request_data, "visible");
+		} else if (req.command == "SetStopStreamOnVideoEnd") {
+			req.has_bool_arg = true;
+			req.bool_arg = obs_data_has_user_value(request_data, "enabled")
+					       ? obs_data_get_bool(request_data, "enabled")
+					       : obs_data_get_bool(request_data, "stopStreamOnVideoEnd");
+		} else if (req.command == "PlayPlaylistItem" || req.command == "PlayItemToProgram") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			else if (const char *id2 = obs_data_get_string(request_data, "id"); id2 && id2[0])
+				req.string_arg = id2;
+			if (obs_data_has_user_value(request_data, "index"))
+				req.index_arg = static_cast<int>(obs_data_get_int(request_data, "index"));
+		} else if (req.command == "SetPlaylistModes") {
+			if (obs_data_has_user_value(request_data, "sequentialPlayback")) {
+				req.has_bool_arg = true;
+				req.bool_arg = obs_data_get_bool(request_data, "sequentialPlayback");
+			}
+			if (obs_data_has_user_value(request_data, "playlistLoop")) {
+				req.has_extra_bool = true;
+				req.extra_bool = obs_data_get_bool(request_data, "playlistLoop");
+			}
+		} else if (req.command == "SetItemPlayed") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			else if (const char *id2 = obs_data_get_string(request_data, "id"); id2 && id2[0])
+				req.string_arg = id2;
+			req.has_bool_arg = true;
+			req.bool_arg = obs_data_get_bool(request_data, "played");
+		} else if (req.command == "SetItemColor") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			else if (const char *id2 = obs_data_get_string(request_data, "id"); id2 && id2[0])
+				req.string_arg = id2;
+			if (const char *cstr = obs_data_get_string(request_data, "colorTag"); cstr && cstr[0]) {
+				req.has_secondary_string_arg = true;
+				req.secondary_string_arg = cstr;
+			} else if (obs_data_has_user_value(request_data, "colorTag")) {
+				req.has_secondary_int_arg = true;
+				req.secondary_int_arg = static_cast<int>(obs_data_get_int(request_data, "colorTag"));
+			}
+		} else if (req.command == "SetItemNote") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			else if (const char *id2 = obs_data_get_string(request_data, "id"); id2 && id2[0])
+				req.string_arg = id2;
+			if (const char *n = obs_data_get_string(request_data, "note")) {
+				req.has_secondary_string_arg = true;
+				req.secondary_string_arg = n;
+			}
+		} else if (req.command == "ReorderItem") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			else if (const char *id2 = obs_data_get_string(request_data, "id"); id2 && id2[0])
+				req.string_arg = id2;
+			if (obs_data_has_user_value(request_data, "targetIndex"))
+				req.index_arg = static_cast<int>(obs_data_get_int(request_data, "targetIndex"));
+			else if (obs_data_has_user_value(request_data, "index"))
+				req.index_arg = static_cast<int>(obs_data_get_int(request_data, "index"));
+		} else if (req.command == "SetNextItem") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			else if (const char *id2 = obs_data_get_string(request_data, "id"); id2 && id2[0])
+				req.string_arg = id2;
+		} else if (req.command == "SetItemSpeed") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			else if (const char *id2 = obs_data_get_string(request_data, "id"); id2 && id2[0])
+				req.string_arg = id2;
+			if (obs_data_has_user_value(request_data, "speedPercent")) {
+				req.has_secondary_int_arg = true;
+				req.secondary_int_arg =
+					static_cast<int>(obs_data_get_int(request_data, "speedPercent"));
+			}
+		} else if (req.command == "SetItemTransition") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			else if (const char *id2 = obs_data_get_string(request_data, "id"); id2 && id2[0])
+				req.string_arg = id2;
+			if (const char *tstr = obs_data_get_string(request_data, "transitionType"); tstr && tstr[0]) {
+				req.has_secondary_string_arg = true;
+				req.secondary_string_arg = tstr;
+			} else if (obs_data_has_user_value(request_data, "transitionType")) {
+				req.has_secondary_string_arg = true;
+				req.secondary_string_arg = sm_transition_type_to_string(sm_transition_type_from_int(
+					static_cast<int>(obs_data_get_int(request_data, "transitionType"))));
+			}
+			if (obs_data_has_user_value(request_data, "durationMs")) {
+				req.has_secondary_int_arg = true;
+				req.secondary_int_arg = static_cast<int>(obs_data_get_int(request_data, "durationMs"));
+			} else if (obs_data_has_user_value(request_data, "crossfadeMs")) {
+				req.has_secondary_int_arg = true;
+				req.secondary_int_arg =
+					static_cast<int>(obs_data_get_int(request_data, "crossfadeMs"));
+			}
+		} else if (req.command == "PlayBlock" || req.command == "PlayBlockToProgram") {
+			if (const char *id = obs_data_get_string(request_data, "blockId"); id && id[0])
+				req.string_arg = id;
+			else if (const char *id2 = obs_data_get_string(request_data, "itemId"); id2 && id2[0])
+				req.string_arg = id2;
+			else if (const char *id3 = obs_data_get_string(request_data, "id"); id3 && id3[0])
+				req.string_arg = id3;
+		} else if (req.command == "DuplicateItem") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			else if (const char *id2 = obs_data_get_string(request_data, "id"); id2 && id2[0])
+				req.string_arg = id2;
+		}
+	}
+
+	const sm_ws_response_t res = sm_websocket_router_t::instance().dispatch(req);
+	if (!response_data)
+		return;
+
+	obs_data_set_bool(response_data, "ok", res.ok);
+	obs_data_set_string(response_data, "command", res.command.c_str());
+	if (!res.uuid.empty())
+		obs_data_set_string(response_data, "uuid", res.uuid.c_str());
+	if (!res.source_name.empty())
+		obs_data_set_string(response_data, "sourceName", res.source_name.c_str());
+	if (!res.error.empty())
+		obs_data_set_string(response_data, "error", res.error.c_str());
+
+	if (res.has_media_status) {
+		obs_data_t *media_obj = obs_data_create();
+		write_media_status_to_obs_data(res.media_status, media_obj);
+		obs_data_set_obj(response_data, "media", media_obj);
+		obs_data_release(media_obj);
+	}
+	if (res.has_overlay_status) {
+		obs_data_t *overlay_obj = obs_data_create();
+		write_overlay_status_to_obs_data(res.overlay_status, overlay_obj);
+		obs_data_set_obj(response_data, "overlay", overlay_obj);
+		obs_data_release(overlay_obj);
+	}
+	if (res.has_playlist) {
+		write_playlist_to_obs_data(res.playlist_items, res.active_item_id, res.queued_next_item_id,
+					   res.sequential_playback, res.playlist_loop, response_data);
+	}
+	if (res.has_full_state) {
+		obs_data_set_int(response_data, "canvasWidth", res.full_state.canvas_width);
+		obs_data_set_int(response_data, "canvasHeight", res.full_state.canvas_height);
+		obs_data_set_bool(response_data, "stopStreamOnVideoEnd", res.full_state.stop_stream_on_video_end);
+		obs_data_set_bool(response_data, "inProgram", res.full_state.in_program);
+		obs_data_set_bool(response_data, "inPreview", res.full_state.in_preview);
+		obs_data_set_string(response_data, "activeBlockId", res.full_state.active_block_id.c_str());
+		obs_data_set_string(response_data, "queuedNextItemId", res.full_state.queued_next_item_id.c_str());
+		obs_data_set_string(response_data, "resolvedNextItemId", res.full_state.resolved_next_item_id.c_str());
+		obs_data_set_string(response_data, "resolvedNextTitle", res.full_state.resolved_next_title.c_str());
+
+		obs_data_t *media_obj = obs_data_create();
+		write_media_status_to_obs_data(res.full_state.media, media_obj);
+		obs_data_set_obj(response_data, "media", media_obj);
+		obs_data_release(media_obj);
+
+		obs_data_t *overlay_obj = obs_data_create();
+		write_overlay_status_to_obs_data(res.full_state.overlay, overlay_obj);
+		obs_data_set_obj(response_data, "overlay", overlay_obj);
+		obs_data_release(overlay_obj);
+
+		obs_data_t *pl_obj = obs_data_create();
+		write_playlist_to_obs_data(res.full_state.playlist, res.full_state.active_item_id,
+					   res.full_state.queued_next_item_id, res.full_state.sequential_playback,
+					   res.full_state.playlist_loop, pl_obj);
+		obs_data_set_obj(response_data, "playlist", pl_obj);
+		obs_data_release(pl_obj);
+	}
+}
+
+#endif
+
+sm_item_color_t parse_item_color_arg(const sm_ws_request_t &req)
+{
+	if (req.has_secondary_string_arg) {
+		std::string low = req.secondary_string_arg;
+		std::transform(low.begin(), low.end(), low.begin(),
+			       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		if (low == "blue" || low == "1")
+			return sm_item_color_t::SM_COLOR_BLUE;
+		if (low == "purple" || low == "2")
+			return sm_item_color_t::SM_COLOR_PURPLE;
+		if (low == "red" || low == "3")
+			return sm_item_color_t::SM_COLOR_RED;
+		if (low == "green" || low == "4")
+			return sm_item_color_t::SM_COLOR_GREEN;
+		if (low == "amber" || low == "yellow" || low == "5")
+			return sm_item_color_t::SM_COLOR_AMBER;
+		return sm_item_color_t::SM_COLOR_NONE;
+	}
+	if (req.has_secondary_int_arg)
+		return sm_item_color_from_int(req.secondary_int_arg);
+	return sm_item_color_t::SM_COLOR_NONE;
+}
+
+} // namespace
+
+sm_websocket_router_t &sm_websocket_router_t::instance()
+{
+	static sm_websocket_router_t singleton;
+	return singleton;
+}
+
+const std::vector<std::string> &sm_websocket_router_t::supported_commands()
+{
+	static const std::vector<std::string> cmds = {
+		"Play",
+		"Pause",
+		"Stop",
+		"Restart",
+		"Seek",
+		"SetVideo",
+		"SetVolume",
+		"SetLooping",
+		"GetMediaStatus",
+		"SetOverlayVisible",
+		"SetOverlayUrl",
+		"ReloadOverlay",
+		"GetOverlayStatus",
+		"SetStopStreamOnVideoEnd",
+		"GetStreamMediaState",
+		"GetPlaylist",
+		"PlayPlaylistItem",
+		"PlayItemToProgram",
+		"SendToProgram",
+		"NextPlaylistItem",
+		"PreviousPlaylistItem",
+		"SetPlaylistModes",
+		"SetItemPlayed",
+		"ResetPlayed",
+		"SetItemColor",
+		"SetItemNote",
+		"ReorderItem",
+		"SetNextItem",
+		"SetItemSpeed",
+		"SetItemTransition",
+		"PlayBlock",
+		"PlayBlockToProgram",
+		"DuplicateItem",
+	};
+	return cmds;
+}
+
+void sm_websocket_router_t::register_instance(const std::string &uuid, sm_ws_target_t *target)
+{
+	if (uuid.empty() || !target)
+		return;
+	std::lock_guard<std::mutex> lock(mutex_);
+	instances_[uuid] = target;
+}
+
+void sm_websocket_router_t::unregister_instance(const std::string &uuid)
+{
+	if (uuid.empty())
+		return;
+	std::lock_guard<std::mutex> lock(mutex_);
+	instances_.erase(uuid);
+}
+
+std::vector<std::string> sm_websocket_router_t::registered_uuids() const
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	std::vector<std::string> out;
+	out.reserve(instances_.size());
+	for (const auto &kv : instances_)
+		out.push_back(kv.first);
+	return out;
+}
+
+sm_ws_target_t *sm_websocket_router_t::resolve_target_locked(const sm_ws_request_t &req) const
+{
+	if (!req.uuid.empty()) {
+		const auto it = instances_.find(req.uuid);
+		return (it != instances_.end()) ? it->second : nullptr;
+	}
+	if (!req.source_name.empty()) {
+		for (const auto &kv : instances_) {
+			if (kv.second && kv.second->source_name() == req.source_name)
+				return kv.second;
+		}
+		return nullptr;
+	}
+	if (instances_.size() == 1)
+		return instances_.begin()->second;
+	return nullptr;
+}
+
+sm_ws_response_t sm_websocket_router_t::dispatch(const sm_ws_request_t &req)
+{
+	sm_ws_response_t res;
+	res.command = req.command;
+
+	sm_ws_target_t *target = nullptr;
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		target = resolve_target_locked(req);
+		if (!target) {
+			if (req.uuid.empty() && req.source_name.empty() && instances_.size() > 1)
+				res.error = "Campo 'uuid' obrigatório quando há múltiplas fontes StreamMedia.";
+			else
+				res.error = "Instância StreamMedia não encontrada para o UUID informado.";
+			return res;
+		}
+		res.uuid = target->uuid();
+		res.source_name = target->source_name();
+	}
+
+	if (req.command == "Play") {
+		res.ok = target->ws_play();
+		if (!res.ok)
+			res.error = target->ws_get_media_status().error_message;
+	} else if (req.command == "Pause") {
+		res.ok = target->ws_pause();
+	} else if (req.command == "Stop") {
+		res.ok = target->ws_stop();
+	} else if (req.command == "Restart") {
+		res.ok = target->ws_restart();
+	} else if (req.command == "Seek") {
+		res.ok = target->ws_seek(req.position_ms);
+	} else if (req.command == "SetVideo") {
+		res.ok = target->ws_set_video(req.string_arg, req.has_extra_bool, req.extra_bool);
+		if (!res.ok)
+			res.error = target->ws_get_media_status().error_message;
+	} else if (req.command == "SetVolume") {
+		res.ok = target->ws_set_volume(req.volume_percent);
+	} else if (req.command == "SetLooping") {
+		res.ok = target->ws_set_looping(req.bool_arg);
+	} else if (req.command == "GetMediaStatus") {
+		res.ok = true;
+		res.has_media_status = true;
+		res.media_status = target->ws_get_media_status();
+	} else if (req.command == "SetOverlayVisible") {
+		res.ok = target->ws_set_overlay_visible(req.bool_arg);
+	} else if (req.command == "SetOverlayUrl") {
+		res.ok = target->ws_set_overlay_url(req.string_arg, req.has_extra_bool, req.extra_bool);
+	} else if (req.command == "ReloadOverlay") {
+		res.ok = target->ws_reload_overlay();
+	} else if (req.command == "GetOverlayStatus") {
+		res.ok = true;
+		res.has_overlay_status = true;
+		res.overlay_status = target->ws_get_overlay_status();
+	} else if (req.command == "SetStopStreamOnVideoEnd") {
+		res.ok = target->ws_set_stop_stream_on_video_end(req.bool_arg);
+	} else if (req.command == "GetStreamMediaState") {
+		res.ok = true;
+		res.has_full_state = true;
+		res.full_state = target->ws_get_full_state();
+	} else if (req.command == "GetPlaylist") {
+		res.ok = true;
+		res.has_playlist = true;
+		res.playlist_items = target->ws_get_playlist();
+		res.active_item_id = target->ws_get_active_item_id();
+		res.queued_next_item_id = target->ws_get_queued_next_item_id();
+		res.sequential_playback = target->ws_get_sequential_playback();
+		res.playlist_loop = target->ws_get_playlist_loop();
+	} else if (req.command == "PlayPlaylistItem") {
+		res.ok = target->ws_play_playlist_item(req.string_arg, req.index_arg);
+		if (!res.ok)
+			res.error = "Item da playlist não encontrado ou arquivo inválido.";
+	} else if (req.command == "PlayItemToProgram") {
+		res.ok = target->ws_play_playlist_item_to_program(req.string_arg, req.index_arg);
+		if (!res.ok)
+			res.error = "Item da playlist não encontrado ou arquivo inválido.";
+	} else if (req.command == "SendToProgram") {
+		res.ok = target->ws_send_to_program();
+	} else if (req.command == "NextPlaylistItem") {
+		res.ok = target->ws_next_playlist_item();
+	} else if (req.command == "PreviousPlaylistItem") {
+		res.ok = target->ws_previous_playlist_item();
+	} else if (req.command == "SetPlaylistModes") {
+		res.ok = target->ws_set_playlist_modes(req.has_bool_arg, req.bool_arg, req.has_extra_bool,
+						       req.extra_bool);
+	} else if (req.command == "SetItemPlayed") {
+		res.ok = target->ws_set_item_played(req.string_arg, req.bool_arg);
+		if (!res.ok)
+			res.error = "Item da playlist não encontrado.";
+	} else if (req.command == "ResetPlayed") {
+		res.ok = target->ws_reset_played();
+	} else if (req.command == "SetItemColor") {
+		res.ok = target->ws_set_item_color(req.string_arg, parse_item_color_arg(req));
+		if (!res.ok)
+			res.error = "Item da playlist não encontrado.";
+	} else if (req.command == "SetItemNote") {
+		res.ok = target->ws_set_item_note(req.string_arg, req.secondary_string_arg);
+		if (!res.ok)
+			res.error = "Item da playlist não encontrado.";
+	} else if (req.command == "ReorderItem") {
+		res.ok = target->ws_reorder_item(req.string_arg, req.index_arg);
+		if (!res.ok)
+			res.error = "Não foi possível reordenar o item.";
+	} else if (req.command == "SetNextItem") {
+		res.ok = target->ws_set_next_item(req.string_arg);
+		if (!res.ok)
+			res.error = "Item da playlist não encontrado.";
+	} else if (req.command == "SetItemSpeed") {
+		const int spd = req.has_secondary_int_arg ? req.secondary_int_arg : 100;
+		res.ok = target->ws_set_item_speed(req.string_arg, spd);
+		if (!res.ok)
+			res.error = "Item da playlist não encontrado.";
+	} else if (req.command == "SetItemTransition") {
+		const sm_transition_type_t tt = req.has_secondary_string_arg
+							? sm_transition_type_from_string(req.secondary_string_arg)
+							: sm_transition_type_t::SM_TRANSITION_CROSSFADE;
+		res.ok = target->ws_set_item_transition(req.string_arg, req.has_secondary_string_arg, tt,
+							req.has_secondary_int_arg, req.secondary_int_arg);
+		if (!res.ok)
+			res.error = "Item da playlist não encontrado.";
+	} else if (req.command == "PlayBlock") {
+		res.ok = target->ws_play_block(req.string_arg);
+		if (!res.ok)
+			res.error = "Bloco não encontrado ou sem mídia válida.";
+	} else if (req.command == "PlayBlockToProgram") {
+		res.ok = target->ws_play_block_to_program(req.string_arg);
+		if (!res.ok)
+			res.error = "Bloco não encontrado ou sem mídia válida.";
+	} else if (req.command == "DuplicateItem") {
+		res.ok = target->ws_duplicate_item(req.string_arg);
+		if (!res.ok)
+			res.error = "Item da playlist não encontrado.";
+	} else {
+		res.ok = false;
+		res.error = "Comando WebSocket desconhecido: " + req.command;
+	}
+
+	return res;
+}
+
+void sm_websocket_router_t::emit_event(const sm_ws_event_t &evt)
+{
+	std::function<void(const sm_ws_event_t &)> sink;
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		sink = event_sink_;
+	}
+	if (sink)
+		sink(evt);
+
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	std::lock_guard<std::mutex> ws_lock(g_obs_ws_mutex);
+	if (!g_obs_ws_vendor)
+		return;
+	obs_data_t *data = obs_data_create();
+	obs_data_set_string(data, "uuid", evt.uuid.c_str());
+	obs_data_set_string(data, "sourceName", evt.source_name.c_str());
+	if (!evt.state.empty())
+		obs_data_set_string(data, "state", evt.state.c_str());
+	if (!evt.message.empty())
+		obs_data_set_string(data, "message", evt.message.c_str());
+	obs_data_set_bool(data, "value", evt.bool_value);
+	obs_ws_emit_event_raw(g_obs_ws_vendor, evt.event_name.c_str(), data);
+	obs_data_release(data);
+#endif
+}
+
+void sm_websocket_router_t::set_event_sink(std::function<void(const sm_ws_event_t &)> sink)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	event_sink_ = std::move(sink);
+}
+
+bool sm_websocket_api_register()
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	std::lock_guard<std::mutex> lock(g_obs_ws_mutex);
+	if (g_obs_ws_vendor)
+		return true;
+
+	g_obs_ws_vendor = obs_ws_register_vendor(SM_VENDOR_NAME);
+	if (!g_obs_ws_vendor) {
+		blog(LOG_INFO, "[StreamMedia] obs-websocket vendor API unavailable; remote WebSocket disabled");
+		return false;
+	}
+
+	for (const std::string &cmd : sm_websocket_router_t::supported_commands()) {
+		obs_ws_register_request(g_obs_ws_vendor, cmd.c_str(), handle_obs_ws_request,
+					const_cast<char *>(cmd.c_str()));
+	}
+	blog(LOG_INFO, "[StreamMedia] Registered obs-websocket vendor '%s' (%zu commands)", SM_VENDOR_NAME,
+	     sm_websocket_router_t::supported_commands().size());
+	return true;
+#else
+	return false;
+#endif
+}
+
+void sm_websocket_api_unregister()
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	std::lock_guard<std::mutex> lock(g_obs_ws_mutex);
+	g_obs_ws_vendor = nullptr;
+	g_obs_ws_ph = nullptr;
+#endif
+}
+
+bool sm_websocket_api_is_available()
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	std::lock_guard<std::mutex> lock(g_obs_ws_mutex);
+	return g_obs_ws_vendor != nullptr;
+#else
+	return false;
+#endif
+}
+
+void sm_websocket_emit_media_state(const std::string &uuid, const std::string &source_name,
+				   sm_playback_state_t state, const std::string &file_path)
+{
+	sm_ws_event_t evt;
+	evt.event_name = "MediaStateChanged";
+	evt.uuid = uuid;
+	evt.source_name = source_name;
+	evt.state = sm_playback_state_to_string(state);
+	evt.message = file_path;
+	sm_websocket_router_t::instance().emit_event(evt);
+}
+
+void sm_websocket_emit_overlay_state(const std::string &uuid, const std::string &source_name,
+				     const sm_browser_status_t &status)
+{
+	sm_ws_event_t evt;
+	evt.event_name = "OverlayStateChanged";
+	evt.uuid = uuid;
+	evt.source_name = source_name;
+	evt.state = (status.enabled && status.visible) ? "VISIBLE" : "HIDDEN";
+	evt.message = status.is_local_file ? status.local_file : status.url;
+	evt.bool_value = status.visible;
+	sm_websocket_router_t::instance().emit_event(evt);
+}
+
+void sm_websocket_emit_automation_triggered(const std::string &uuid, const std::string &source_name)
+{
+	sm_ws_event_t evt;
+	evt.event_name = "AutomationTriggered";
+	evt.uuid = uuid;
+	evt.source_name = source_name;
+	evt.state = "STOP_STREAM_REQUESTED";
+	evt.bool_value = true;
+	sm_websocket_router_t::instance().emit_event(evt);
+}
+
+void sm_websocket_emit_cue_point(const std::string &uuid, const std::string &source_name, const std::string &item_id,
+				 int64_t remaining_ms)
+{
+	sm_ws_event_t evt;
+	evt.event_name = "MediaCuePointReached";
+	evt.uuid = uuid;
+	evt.source_name = source_name;
+	evt.state = item_id;
+	evt.message = std::to_string(remaining_ms);
+	evt.bool_value = true;
+	sm_websocket_router_t::instance().emit_event(evt);
+}
+
+void sm_websocket_emit_error(const std::string &uuid, const std::string &source_name, const std::string &message)
+{
+	sm_ws_event_t evt;
+	evt.event_name = "MediaError";
+	evt.uuid = uuid;
+	evt.source_name = source_name;
+	evt.state = "ERROR";
+	evt.message = message;
+	sm_websocket_router_t::instance().emit_event(evt);
+}
+
+} // namespace sm

@@ -1,0 +1,267 @@
+/*
+StreamMedia Engine
+Copyright (C) 2026 StreamMedia Contributors
+*/
+
+#include <obs-frontend-api.h>
+#include <obs-hotkey.h>
+#include <obs-module.h>
+#include <obs.h>
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "automation/stream-automation.h"
+#include "dragdrop/drop-handler.h"
+#include "media/media-probe-cache.h"
+#include "plugin-support.h"
+#include "settings/settings.h"
+#include "stream-media.h"
+#include "websocket/websocket-api.h"
+
+OBS_DECLARE_MODULE()
+OBS_MODULE_USE_DEFAULT_LOCALE("stream-media-plugin", "en-US")
+
+namespace {
+
+sm::sm_drop_handler_t *g_drop_handler = nullptr;
+bool g_frontend_shutting_down = false;
+bool g_unload_started = false;
+std::vector<obs_hotkey_id> g_hotkey_ids;
+
+enum sm_hotkey_action_t : intptr_t {
+	SM_HK_PLAY_PAUSE = -1,
+	SM_HK_STOP = -2,
+	SM_HK_RESTART = -3,
+	SM_HK_NEXT = -4,
+	SM_HK_PREVIOUS = -5,
+	SM_HK_TOGGLE_OVERLAY = -6,
+	SM_HK_RELOAD_OVERLAY = -7,
+	// Non-negative values 0..9 map directly to playlist item index
+};
+
+void sm_hotkey_ui_task(void *param)
+{
+	if (g_unload_started || g_frontend_shutting_down)
+		return;
+
+	const intptr_t action = reinterpret_cast<intptr_t>(param);
+	if (action >= 0) {
+		if (sm::sm_global_config_get().hotkey_play_to_program)
+			sm::sm_active_scene_play_item_by_index_to_program(static_cast<int>(action));
+		else
+			sm::sm_active_scene_play_item_by_index(static_cast<int>(action));
+		return;
+	}
+
+	switch (static_cast<sm_hotkey_action_t>(action)) {
+	case SM_HK_PLAY_PAUSE:
+		sm::sm_active_scene_play_pause_toggle();
+		break;
+	case SM_HK_STOP:
+		sm::sm_active_scene_stop();
+		break;
+	case SM_HK_RESTART:
+		sm::sm_active_scene_restart();
+		break;
+	case SM_HK_NEXT:
+		sm::sm_active_scene_next_item();
+		break;
+	case SM_HK_PREVIOUS:
+		sm::sm_active_scene_previous_item();
+		break;
+	case SM_HK_TOGGLE_OVERLAY:
+		sm::sm_active_scene_toggle_overlay_visible();
+		break;
+	case SM_HK_RELOAD_OVERLAY:
+		sm::sm_active_scene_reload_overlay();
+		break;
+	}
+}
+
+void sm_hotkey_cb(void *data, obs_hotkey_id, obs_hotkey_t *, bool pressed)
+{
+	if (!pressed || g_unload_started || g_frontend_shutting_down)
+		return;
+	obs_queue_task(OBS_TASK_UI, sm_hotkey_ui_task, data, false);
+}
+
+void sm_register_hotkeys()
+{
+	if (!g_hotkey_ids.empty())
+		return;
+
+	struct hk_entry_t {
+		const char *name;
+		const char *locale_key;
+		intptr_t action;
+	};
+	static constexpr hk_entry_t kEntries[] = {
+		{"sm_play_pause", "HotkeyPlayPause", SM_HK_PLAY_PAUSE},
+		{"sm_stop", "HotkeyStop", SM_HK_STOP},
+		{"sm_restart", "HotkeyRestart", SM_HK_RESTART},
+		{"sm_next", "HotkeyNext", SM_HK_NEXT},
+		{"sm_previous", "HotkeyPrevious", SM_HK_PREVIOUS},
+		{"sm_toggle_overlay", "HotkeyToggleOverlay", SM_HK_TOGGLE_OVERLAY},
+		{"sm_reload_overlay", "HotkeyReloadOverlay", SM_HK_RELOAD_OVERLAY},
+	};
+
+	for (const auto &entry : kEntries) {
+		const obs_hotkey_id id = obs_hotkey_register_frontend(
+			entry.name, obs_module_text(entry.locale_key), sm_hotkey_cb,
+			reinterpret_cast<void *>(entry.action));
+		if (id != OBS_INVALID_HOTKEY_ID)
+			g_hotkey_ids.push_back(id);
+	}
+
+	const char *raw_fmt = obs_module_text("HotkeyPlayItemFormat");
+	const std::string fmt_tpl = raw_fmt ? raw_fmt : "StreamMedia: Play video #%d";
+	for (int i = 0; i < 10; ++i) {
+		const std::string num_str = std::to_string(i + 1);
+		const std::string name = "sm_play_item_" + num_str;
+		std::string desc = fmt_tpl;
+		const size_t pos = desc.find("%d");
+		if (pos != std::string::npos)
+			desc.replace(pos, 2, num_str);
+		else
+			desc += " #" + num_str;
+		const obs_hotkey_id id = obs_hotkey_register_frontend(
+			name.c_str(), desc.c_str(), sm_hotkey_cb,
+			reinterpret_cast<void *>(static_cast<intptr_t>(i)));
+		if (id != OBS_INVALID_HOTKEY_ID)
+			g_hotkey_ids.push_back(id);
+	}
+}
+
+void sm_unregister_hotkeys()
+{
+	for (obs_hotkey_id id : g_hotkey_ids) {
+		if (id != OBS_INVALID_HOTKEY_ID)
+			obs_hotkey_unregister(id);
+	}
+	g_hotkey_ids.clear();
+}
+
+void sm_refresh_drop_ui()
+{
+	if (g_drop_handler)
+		g_drop_handler->refresh_mode_from_config();
+}
+
+void sm_record_current_program_scene()
+{
+	obs_source_t *prog = obs_frontend_get_current_scene();
+	if (!prog)
+		return;
+	const char *name = obs_source_get_name(prog);
+	if (name && name[0] != '\0')
+		sm::sm_automation_record_program_scene(name);
+	obs_source_release(prog);
+}
+
+void sm_frontend_event_cb(enum obs_frontend_event event, void *)
+{
+	if (event == OBS_FRONTEND_EVENT_FINISHED_LOADING) {
+		sm_record_current_program_scene();
+		if (g_drop_handler)
+			g_drop_handler->initialize_ui();
+		return;
+	}
+
+	if (event == OBS_FRONTEND_EVENT_SCENE_CHANGED || event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED) {
+		sm_record_current_program_scene();
+	}
+
+	if (event == OBS_FRONTEND_EVENT_SCENE_CHANGED || event == OBS_FRONTEND_EVENT_PREVIEW_SCENE_CHANGED ||
+	    event == OBS_FRONTEND_EVENT_STUDIO_MODE_ENABLED || event == OBS_FRONTEND_EVENT_STUDIO_MODE_DISABLED ||
+	    event == OBS_FRONTEND_EVENT_SCENE_LIST_CHANGED || event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED) {
+		if (g_drop_handler)
+			g_drop_handler->refresh_scene_playlist();
+		return;
+	}
+
+	if (event == OBS_FRONTEND_EVENT_EXIT) {
+		g_frontend_shutting_down = true;
+		if (g_drop_handler)
+			g_drop_handler->shutdown_ui(true);
+	}
+}
+
+} // namespace
+
+const char *obs_module_name(void)
+{
+	return "StreamMedia Engine";
+}
+
+const char *obs_module_description(void)
+{
+	return "Advanced video player source with integrated transparent browser layer, "
+	       "stream automation, WebSocket 5.x control, and Drag & Drop integration.";
+}
+
+bool obs_module_load(void)
+{
+	g_frontend_shutting_down = false;
+	g_unload_started = false;
+
+	if (obs_get_version() < MAKE_SEMANTIC_VERSION(30, 0, 0)) {
+		obs_log(LOG_WARNING, "StreamMedia Engine was designed for OBS Studio 30.0 or newer");
+	}
+
+	if (obs_get_source_output_flags("ffmpeg_source") == 0) {
+		obs_log(LOG_WARNING, "obs-ffmpeg (ffmpeg_source) not detected; video playback will be disabled");
+	}
+	if (obs_get_source_output_flags("browser_source") == 0) {
+		obs_log(LOG_WARNING, "obs-browser (browser_source) not detected; browser layer will be disabled");
+	}
+
+	sm::sm_global_config_load_default();
+	if (char *thumb_cache_dir = obs_module_config_path("thumb_cache")) {
+		sm::sm_media_probe_cache_t::instance().set_disk_cache_directory(thumb_cache_dir);
+		bfree(thumb_cache_dir);
+	}
+	sm::sm_register_source();
+
+	g_drop_handler = new sm::sm_drop_handler_t();
+	sm::sm_refresh_drop_ui_callback_set(&sm_refresh_drop_ui);
+
+	obs_frontend_add_event_callback(sm_frontend_event_cb, nullptr);
+
+	obs_log(LOG_INFO, "StreamMedia Engine loaded successfully (version %s)", PLUGIN_VERSION);
+	return true;
+}
+
+void obs_module_post_load(void)
+{
+	sm::sm_websocket_api_register();
+	sm_register_hotkeys();
+	// Register the Dock before OBS runs restoreState() so docked position and visibility persist across restarts
+	if (g_drop_handler)
+		g_drop_handler->initialize_ui();
+}
+
+void obs_module_unload(void)
+{
+	if (g_unload_started)
+		return;
+	g_unload_started = true;
+
+	sm_unregister_hotkeys();
+	sm::sm_websocket_api_unregister();
+	sm::sm_refresh_drop_ui_callback_set(nullptr);
+
+	if (!g_frontend_shutting_down)
+		obs_frontend_remove_event_callback(sm_frontend_event_cb, nullptr);
+
+	sm::sm_media_probe_cache_t::instance().shutdown();
+
+	if (g_drop_handler) {
+		g_drop_handler->shutdown_ui(g_frontend_shutting_down);
+		delete g_drop_handler;
+		g_drop_handler = nullptr;
+	}
+
+	obs_log(LOG_INFO, "StreamMedia Engine unloaded");
+}

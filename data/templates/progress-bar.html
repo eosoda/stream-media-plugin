@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StreamMedia — Progress Bar</title>
+<style>
+  :root {
+    --bar-color: #3b82f6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+    font-family: "Segoe UI", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .hud {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    opacity: 0;
+    transform: translateY(14px);
+    transition: opacity 280ms ease, transform 280ms ease;
+    pointer-events: none;
+  }
+  .hud.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .info-strip {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 24px 10px 24px;
+    gap: 16px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 14px;
+    border-radius: 8px;
+    background: rgba(13, 17, 26, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(10px);
+    color: #f8fafc;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  }
+  .pill.hidden { opacity: 0; }
+  .title-text {
+    font-size: 15px;
+    font-weight: 700;
+    max-width: 52vw;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .next-text {
+    font-size: 13px;
+    font-weight: 600;
+    color: #81e6d9;
+    padding-left: 10px;
+    border-left: 1px solid rgba(255, 255, 255, 0.18);
+    white-space: nowrap;
+  }
+  .next-text.hidden { display: none; }
+  .time-mono {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    color: #f8fafc;
+  }
+  .time-mono.warn { color: #fbbf24; }
+  .time-mono.crit { color: #f87171; }
+  .track {
+    width: 100%;
+    height: 7px;
+    background: rgba(15, 20, 30, 0.58);
+  }
+  .fill {
+    height: 100%;
+    width: 0%;
+    background: var(--bar-color);
+    box-shadow: 0 0 14px var(--bar-color);
+    transition: width 220ms linear, background-color 260ms ease;
+  }
+</style>
+</head>
+<body>
+  <div id="hud" class="hud">
+    <div class="info-strip">
+      <div id="leftPill" class="pill">
+        <span id="titleText" class="title-text"></span>
+        <span id="nextText" class="next-text hidden"></span>
+      </div>
+      <div class="pill">
+        <span id="countdown" class="time-mono">-00:00</span>
+      </div>
+    </div>
+    <div class="track">
+      <div id="fill" class="fill"></div>
+    </div>
+  </div>
+<script>
+(() => {
+  const hud = document.getElementById("hud");
+  const fill = document.getElementById("fill");
+  const titleText = document.getElementById("titleText");
+  const nextText = document.getElementById("nextText");
+  const leftPill = document.getElementById("leftPill");
+  const countdown = document.getElementById("countdown");
+
+  let cueTriggered = false;
+
+  function fmtMs(ms) {
+    const s = Math.max(0, Math.ceil((ms || 0) / 1000));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return String(m).padStart(2, "0") + ":" + String(rem).padStart(2, "0");
+  }
+
+  function applyDetail(d) {
+    if (!d) return;
+    const active = d.state === "PLAYING" || d.state === "PAUSED";
+    const dur = Number(d.durationMs || 0);
+    if (!active || dur <= 0) {
+      hud.classList.remove("visible");
+      return;
+    }
+
+    hud.classList.add("visible");
+    const pct = Math.max(0, Math.min(100, Number(d.progress || 0) * 100));
+    fill.style.width = pct.toFixed(2) + "%";
+
+    const title = (d.title || "").trim();
+    titleText.textContent = title;
+    leftPill.classList.toggle("hidden", !title);
+
+    const remMs = Math.max(0, Number(d.remainingMs || 0));
+    countdown.textContent = "-" + fmtMs(remMs);
+
+    const baseColor = (d.colorHex || "").trim() || "#3b82f6";
+    countdown.classList.remove("warn", "crit");
+    if (remMs <= 5000) {
+      document.documentElement.style.setProperty("--bar-color", "#ef4444");
+      countdown.classList.add("crit");
+    } else if (cueTriggered || remMs <= 15000) {
+      document.documentElement.style.setProperty("--bar-color", "#f59e0b");
+      countdown.classList.add("warn");
+    } else {
+      document.documentElement.style.setProperty("--bar-color", baseColor);
+    }
+
+    const nextTitle = (d.nextTitle || "").trim();
+    if (nextTitle && (cueTriggered || remMs <= 15000)) {
+      nextText.textContent = "NEXT: " + nextTitle;
+      nextText.classList.remove("hidden");
+    } else {
+      nextText.classList.add("hidden");
+    }
+  }
+
+  window.addEventListener("streammedia:state", (ev) => {
+    const d = ev.detail || {};
+    if (d.state !== "PLAYING" && d.state !== "PAUSED") {
+      cueTriggered = false;
+    }
+    applyDetail(d);
+  });
+
+  window.addEventListener("streammedia:time", (ev) => {
+    applyDetail(ev.detail || {});
+  });
+
+  window.addEventListener("streammedia:cue", (ev) => {
+    cueTriggered = true;
+    applyDetail(ev.detail || {});
+  });
+})();
+</script>
+</body>
+</html>

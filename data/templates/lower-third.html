@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StreamMedia — Lower Third</title>
+<style>
+  :root {
+    --accent: #3b82f6;
+    --bg: rgba(13, 17, 26, 0.84);
+    --border: rgba(255, 255, 255, 0.14);
+    --text: #f8fafc;
+    --muted: #cbd5e1;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+    font-family: "Segoe UI", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .stage {
+    position: fixed;
+    left: 56px;
+    bottom: 64px;
+    max-width: calc(100vw - 112px);
+    pointer-events: none;
+  }
+  .stage.align-right {
+    left: auto;
+    right: 56px;
+  }
+  .card {
+    display: inline-flex;
+    align-items: stretch;
+    background: var(--bg);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+    opacity: 0;
+    transform: translate3d(-36px, 0, 0);
+    transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
+                transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .stage.align-right .card {
+    transform: translate3d(36px, 0, 0);
+  }
+  .card.visible {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  .accent-bar {
+    width: 7px;
+    background: var(--accent);
+    flex-shrink: 0;
+    box-shadow: 0 0 18px var(--accent);
+  }
+  .content {
+    padding: 16px 26px 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 280px;
+    max-width: 960px;
+  }
+  .meta-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .meta-row.hidden { display: none; }
+  .note-pill {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #ffffff;
+    background: color-mix(in srgb, var(--accent) 32%, rgba(255, 255, 255, 0.08));
+    border: 1px solid color-mix(in srgb, var(--accent) 65%, transparent);
+    border-radius: 5px;
+    padding: 2px 9px;
+  }
+  .live-dot {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: #fca5a5;
+  }
+  .live-dot::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #ef4444;
+    box-shadow: 0 0 8px #ef4444;
+  }
+  .title {
+    font-size: 32px;
+    font-weight: 800;
+    line-height: 1.15;
+    color: var(--text);
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .subtitle {
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .subtitle.hidden { display: none; }
+</style>
+</head>
+<body>
+  <div id="stage" class="stage">
+    <div id="card" class="card">
+      <div class="accent-bar"></div>
+      <div class="content">
+        <div id="metaRow" class="meta-row hidden">
+          <span id="notePill" class="note-pill"></span>
+          <span id="liveDot" class="live-dot" style="display:none;">ON AIR</span>
+        </div>
+        <div id="title" class="title"></div>
+        <div id="subtitle" class="subtitle hidden"></div>
+      </div>
+    </div>
+  </div>
+<script>
+(() => {
+  const params = new URLSearchParams(window.location.search);
+  const holdSec = Math.max(0, Number(params.get("duration") ?? 6));
+  if ((params.get("align") || "").toLowerCase() === "right") {
+    document.getElementById("stage").classList.add("align-right");
+  }
+
+  const card = document.getElementById("card");
+  const titleEl = document.getElementById("title");
+  const subtitleEl = document.getElementById("subtitle");
+  const metaRow = document.getElementById("metaRow");
+  const notePill = document.getElementById("notePill");
+  const liveDot = document.getElementById("liveDot");
+
+  let hideTimer = null;
+  let lastShownKey = "";
+
+  function hideCard() {
+    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+    card.classList.remove("visible");
+  }
+
+  function showCard(detail) {
+    const title = (detail.title || "").trim();
+    if (!title) { hideCard(); return; }
+
+    const colorHex = (detail.colorHex || "").trim() || "#3b82f6";
+    document.documentElement.style.setProperty("--accent", colorHex);
+
+    titleEl.textContent = title;
+
+    const note = (detail.note || "").trim();
+    const inProgram = Boolean(detail.inProgram);
+    if (note) {
+      notePill.textContent = note;
+      notePill.style.display = "inline-block";
+    } else {
+      notePill.style.display = "none";
+    }
+    liveDot.style.display = inProgram ? "inline-flex" : "none";
+    metaRow.classList.toggle("hidden", !note && !inProgram);
+
+    const nextTitle = (detail.nextTitle || "").trim();
+    if (params.get("showNext") === "1" && nextTitle) {
+      subtitleEl.textContent = "A seguir: " + nextTitle;
+      subtitleEl.classList.remove("hidden");
+    } else {
+      subtitleEl.classList.add("hidden");
+    }
+
+    card.classList.add("visible");
+    if (hideTimer) clearTimeout(hideTimer);
+    if (holdSec > 0) {
+      hideTimer = setTimeout(() => card.classList.remove("visible"), holdSec * 1000);
+    }
+  }
+
+  window.addEventListener("streammedia:state", (ev) => {
+    const d = ev.detail || {};
+    if (d.state === "PLAYING") {
+      const key = (d.itemId || "") + "|" + (d.title || "") + "|" + (d.note || "");
+      if (key !== lastShownKey || !card.classList.contains("visible")) {
+        lastShownKey = key;
+        showCard(d);
+      }
+    } else {
+      lastShownKey = "";
+      hideCard();
+    }
+  });
+})();
+</script>
+</body>
+</html>

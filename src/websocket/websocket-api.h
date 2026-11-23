@@ -1,0 +1,235 @@
+/*
+StreamMedia Engine
+Copyright (C) 2026 StreamMedia Contributors
+*/
+
+#pragma once
+
+#include "browser/browser-layer.h"
+#include "canvas/canvas-manager.h"
+#include "settings/settings.h"
+#include "video/video-engine.h"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace sm {
+
+struct sm_stream_media_state_t {
+	std::string instance_uuid;
+	std::string source_name;
+	uint32_t canvas_width = SM_DEFAULT_CANVAS_WIDTH;
+	uint32_t canvas_height = SM_DEFAULT_CANVAS_HEIGHT;
+	bool stop_stream_on_video_end = false;
+	sm_video_status_t media;
+	sm_browser_status_t overlay;
+
+	std::vector<sm_playlist_item_t> playlist;
+	std::string active_item_id;
+	std::string active_block_id;
+	std::string queued_next_item_id;
+	std::string resolved_next_item_id;
+	std::string resolved_next_title;
+	bool in_program = false;
+	bool in_preview = false;
+	bool sequential_playback = false;
+	bool playlist_loop = false;
+};
+
+class sm_ws_target_t {
+public:
+	virtual ~sm_ws_target_t() = default;
+
+	virtual std::string uuid() const = 0;
+	virtual std::string source_name() const = 0;
+
+	// Video commands
+	virtual bool ws_play() = 0;
+	virtual bool ws_pause() = 0;
+	virtual bool ws_stop() = 0;
+	virtual bool ws_restart() = 0;
+	virtual bool ws_seek(int64_t position_ms) = 0;
+	virtual bool ws_set_video(const std::string &file_path, bool has_autoplay, bool autoplay) = 0;
+	virtual bool ws_set_volume(double volume_percent) = 0;
+	virtual bool ws_set_looping(bool looping) = 0;
+	virtual sm_video_status_t ws_get_media_status() const = 0;
+
+	// Browser Layer commands
+	virtual bool ws_set_overlay_visible(bool visible) = 0;
+	virtual bool ws_set_overlay_url(const std::string &url, bool has_is_local, bool is_local_file) = 0;
+	virtual bool ws_reload_overlay() = 0;
+	virtual sm_browser_status_t ws_get_overlay_status() const = 0;
+
+	// Automation & full state commands
+	virtual bool ws_set_stop_stream_on_video_end(bool enabled) = 0;
+	virtual sm_stream_media_state_t ws_get_full_state() const = 0;
+
+	// Playlist commands
+	virtual std::vector<sm_playlist_item_t> ws_get_playlist() const = 0;
+	virtual std::string ws_get_active_item_id() const = 0;
+	virtual std::string ws_get_queued_next_item_id() const { return {}; }
+	virtual bool ws_get_sequential_playback() const = 0;
+	virtual bool ws_get_playlist_loop() const = 0;
+	virtual bool ws_play_playlist_item(const std::string &item_id, int index) = 0;
+	virtual bool ws_play_playlist_item_to_program(const std::string &item_id, int index)
+	{
+		return ws_play_playlist_item(item_id, index);
+	}
+	virtual bool ws_send_to_program() { return false; }
+	virtual bool ws_next_playlist_item() = 0;
+	virtual bool ws_previous_playlist_item() = 0;
+	virtual bool ws_set_playlist_modes(bool has_sequential, bool sequential, bool has_loop,
+					   bool playlist_loop) = 0;
+	virtual bool ws_set_item_played(const std::string &item_id, bool played)
+	{
+		(void)item_id;
+		(void)played;
+		return false;
+	}
+	virtual bool ws_reset_played() { return false; }
+	virtual bool ws_set_item_color(const std::string &item_id, sm_item_color_t color_tag)
+	{
+		(void)item_id;
+		(void)color_tag;
+		return false;
+	}
+	virtual bool ws_set_item_note(const std::string &item_id, const std::string &note)
+	{
+		(void)item_id;
+		(void)note;
+		return false;
+	}
+	virtual bool ws_reorder_item(const std::string &item_id, int target_index)
+	{
+		(void)item_id;
+		(void)target_index;
+		return false;
+	}
+	virtual bool ws_set_next_item(const std::string &item_id)
+	{
+		(void)item_id;
+		return false;
+	}
+	virtual bool ws_set_item_speed(const std::string &item_id, int speed_percent)
+	{
+		(void)item_id;
+		(void)speed_percent;
+		return false;
+	}
+	virtual bool ws_set_item_transition(const std::string &item_id, bool has_type,
+					    sm_transition_type_t transition_type, bool has_duration_ms,
+					    int duration_ms)
+	{
+		(void)item_id;
+		(void)has_type;
+		(void)transition_type;
+		(void)has_duration_ms;
+		(void)duration_ms;
+		return false;
+	}
+	virtual bool ws_play_block(const std::string &block_id)
+	{
+		(void)block_id;
+		return false;
+	}
+	virtual bool ws_play_block_to_program(const std::string &block_id)
+	{
+		return ws_play_block(block_id);
+	}
+	virtual bool ws_duplicate_item(const std::string &item_id)
+	{
+		(void)item_id;
+		return false;
+	}
+};
+
+struct sm_ws_request_t {
+	std::string command;
+	std::string uuid;
+	std::string source_name;
+
+	int64_t position_ms = 0;
+	double volume_percent = 100.0;
+	int index_arg = -1;
+	std::string string_arg;
+	std::string secondary_string_arg;
+	bool has_secondary_string_arg = false;
+	int secondary_int_arg = -1;
+	bool has_secondary_int_arg = false;
+	bool bool_arg = false;
+	bool has_bool_arg = false;
+	bool has_extra_bool = false;
+	bool extra_bool = false;
+};
+
+struct sm_ws_response_t {
+	bool ok = false;
+	std::string error;
+	std::string command;
+	std::string uuid;
+	std::string source_name;
+	bool has_media_status = false;
+	sm_video_status_t media_status;
+	bool has_overlay_status = false;
+	sm_browser_status_t overlay_status;
+	bool has_full_state = false;
+	sm_stream_media_state_t full_state;
+	bool has_playlist = false;
+	std::vector<sm_playlist_item_t> playlist_items;
+	std::string active_item_id;
+	std::string queued_next_item_id;
+	bool sequential_playback = false;
+	bool playlist_loop = false;
+};
+
+struct sm_ws_event_t {
+	std::string event_name;
+	std::string uuid;
+	std::string source_name;
+	std::string state;
+	std::string message;
+	bool bool_value = false;
+};
+
+class sm_websocket_router_t {
+public:
+	static sm_websocket_router_t &instance();
+
+	void register_instance(const std::string &uuid, sm_ws_target_t *target);
+	void unregister_instance(const std::string &uuid);
+	std::vector<std::string> registered_uuids() const;
+
+	sm_ws_response_t dispatch(const sm_ws_request_t &req);
+
+	void emit_event(const sm_ws_event_t &evt);
+	void set_event_sink(std::function<void(const sm_ws_event_t &)> sink);
+
+	static const std::vector<std::string> &supported_commands();
+
+private:
+	sm_ws_target_t *resolve_target_locked(const sm_ws_request_t &req) const;
+
+	mutable std::mutex mutex_;
+	std::unordered_map<std::string, sm_ws_target_t *> instances_;
+	std::function<void(const sm_ws_event_t &)> event_sink_;
+};
+
+// OBS WebSocket 5.x lifecycle hooks
+bool sm_websocket_api_register();
+void sm_websocket_api_unregister();
+bool sm_websocket_api_is_available();
+void sm_websocket_emit_media_state(const std::string &uuid, const std::string &source_name,
+				   sm_playback_state_t state, const std::string &file_path);
+void sm_websocket_emit_overlay_state(const std::string &uuid, const std::string &source_name,
+				     const sm_browser_status_t &status);
+void sm_websocket_emit_automation_triggered(const std::string &uuid, const std::string &source_name);
+void sm_websocket_emit_cue_point(const std::string &uuid, const std::string &source_name, const std::string &item_id,
+				 int64_t remaining_ms);
+void sm_websocket_emit_error(const std::string &uuid, const std::string &source_name, const std::string &message);
+
+} // namespace sm

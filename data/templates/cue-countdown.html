@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StreamMedia — Cue Countdown</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+    font-family: "Segoe UI", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .badge {
+    position: fixed;
+    top: 42px;
+    right: 48px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    padding: 14px 20px;
+    border-radius: 12px;
+    background: rgba(15, 20, 30, 0.88);
+    border: 2px solid #f59e0b;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(12px);
+    opacity: 0;
+    transform: translateY(-20px) scale(0.95);
+    transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1),
+                transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+                border-color 220ms ease;
+    pointer-events: none;
+  }
+  .badge.visible {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  .badge.urgent {
+    border-color: #ef4444;
+    background: rgba(45, 12, 16, 0.90);
+  }
+  .top-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #f59e0b;
+    box-shadow: 0 0 10px #f59e0b;
+    animation: pulse 1s infinite;
+  }
+  .badge.urgent .dot {
+    background: #ef4444;
+    box-shadow: 0 0 12px #ef4444;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.8); }
+  }
+  .label {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #fcd34d;
+  }
+  .badge.urgent .label {
+    color: #fca5a5;
+  }
+  .timer {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 46px;
+    font-weight: 900;
+    line-height: 1;
+    color: #ffffff;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+  }
+  .next-line {
+    font-size: 14px;
+    font-weight: 600;
+    color: #cbd5e1;
+    max-width: 340px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .next-line.hidden { display: none; }
+</style>
+</head>
+<body>
+  <div id="badge" class="badge">
+    <div class="top-row">
+      <span class="dot"></span>
+      <span class="label">ENDING SOON</span>
+    </div>
+    <div id="timer" class="timer">-00:00</div>
+    <div id="nextLine" class="next-line hidden"></div>
+  </div>
+<script>
+(() => {
+  const badge = document.getElementById("badge");
+  const timer = document.getElementById("timer");
+  const nextLine = document.getElementById("nextLine");
+
+  let activeCueItemId = "";
+  let cueActive = false;
+
+  function fmtMs(ms) {
+    const s = Math.max(0, Math.ceil((ms || 0) / 1000));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return "-" + String(m).padStart(2, "0") + ":" + String(rem).padStart(2, "0");
+  }
+
+  function updateDisplay(d) {
+    if (!cueActive || !d) return;
+    const remMs = Math.max(0, Number(d.remainingMs || 0));
+    timer.textContent = fmtMs(remMs);
+    badge.classList.toggle("urgent", remMs <= 3000);
+
+    const nextTitle = (d.nextTitle || "").trim();
+    if (nextTitle) {
+      nextLine.textContent = "NEXT: " + nextTitle;
+      nextLine.classList.remove("hidden");
+    } else {
+      nextLine.classList.add("hidden");
+    }
+    badge.classList.add("visible");
+  }
+
+  function clearCue() {
+    cueActive = false;
+    activeCueItemId = "";
+    badge.classList.remove("visible", "urgent");
+  }
+
+  window.addEventListener("streammedia:cue", (ev) => {
+    const d = ev.detail || {};
+    cueActive = true;
+    activeCueItemId = d.itemId || "";
+    updateDisplay(d);
+  });
+
+  window.addEventListener("streammedia:time", (ev) => {
+    const d = ev.detail || {};
+    if (!cueActive) return;
+    if (activeCueItemId && d.itemId && d.itemId !== activeCueItemId) {
+      clearCue();
+      return;
+    }
+    updateDisplay(d);
+  });
+
+  window.addEventListener("streammedia:state", (ev) => {
+    const d = ev.detail || {};
+    if (d.state !== "PLAYING" && d.state !== "PAUSED") {
+      clearCue();
+      return;
+    }
+    if (activeCueItemId && d.itemId && d.itemId !== activeCueItemId) {
+      clearCue();
+    }
+  });
+})();
+</script>
+</body>
+</html>

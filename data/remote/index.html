@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>StreamMedia — Web Remote Deck</title>
+<style>
+  :root {
+    --bg: #14171f;
+    --surface: #1b202b;
+    --surface-2: #232a38;
+    --border: rgba(255, 255, 255, 0.09);
+    --text: #eef2f7;
+    --muted: #93a0b4;
+    --pgm: #d94336;
+    --prv: #2f9e5a;
+    --amber: #e5a93c;
+    --blue: #3b82f6;
+    --teal: #38b2ac;
+    --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .app {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 800;
+    font-size: 15px;
+    letter-spacing: 0.02em;
+  }
+  .status-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #64748b;
+  }
+  .status-dot.connected { background: #22c55e; box-shadow: 0 0 10px #22c55e; }
+  .status-dot.error { background: #ef4444; box-shadow: 0 0 10px #ef4444; }
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  select, input[type="text"], input[type="password"], input[type="number"] {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 10px;
+    font-size: 13px;
+    outline: none;
+  }
+  select:focus, input:focus { border-color: var(--blue); }
+  button {
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 7px;
+    padding: 8px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: background-color 140ms ease, transform 80ms ease;
+    user-select: none;
+  }
+  button:hover { background: #2d3648; }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--blue); border-color: transparent; color: #fff; }
+  .btn-primary:hover { background: #2563eb; }
+  .btn-pgm { background: var(--pgm); border-color: transparent; color: #fff; font-weight: 800; }
+  .btn-pgm:hover { background: #e04837; }
+  .btn-ghost { background: transparent; }
+  .btn-active { background: rgba(59, 130, 246, 0.28); border-color: rgba(96, 165, 250, 0.65); color: #dbeafe; }
+
+  .connect-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .connect-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr 2fr auto;
+    gap: 10px;
+    align-items: end;
+  }
+  @media (max-width: 720px) {
+    .connect-grid { grid-template-columns: 1fr 1fr; }
+    .connect-grid .span-full { grid-column: 1 / -1; }
+  }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .msg-error {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.4);
+    border-radius: 7px;
+    padding: 8px 10px;
+    font-size: 12px;
+    display: none;
+  }
+  .hint { font-size: 12px; color: var(--muted); }
+
+  .player-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 4px solid #334155;
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: border-color 180ms ease, background-color 180ms ease;
+  }
+  .player-card.tally-pgm { border-top-color: var(--pgm); background: linear-gradient(180deg, rgba(217, 67, 54, 0.12), var(--surface) 60%); }
+  .player-card.tally-prv { border-top-color: var(--prv); background: linear-gradient(180deg, rgba(47, 158, 90, 0.10), var(--surface) 60%); }
+  .player-card.tally-prv-play { border-top-color: var(--amber); background: linear-gradient(180deg, rgba(229, 169, 60, 0.11), var(--surface) 60%); }
+
+  .player-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .now-title {
+    font-size: 18px;
+    font-weight: 800;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+  .tally-badge {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    padding: 4px 10px;
+    border-radius: 5px;
+    background: #2c3444;
+    color: #cbd5e1;
+    white-space: nowrap;
+  }
+  .tally-badge.pgm { background: var(--pgm); color: #fff; }
+  .tally-badge.prv { background: var(--prv); color: #fff; }
+  .tally-badge.amber { background: var(--amber); color: #111; }
+
+  .seek-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .seek-track {
+    flex: 1;
+    height: 12px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+    cursor: pointer;
+    position: relative;
+  }
+  .seek-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--blue);
+    transition: width 160ms linear;
+  }
+  .player-card.tally-pgm .seek-fill { background: var(--pgm); }
+  .player-card.tally-prv-play .seek-fill { background: var(--amber); }
+  .player-card.tally-prv .seek-fill { background: var(--prv); }
+  .time-mono {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .countdown {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .countdown.warn { color: var(--amber); }
+  .countdown.crit { color: #ff6b6b; }
+
+  .transport-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(44px, 1fr)) auto auto;
+    gap: 8px;
+  }
+  @media (max-width: 640px) {
+    .transport-grid { grid-template-columns: repeat(5, 1fr); }
+    .transport-grid .wide-mobile { grid-column: span 2; }
+    .transport-grid .wide-mobile-3 { grid-column: span 3; }
+  }
+  .transport-grid button { min-height: 42px; font-size: 15px; }
+
+  .next-bar {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    background: rgba(56, 178, 172, 0.14);
+    border: 1px solid rgba(56, 178, 172, 0.35);
+    font-size: 12px;
+  }
+  .next-bar.visible { display: flex; }
+  .next-tag { color: #81e6d9; font-weight: 800; letter-spacing: 0.05em; }
+  .next-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .block-rem {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    font-weight: 800;
+    color: #f6cf71;
+    white-space: nowrap;
+  }
+
+  .modes-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .modes-left { display: flex; flex-wrap: wrap; gap: 8px; }
+  .rundown {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .block-hdr {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border);
+    border-left: 4px solid #64748b;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #cbd5e1;
+    cursor: pointer;
+    user-select: none;
+  }
+  .block-hdr.active-blk {
+    border-color: rgba(229, 169, 60, 0.72);
+    background: rgba(229, 169, 60, 0.14);
+  }
+  .block-hdr-meta {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+  }
+  .block-hdr.active-blk .block-hdr-meta { color: #f6cf71; }
+  .item-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid transparent;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+  .item-row.active-pgm {
+    border-color: rgba(217, 67, 54, 0.72);
+    border-left-color: var(--pgm) !important;
+    background: rgba(217, 67, 54, 0.14);
+  }
+  .item-row.active-prv {
+    border-color: rgba(229, 169, 60, 0.72);
+    border-left-color: var(--amber) !important;
+    background: rgba(229, 169, 60, 0.12);
+  }
+  .item-row.played:not(.active-pgm):not(.active-prv) { opacity: 0.65; }
+  .item-idx {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    width: 22px;
+    text-align: center;
+    flex-shrink: 0;
+  }
+  .item-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .item-title-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .item-title {
+    font-weight: 700;
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .item-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .chip {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #dbeafe;
+  }
+  .chip-next { background: rgba(56, 178, 172, 0.28); color: #81e6d9; }
+  .chip-img { background: rgba(72, 187, 120, 0.24); color: #9ae6b4; }
+  .chip-spd { background: rgba(237, 137, 54, 0.25); color: #fbd38d; }
+  .chip-fade { background: rgba(229, 169, 60, 0.24); color: #f6cf71; }
+  .chip-played { color: #48bb78; font-weight: 900; }
+  .item-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .item-actions button {
+    min-width: 38px;
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .empty-state {
+    text-align: center;
+    color: var(--muted);
+    padding: 36px 16px;
+    background: var(--surface);
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="brand">
+      <span id="statusDot" class="status-dot"></span>
+      <span>StreamMedia Remote</span>
+    </div>
+    <div class="topbar-right">
+      <select id="sourceSelect" class="hidden" title="Fonte StreamMedia"></select>
+      <button id="toggleConnectBtn" class="btn-ghost" type="button">Conexão</button>
+    </div>
+  </div>
+
+  <div id="connectCard" class="connect-card">
+    <div class="connect-grid">
+      <div class="field">
+        <label for="hostInput">Host / IP do OBS</label>
+        <input id="hostInput" type="text" value="localhost" placeholder="localhost ou 192.168.x.x">
+      </div>
+      <div class="field">
+        <label for="portInput">Porta</label>
+        <input id="portInput" type="number" value="4455" min="1" max="65535">
+      </div>
+      <div class="field span-full">
+        <label for="passInput">Senha obs-websocket (opcional)</label>
+        <input id="passInput" type="password" placeholder="Deixe vazio se sem senha">
+      </div>
+      <button id="connectBtn" class="btn-primary span-full" type="button">Conectar</button>
+    </div>
+    <div id="connectError" class="msg-error"></div>
+    <div class="hint">
+      No OBS Studio, habilite <strong>Ferramentas → Configurações do Servidor WebSocket</strong> (porta padrão <code>4455</code>). Para operar do celular/tablet na mesma rede Wi-Fi, use o IP local do computador do OBS.
+    </div>
+  </div>
+
+  <div id="deckArea" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+    <div id="playerCard" class="player-card">
+      <div class="player-head">
+        <div id="nowTitle" class="now-title">Nenhuma mídia ativa</div>
+        <span id="tallyBadge" class="tally-badge">NONE</span>
+      </div>
+
+      <div class="seek-row">
+        <div id="seekTrack" class="seek-track" title="Clique para saltar">
+          <div id="seekFill" class="seek-fill"></div>
+        </div>
+        <span id="timeLabel" class="time-mono">00:00 / 00:00</span>
+        <span id="countdownLabel" class="countdown">-00:00</span>
+      </div>
+
+      <div id="nextBar" class="next-bar">
+        <span id="nextTag" class="next-tag">NEXT</span>
+        <span id="nextName" class="next-name"></span>
+        <span id="blockRemLabel" class="block-rem hidden"></span>
+        <button id="clearNextBtn" type="button" style="padding:3px 8px;min-width:0;min-height:24px;font-size:11px;">✕</button>
+      </div>
+
+      <div class="transport-grid">
+        <button id="prevBtn" type="button" title="Anterior">⏮</button>
+        <button id="playPauseBtn" type="button" class="btn-primary" title="Play / Pause">▶</button>
+        <button id="stopBtn" type="button" title="Parar">⏹</button>
+        <button id="restartBtn" type="button" title="Reiniciar">↺</button>
+        <button id="nextBtn" type="button" title="Próximo">⏭</button>
+        <button id="sendPgmBtn" type="button" class="btn-pgm wide-mobile-3">→ PGM</button>
+        <button id="overlayBtn" type="button" class="wide-mobile">Overlay</button>
+      </div>
+    </div>
+
+    <div class="modes-bar">
+      <div class="modes-left">
+        <button id="seqBtn" type="button">Sequencial</button>
+        <button id="loopListBtn" type="button">Loop da lista</button>
+        <button id="resetPlayedBtn" type="button">Resetar exibidos</button>
+      </div>
+      <button id="refreshBtn" type="button" class="btn-ghost">↻ Atualizar</button>
+    </div>
+
+    <div id="rundownList" class="rundown"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // Pure-JS SHA-256 fallback so obs-websocket 5.x authentication works even on
+  // plain HTTP LAN connections (e.g. phone/tablet accessing http://192.168.x.x)
+  // where browser Web Crypto API (crypto.subtle) is unavailable.
+  const SHA256_K = new Uint32Array([
+    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+  ]);
+
+  function sha256FallbackBytes(str) {
+    const utf8 = new TextEncoder().encode(str);
+    const bitLen = utf8.length * 8;
+    const padLen = ((utf8.length + 9 + 63) >> 6) << 6;
+    const msg = new Uint8Array(padLen);
+    msg.set(utf8);
+    msg[utf8.length] = 0x80;
+    const dv = new DataView(msg.buffer);
+    dv.setUint32(padLen - 8, Math.floor(bitLen / 0x100000000), false);
+    dv.setUint32(padLen - 4, bitLen >>> 0, false);
+
+    let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+    const w = new Uint32Array(64);
+    for (let off = 0; off < padLen; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const s0 = ((w[i-15]>>>7)|(w[i-15]<<25)) ^ ((w[i-15]>>>18)|(w[i-15]<<14)) ^ (w[i-15]>>>3);
+        const s1 = ((w[i-2]>>>17)|(w[i-2]<<15)) ^ ((w[i-2]>>>19)|(w[i-2]<<13)) ^ (w[i-2]>>>10);
+        w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+      }
+      let a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = ((e>>>6)|(e<<26)) ^ ((e>>>11)|(e<<21)) ^ ((e>>>25)|(e<<7));
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+        const S0 = ((a>>>2)|(a<<30)) ^ ((a>>>13)|(a<<19)) ^ ((a>>>22)|(a<<10));
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h=g; g=f; f=e; e=(d+t1)>>>0; d=c; c=b; b=a; a=(t1+t2)>>>0;
+      }
+      h0=(h0+a)>>>0; h1=(h1+b)>>>0; h2=(h2+c)>>>0; h3=(h3+d)>>>0;
+      h4=(h4+e)>>>0; h5=(h5+f)>>>0; h6=(h6+g)>>>0; h7=(h7+h)>>>0;
+    }
+    const out = new Uint8Array(32);
+    const odv = new DataView(out.buffer);
+    [h0,h1,h2,h3,h4,h5,h6,h7].forEach((v, i) => odv.setUint32(i * 4, v, false));
+    return out;
+  }
+
+  async function sha256Base64(text) {
+    let bytes;
+    if (window.crypto && window.crypto.subtle) {
+      const buf = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      bytes = new Uint8Array(buf);
+    } else {
+      bytes = sha256FallbackBytes(text);
+    }
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  const COLOR_HEX = {
+    1: "#3b82f6",
+    2: "#9f7aea",
+    3: "#e53e3e",
+    4: "#38a169",
+    5: "#e5a93c"
+  };
+
+  const els = {
+    statusDot: document.getElementById("statusDot"),
+    sourceSelect: document.getElementById("sourceSelect"),
+    toggleConnectBtn: document.getElementById("toggleConnectBtn"),
+    connectCard: document.getElementById("connectCard"),
+    hostInput: document.getElementById("hostInput"),
+    portInput: document.getElementById("portInput"),
+    passInput: document.getElementById("passInput"),
+    connectBtn: document.getElementById("connectBtn"),
+    connectError: document.getElementById("connectError"),
+    deckArea: document.getElementById("deckArea"),
+    playerCard: document.getElementById("playerCard"),
+    nowTitle: document.getElementById("nowTitle"),
+    tallyBadge: document.getElementById("tallyBadge"),
+    seekTrack: document.getElementById("seekTrack"),
+    seekFill: document.getElementById("seekFill"),
+    timeLabel: document.getElementById("timeLabel"),
+    countdownLabel: document.getElementById("countdownLabel"),
+    nextBar: document.getElementById("nextBar"),
+    nextTag: document.getElementById("nextTag"),
+    nextName: document.getElementById("nextName"),
+    blockRemLabel: document.getElementById("blockRemLabel"),
+    clearNextBtn: document.getElementById("clearNextBtn"),
+    prevBtn: document.getElementById("prevBtn"),
+    playPauseBtn: document.getElementById("playPauseBtn"),
+    stopBtn: document.getElementById("stopBtn"),
+    restartBtn: document.getElementById("restartBtn"),
+    nextBtn: document.getElementById("nextBtn"),
+    sendPgmBtn: document.getElementById("sendPgmBtn"),
+    overlayBtn: document.getElementById("overlayBtn"),
+    seqBtn: document.getElementById("seqBtn"),
+    loopListBtn: document.getElementById("loopListBtn"),
+    resetPlayedBtn: document.getElementById("resetPlayedBtn"),
+    refreshBtn: document.getElementById("refreshBtn"),
+    rundownList: document.getElementById("rundownList")
+  };
+
+  // Restore saved host/port
+  try {
+    const savedHost = localStorage.getItem("sm_remote_host");
+    const savedPort = localStorage.getItem("sm_remote_port");
+    if (savedHost) els.hostInput.value = savedHost;
+    else if (location.hostname && location.protocol.startsWith("http")) els.hostInput.value = location.hostname;
+    if (savedPort) els.portInput.value = savedPort;
+  } catch {}
+
+  let ws = null;
+  let connected = false;
+  let reqSeq = 1;
+  const pending = new Map();
+  let pollTimer = null;
+  let sources = [];
+  let selectedUuid = "";
+  let currentState = null;
+  const collapsedBlocks = new Set();
+
+  function setError(msg) {
+    if (!msg) {
+      els.connectError.style.display = "none";
+      els.connectError.textContent = "";
+    } else {
+      els.connectError.style.display = "block";
+      els.connectError.textContent = msg;
+    }
+  }
+
+  function fmtMs(ms) {
+    const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+  }
+
+  function sendObsRequest(requestType, requestData = {}) {
+    return new Promise((resolve, reject) => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        reject(new Error("WebSocket desconectado"));
+        return;
+      }
+      const id = "sm_" + (++reqSeq);
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify({
+        op: 6,
+        d: { requestType, requestId: id, requestData }
+      }));
+      setTimeout(() => {
+        if (pending.has(id)) {
+          pending.delete(id);
+          reject(new Error("Timeout: " + requestType));
+        }
+      }, 6000);
+    });
+  }
+
+  function callVendor(cmd, extra = {}) {
+    const data = Object.assign({}, extra);
+    if (selectedUuid) data.uuid = selectedUuid;
+    return sendObsRequest("CallVendorRequest", {
+      vendorName: "stream_media",
+      requestType: cmd,
+      requestData: data
+    }).then(r => (r && r.responseData) ? r.responseData : {});
+  }
+
+  function disconnect() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    if (ws) { try { ws.close(); } catch {} ws = null; }
+    connected = false;
+    els.statusDot.className = "status-dot";
+    els.connectBtn.textContent = "Conectar";
+    els.sourceSelect.classList.add("hidden");
+    els.deckArea.classList.add("hidden");
+    els.connectCard.classList.remove("hidden");
+  }
+
+  async function discoverSources() {
+    const res = await sendObsRequest("GetInputList", { inputKind: "stream_media" });
+    sources = (res && Array.isArray(res.inputs)) ? res.inputs : [];
+    els.sourceSelect.innerHTML = "";
+    if (sources.length === 0) {
+      els.sourceSelect.classList.add("hidden");
+      selectedUuid = "";
+      renderNoSource();
+      return;
+    }
+    sources.forEach(src => {
+      const opt = document.createElement("option");
+      opt.value = src.inputUuid || "";
+      opt.textContent = src.inputName || "StreamMedia";
+      els.sourceSelect.appendChild(opt);
+    });
+    if (!sources.some(s => s.inputUuid === selectedUuid)) {
+      selectedUuid = sources[0].inputUuid || "";
+    }
+    els.sourceSelect.value = selectedUuid;
+    els.sourceSelect.classList.remove("hidden");
+    await refreshState();
+  }
+
+  function renderNoSource() {
+    els.nowTitle.textContent = "Nenhuma fonte StreamMedia no OBS";
+    els.tallyBadge.textContent = "NONE";
+    els.tallyBadge.className = "tally-badge";
+    els.rundownList.innerHTML = '<div class="empty-state">Adicione uma fonte <strong>StreamMedia</strong> em qualquer cena do OBS e clique em <strong>Atualizar</strong>.</div>';
+  }
+
+  async function refreshState() {
+    if (!connected || !selectedUuid) return;
+    try {
+      const st = await callVendor("GetStreamMediaState");
+      if (!st || st.ok === false) return;
+      currentState = st;
+      renderState(st);
+    } catch {}
+  }
+
+  function renderState(st) {
+    const media = st.media || {};
+    const overlay = st.overlay || {};
+    const pl = st.playlist || {};
+    const items = Array.isArray(pl.items) ? pl.items : [];
+    const activeId = pl.activeItemId || "";
+    const activeBlockId = st.activeBlockId || "";
+    const queuedNextId = st.queuedNextItemId || pl.queuedNextItemId || "";
+    const resolvedNextId = st.resolvedNextItemId || queuedNextId;
+    const inProgram = Boolean(st.inProgram);
+    const inPreview = Boolean(st.inPreview);
+    const isPlaying = media.state === "PLAYING" || media.state === "OPENING";
+    const isPaused = media.state === "PAUSED";
+
+    const activeItem = items.find(i => i.id === activeId);
+    els.nowTitle.textContent = activeItem ? activeItem.title : (media.filePath ? media.filePath.split(/[\\/]/).pop() : "Nenhuma mídia ativa");
+
+    els.playerCard.className = "player-card";
+    els.tallyBadge.className = "tally-badge";
+    if (inProgram) {
+      els.playerCard.classList.add("tally-pgm");
+      els.tallyBadge.classList.add("pgm");
+      els.tallyBadge.textContent = "PGM · " + (media.state || "NONE");
+    } else if (inPreview) {
+      els.playerCard.classList.add(isPlaying ? "tally-prv-play" : "tally-prv");
+      els.tallyBadge.classList.add(isPlaying ? "amber" : "prv");
+      els.tallyBadge.textContent = "PRV · " + (media.state || "NONE");
+    } else {
+      els.tallyBadge.textContent = media.state || "NONE";
+    }
+
+    const pos = Number(media.positionMs || 0);
+    const dur = Number(media.durationMs || 0);
+    const isManualStill = (Number(media.itemType || 0) === 1 && dur <= 0);
+    let activeRemMs = 0;
+
+    if (isManualStill) {
+      els.timeLabel.textContent = fmtMs(pos) + " / ∞";
+      els.countdownLabel.textContent = "∞";
+      els.countdownLabel.className = "countdown";
+      els.seekFill.style.width = "0%";
+    } else {
+      els.timeLabel.textContent = fmtMs(pos) + " / " + fmtMs(dur);
+      const effEnd = (Number(media.trimOutMs || 0) > Number(media.trimInMs || 0)) ? Number(media.trimOutMs) : dur;
+      let rem = Math.max(0, effEnd - pos);
+      const spd = Number(media.speedPercent || 100);
+      if (spd > 0 && spd !== 100 && Number(media.itemType || 0) === 0) rem = Math.floor((rem * 100) / spd);
+      activeRemMs = rem;
+      els.countdownLabel.textContent = "-" + fmtMs(rem);
+      els.countdownLabel.className = "countdown" + (isPlaying && dur > 0 ? (rem <= 5000 ? " crit" : (rem <= 15000 ? " warn" : "")) : "");
+      els.seekFill.style.width = (dur > 0 ? Math.max(0, Math.min(100, (pos * 100) / dur)) : 0).toFixed(2) + "%";
+    }
+
+    els.playPauseBtn.textContent = isPlaying ? "⏸" : "▶";
+    els.overlayBtn.classList.toggle("btn-active", Boolean(overlay.visible));
+    els.seqBtn.classList.toggle("btn-active", Boolean(pl.sequentialPlayback));
+    els.loopListBtn.classList.toggle("btn-active", Boolean(pl.playlistLoop));
+
+    // Compute remaining block duration (even when on the last item of a block)
+    let hasBlockRem = false;
+    let blockRemMs = 0;
+    if (activeBlockId && activeId && !isManualStill && (isPlaying || isPaused)) {
+      const bIdx = items.findIndex(i => Number(i.itemType || 0) === 2 && i.id === activeBlockId);
+      if (bIdx >= 0) {
+        let actIdx = -1;
+        for (let k = bIdx + 1; k < items.length && Number(items[k].itemType || 0) !== 2; k++) {
+          if (items[k].id === activeId) { actIdx = k; break; }
+        }
+        if (actIdx > bIdx) {
+          blockRemMs = activeRemMs;
+          for (let k = actIdx + 1; k < items.length && Number(items[k].itemType || 0) !== 2; k++) {
+            const eff = Number(items[k].effectiveDurationMs || 0);
+            if (eff > 0) blockRemMs += eff;
+          }
+          hasBlockRem = true;
+        }
+      }
+    }
+
+    // Resolved Next + Block Countdown display
+    const nextItem = resolvedNextId ? items.find(i => i.id === resolvedNextId) : null;
+    const nextTitle = st.resolvedNextTitle || (nextItem ? nextItem.title : "");
+    const showNext = Boolean(resolvedNextId && nextTitle);
+    if (showNext || hasBlockRem) {
+      els.nextBar.classList.add("visible");
+      els.nextTag.classList.toggle("hidden", !showNext);
+      els.nextName.textContent = showNext ? nextTitle : "";
+      els.blockRemLabel.classList.toggle("hidden", !hasBlockRem);
+      if (hasBlockRem) els.blockRemLabel.textContent = "Bloco: -" + fmtMs(blockRemMs);
+      els.clearNextBtn.classList.toggle("hidden", !queuedNextId);
+    } else {
+      els.nextBar.classList.remove("visible");
+    }
+
+    renderRundown(items, activeId, activeBlockId, queuedNextId, resolvedNextId, inProgram, isPlaying, isPaused);
+  }
+
+  function renderRundown(items, activeId, activeBlockId, queuedNextId, resolvedNextId, inProgram, isPlaying, isPaused) {
+    if (!items.length) {
+      els.rundownList.innerHTML = '<div class="empty-state">Playlist vazia nesta fonte StreamMedia.</div>';
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    let playableNum = 0;
+    let hideInCollapsed = false;
+
+    items.forEach((item, idxPos) => {
+      const type = Number(item.itemType || 0);
+      if (type === 2) {
+        const isCol = collapsedBlocks.has(item.id);
+        hideInCollapsed = isCol;
+        let blkCount = 0;
+        let blkActivePos = 0;
+        let blkDurMs = 0;
+        for (let k = idxPos + 1; k < items.length && Number(items[k].itemType || 0) !== 2; k++) {
+          blkCount++;
+          if (activeId && items[k].id === activeId) blkActivePos = blkCount;
+          const eff = Number(items[k].effectiveDurationMs || 0);
+          if (eff > 0) blkDurMs += eff;
+        }
+        const isActBlk = Boolean(activeBlockId && item.id === activeBlockId && (isPlaying || isPaused));
+
+        const hdr = document.createElement("div");
+        hdr.className = "block-hdr" + (isActBlk ? " active-blk" : "");
+        if (COLOR_HEX[item.colorTag]) hdr.style.borderLeftColor = COLOR_HEX[item.colorTag];
+
+        const lbl = document.createElement("span");
+        lbl.style.flex = "1";
+        lbl.textContent = (isCol ? "▸ " : "▾ ") + (item.title || "BLOCO");
+        hdr.appendChild(lbl);
+
+        const countText = (isActBlk && blkActivePos > 0) ? (blkActivePos + "/" + blkCount) : (blkCount > 0 ? String(blkCount) : "");
+        const metaText = countText && blkDurMs > 0 ? (countText + " · " + fmtMs(blkDurMs)) : (blkDurMs > 0 ? fmtMs(blkDurMs) : countText);
+        if (metaText) {
+          const metaEl = document.createElement("span");
+          metaEl.className = "block-hdr-meta";
+          metaEl.textContent = metaText;
+          hdr.appendChild(metaEl);
+        }
+
+        const bActs = document.createElement("div");
+        bActs.className = "item-actions";
+
+        const bPlay = document.createElement("button");
+        bPlay.type = "button";
+        bPlay.textContent = "▶";
+        bPlay.title = "Tocar bloco no Preview";
+        bPlay.style.minHeight = "26px";
+        bPlay.style.padding = "2px 8px";
+        bPlay.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await callVendor("PlayBlock", { blockId: item.id });
+          refreshState();
+        });
+
+        const bPgm = document.createElement("button");
+        bPgm.type = "button";
+        bPgm.className = "btn-pgm";
+        bPgm.textContent = "PGM";
+        bPgm.title = "Tocar bloco no Program";
+        bPgm.style.minHeight = "26px";
+        bPgm.style.padding = "2px 8px";
+        bPgm.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await callVendor("PlayBlockToProgram", { blockId: item.id });
+          refreshState();
+        });
+
+        bActs.appendChild(bPlay);
+        bActs.appendChild(bPgm);
+        hdr.appendChild(bActs);
+
+        hdr.addEventListener("click", () => {
+          if (collapsedBlocks.has(item.id)) collapsedBlocks.delete(item.id);
+          else collapsedBlocks.add(item.id);
+          if (currentState) renderState(currentState);
+        });
+        frag.appendChild(hdr);
+        return;
+      }
+
+      playableNum++;
+      if (hideInCollapsed) return;
+
+      const isActive = activeId && item.id === activeId;
+      const isLiveRow = isActive && (isPlaying || isPaused);
+      const isQueuedNext = queuedNextId && item.id === queuedNextId;
+      const isResolvedNext = resolvedNextId && item.id === resolvedNextId;
+
+      const row = document.createElement("div");
+      row.className = "item-row";
+      if (isLiveRow && inProgram) row.classList.add("active-pgm");
+      else if (isLiveRow) row.classList.add("active-prv");
+      if (item.played) row.classList.add("played");
+      if (COLOR_HEX[item.colorTag]) row.style.borderLeftColor = COLOR_HEX[item.colorTag];
+
+      const idx = document.createElement("div");
+      idx.className = "item-idx";
+      idx.textContent = String(playableNum).padStart(2, "0");
+
+      const info = document.createElement("div");
+      info.className = "item-info";
+
+      const titleLine = document.createElement("div");
+      titleLine.className = "item-title-line";
+      if (item.played) {
+        const chk = document.createElement("span");
+        chk.className = "chip-played";
+        chk.textContent = "✓";
+        titleLine.appendChild(chk);
+      }
+      const title = document.createElement("span");
+      title.className = "item-title";
+      title.textContent = (isLiveRow && inProgram ? "ON AIR · " : "") + (item.title || "Item");
+      titleLine.appendChild(title);
+      if (isResolvedNext) {
+        const nChip = document.createElement("span");
+        nChip.className = "chip chip-next";
+        nChip.textContent = "NEXT";
+        titleLine.appendChild(nChip);
+      }
+      info.appendChild(titleLine);
+
+      const meta = document.createElement("div");
+      meta.className = "item-meta";
+      if (item.note) {
+        const noteChip = document.createElement("span");
+        noteChip.className = "chip";
+        noteChip.textContent = item.note;
+        meta.appendChild(noteChip);
+      }
+      if (type === 1) {
+        const imgChip = document.createElement("span");
+        imgChip.className = "chip chip-img";
+        imgChip.textContent = item.stillDurationMs > 0 ? ("IMG " + fmtMs(item.stillDurationMs)) : "IMG ∞";
+        meta.appendChild(imgChip);
+      } else if (Number(item.speedPercent || 100) !== 100) {
+        const spdChip = document.createElement("span");
+        spdChip.className = "chip chip-spd";
+        spdChip.textContent = (Number(item.speedPercent) / 100) + "×";
+        meta.appendChild(spdChip);
+      }
+      if (Number(item.crossfadeMs || 0) > 0) {
+        const fadeChip = document.createElement("span");
+        fadeChip.className = "chip chip-fade";
+        fadeChip.textContent = (item.transitionType || "FADE").toUpperCase();
+        meta.appendChild(fadeChip);
+      }
+      if (item.loop) {
+        const lChip = document.createElement("span");
+        lChip.className = "chip";
+        lChip.textContent = "LOOP";
+        meta.appendChild(lChip);
+      }
+      if (meta.childNodes.length) info.appendChild(meta);
+
+      const actions = document.createElement("div");
+      actions.className = "item-actions";
+
+      const playBtn = document.createElement("button");
+      playBtn.type = "button";
+      playBtn.textContent = (isActive && isPlaying) ? "⏸" : "▶";
+      playBtn.title = "Prévia / Play-Pause";
+      playBtn.addEventListener("click", async () => {
+        if (isActive && isPlaying) await callVendor("Pause");
+        else if (isActive && isPaused) await callVendor("Play");
+        else await callVendor("PlayPlaylistItem", { itemId: item.id });
+        refreshState();
+      });
+
+      const pgmBtn = document.createElement("button");
+      pgmBtn.type = "button";
+      pgmBtn.className = "btn-pgm";
+      pgmBtn.textContent = "PGM";
+      pgmBtn.title = "Tocar no Program";
+      pgmBtn.addEventListener("click", async () => {
+        await callVendor("PlayItemToProgram", { itemId: item.id });
+        refreshState();
+      });
+
+      const nxtBtn = document.createElement("button");
+      nxtBtn.type = "button";
+      nxtBtn.textContent = "NEXT";
+      if (isQueuedNext) nxtBtn.classList.add("btn-active");
+      nxtBtn.title = "Definir como próximo (Play Next)";
+      nxtBtn.addEventListener("click", async () => {
+        await callVendor("SetNextItem", { itemId: isQueuedNext ? "" : item.id });
+        refreshState();
+      });
+
+      const chkBtn = document.createElement("button");
+      chkBtn.type = "button";
+      chkBtn.textContent = "✓";
+      if (item.played) chkBtn.classList.add("btn-active");
+      chkBtn.title = "Alternar Já exibido";
+      chkBtn.addEventListener("click", async () => {
+        await callVendor("SetItemPlayed", { itemId: item.id, played: !item.played });
+        refreshState();
+      });
+
+      actions.appendChild(playBtn);
+      actions.appendChild(pgmBtn);
+      actions.appendChild(nxtBtn);
+      actions.appendChild(chkBtn);
+
+      row.appendChild(idx);
+      row.appendChild(info);
+      row.appendChild(actions);
+      frag.appendChild(row);
+    });
+
+    els.rundownList.innerHTML = "";
+    els.rundownList.appendChild(frag);
+  }
+
+  function connect() {
+    if (connected) { disconnect(); return; }
+    const host = (els.hostInput.value || "localhost").trim();
+    const port = Number(els.portInput.value || 4455);
+    const password = els.passInput.value || "";
+
+    try {
+      localStorage.setItem("sm_remote_host", host);
+      localStorage.setItem("sm_remote_port", String(port));
+    } catch {}
+
+    setError("");
+    els.connectBtn.textContent = "Conectando...";
+
+    const url = "ws://" + host + ":" + port;
+    try {
+      ws = new WebSocket(url);
+    } catch (e) {
+      setError("URL inválida: " + e.message);
+      els.connectBtn.textContent = "Conectar";
+      return;
+    }
+
+    ws.onmessage = async (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+
+      if (msg.op === 0) {
+        const identify = { rpcVersion: 1, eventSubscriptions: 525 };
+        if (msg.d && msg.d.authentication) {
+          const { challenge, salt } = msg.d.authentication;
+          const secret = await sha256Base64(password + salt);
+          identify.authentication = await sha256Base64(secret + challenge);
+        }
+        ws.send(JSON.stringify({ op: 1, d: identify }));
+      } else if (msg.op === 2) {
+        connected = true;
+        els.statusDot.className = "status-dot connected";
+        els.connectBtn.textContent = "Desconectar";
+        els.connectCard.classList.add("hidden");
+        els.deckArea.classList.remove("hidden");
+        await discoverSources();
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(refreshState, 500);
+      } else if (msg.op === 7) {
+        const d = msg.d || {};
+        const entry = pending.get(d.requestId);
+        if (entry) {
+          pending.delete(d.requestId);
+          if (d.requestStatus && d.requestStatus.result) entry.resolve(d.responseData || {});
+          else entry.reject(new Error((d.requestStatus && d.requestStatus.comment) || "OBS request failed"));
+        }
+      } else if (msg.op === 5) {
+        const d = msg.d || {};
+        if (d.eventType === "VendorEvent" || d.eventType === "CurrentProgramSceneChanged" ||
+            d.eventType === "CurrentPreviewSceneChanged" || d.eventType === "InputCreated" ||
+            d.eventType === "InputRemoved") {
+          if (d.eventType === "InputCreated" || d.eventType === "InputRemoved") discoverSources();
+          else refreshState();
+        }
+      }
+    };
+
+    ws.onerror = () => {
+      els.statusDot.className = "status-dot error";
+      setError("Não foi possível conectar em " + url + ". Verifique se o Servidor obs-websocket 5.x está ativo no OBS.");
+      els.connectBtn.textContent = "Conectar";
+    };
+
+    ws.onclose = (ev) => {
+      const wasConnected = connected;
+      disconnect();
+      if (!wasConnected && ev.code === 4009) {
+        setError("Falha de autenticação: verifique a senha do obs-websocket.");
+      }
+    };
+  }
+
+  els.connectBtn.addEventListener("click", connect);
+  els.toggleConnectBtn.addEventListener("click", () => els.connectCard.classList.toggle("hidden"));
+  els.sourceSelect.addEventListener("change", () => { selectedUuid = els.sourceSelect.value; refreshState(); });
+  els.refreshBtn.addEventListener("click", () => discoverSources());
+
+  els.prevBtn.addEventListener("click", async () => { await callVendor("PreviousPlaylistItem"); refreshState(); });
+  els.playPauseBtn.addEventListener("click", async () => {
+    const st = currentState && currentState.media ? currentState.media.state : "";
+    await callVendor((st === "PLAYING" || st === "OPENING") ? "Pause" : "Play");
+    refreshState();
+  });
+  els.stopBtn.addEventListener("click", async () => { await callVendor("Stop"); refreshState(); });
+  els.restartBtn.addEventListener("click", async () => { await callVendor("Restart"); refreshState(); });
+  els.nextBtn.addEventListener("click", async () => { await callVendor("NextPlaylistItem"); refreshState(); });
+  els.sendPgmBtn.addEventListener("click", async () => { await callVendor("SendToProgram"); refreshState(); });
+  els.overlayBtn.addEventListener("click", async () => {
+    const vis = !(currentState && currentState.overlay && currentState.overlay.visible);
+    await callVendor("SetOverlayVisible", { visible: vis });
+    refreshState();
+  });
+  els.clearNextBtn.addEventListener("click", async () => { await callVendor("SetNextItem", { itemId: "" }); refreshState(); });
+  els.seqBtn.addEventListener("click", async () => {
+    const cur = Boolean(currentState && currentState.playlist && currentState.playlist.sequentialPlayback);
+    await callVendor("SetPlaylistModes", { sequentialPlayback: !cur });
+    refreshState();
+  });
+  els.loopListBtn.addEventListener("click", async () => {
+    const cur = Boolean(currentState && currentState.playlist && currentState.playlist.playlistLoop);
+    await callVendor("SetPlaylistModes", { playlistLoop: !cur });
+    refreshState();
+  });
+  els.resetPlayedBtn.addEventListener("click", async () => { await callVendor("ResetPlayed"); refreshState(); });
+
+  els.seekTrack.addEventListener("click", async (ev) => {
+    const dur = currentState && currentState.media ? Number(currentState.media.durationMs || 0) : 0;
+    if (dur <= 0) return;
+    const rect = els.seekTrack.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    await callVendor("Seek", { positionMs: Math.round(ratio * dur) });
+    refreshState();
+  });
+
+  [els.hostInput, els.portInput, els.passInput].forEach(inp => {
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+  });
+})();
+</script>
+</body>
+</html>
