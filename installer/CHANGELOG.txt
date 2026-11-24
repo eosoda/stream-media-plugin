@@ -2,6 +2,49 @@
   StreamMedia Engine — Histórico de Versões (Changelog)
 ====================================================================
 
+[v1.4.7] — Otimização de Dock & Overlay, Vínculos e PGM Posição Atual
+--------------------------------------------------------------------
+* Dock & Controle de Transmissão:
+  - Botão Preview (👁) ocultado automaticamente em vídeos no ar.
+  - Botão dinâmico Ocultar/Mostrar overlay com animação no card do vídeo.
+  - Split button unificado [ OVL | ▾ ] no Player Card com alternância
+    inteligente de overlay e menu rápido de templates ("— Nenhum —").
+  - Novo botão "PGM ⏵ daqui" no monitor Cue Preview para enviar o vídeo
+    diretamente para Programa continuando da posição atual do preview.
+* Ferramentas de Vinculação de Dados de Overlay:
+  - Vincular por ordem (1º ⇄ 1º, 2º ⇄ 2º) em 1 clique.
+  - Diálogo modal para edição de pares de correspondência entre slots.
+  - Limpar vínculos e opção de vinculação automática ao criar registros.
+* Redesign da Aba "Overlay & GC" em Configurar Vídeo:
+  - Dados no topo: slots e registros de GC para edição imediata.
+  - Painel CTA dinâmico com orientações quando nenhum template estiver ativo.
+  - Template padrão desativado por padrão ("— Nenhum —").
+  - Configurações avançadas organizadas em seção retrátil.
+* Menus de Contexto Simplificados:
+  - Submenus organizados (Mover, Marcar, GC, Arquivo, Ferramentas, Lista).
+
+[v1.4.6] — Templates de Overlay (GC), Lower Thirds & Vínculos
+--------------------------------------------------------------------
+* Sistema de Templates de Overlay (GC / Lower Thirds Dinâmicos):
+  - 2 modos de Overlay: Template de Overlay (Padrão) e Browser Source,
+    com definição de template padrão por Fonte/Cena ([⚙ Fonte] ou menu
+    rápido GC ▾) e herança/sobrescrita individual por mídia.
+  - Campos (slots) dinâmicos com múltiplos registros cadastráveis por
+    campo (ex.: Nome + Profissão e Título da Matéria), links opcionais
+    bidirecionais entre campos e chave ao vivo "🔗 Links".
+  - Gerenciador de Templates de Overlay para importar arquivos .html
+    autocontidos (com manifesto sm-template-manifest), recarregar e
+    pré-visualizar no navegador, além do template base pronto de GC.
+* Operação ao Vivo na Dock & Cadastro por Mídia:
+  - Card expandido da playlist com botões rápidos de GC ao vivo (troca
+    suave sem recarregar o HTML no item no ar e pré-armamento seguro
+    nos demais itens), botão dedicado GC, chip "GC N" e Ocultar tudo.
+  - Nova aba "Overlay & GC" em Configurar Vídeo / Mídia e ações
+    "Copiar GC" / "Colar GC" no menu de contexto.
+* WebSocket 5.x (38 comandos) & Painel Web Remoto:
+  - 5 novos comandos WebSocket de GC + evento TemplateStateChanged e
+    controles de GC ao vivo direto no Painel Web Remoto (celular/tablet).
+
 [v1.4.5] — Evolução UI/UX, Teclado, Ações em Bloco & Paridade Web
 --------------------------------------------------------------------
 * Janelas & Modais Unificados:

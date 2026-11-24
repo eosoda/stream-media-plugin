@@ -4,6 +4,44 @@ Registro consolidado de todas as entregas e correções realizadas no projeto `s
 
 ---
 
+## [1.4.7] — Otimização de Dock & Overlay: Preview Dinâmico, Toolbar de Vínculos, Redesign de Overlay & PGM da Posição Atual
+
+- **Controle Dinâmico de Preview e Overlay na Dock**:
+  - Ocultação inteligente do botão `👁 Preview` em itens no ar (evitando disparo redundante ou confusão operacional).
+  - Botão dinâmico `Ocultar overlay` ⇄ `Mostrar overlay` no card de mídias com overlay ativo, sincronizado com o estado visual do GC.
+  - Split button unificado `[ OVL | ▾ ]` no Player Card: clique principal aciona alternância inteligente do overlay com animação, e seta `▾` abre menu rápido de seleção com opção "— Nenhum —".
+  - Remoção dos botões redundantes `GC` e `Ocultar tudo` do card expandido.
+- **Ferramentas de Vínculo de Dados de Overlay**:
+  - Toolbar de vinculação: `[🔗 Vincular por ordem]` (1º ⇄ 1º, 2º ⇄ 2º, etc.), `[⇄ Editar pares…]` (modal com seletores em tabela), `[✖ Limpar vínculos]` e `[ ] Vincular automaticamente ao criar`.
+  - Persistência global do modo de auto-vinculação (`sm_global_config_t::overlay_auto_link_on_create`).
+- **Redesign da Aba "Overlay & GC" na Janela de Mídia**:
+  - Dados no topo: slots e registros de GC posicionados imediatamente na parte superior da janela para edição direta.
+  - Painel CTA dinâmico com orientações quando nenhum template estiver selecionado (`Escolher template`, `Importar / Gerenciar`, `Usar Browser Source`).
+  - Template nativo não ativado por padrão; início limpo com "— Nenhum —" para novas fontes e itens.
+  - Configurações avançadas organizadas em grupo retrátil colapsável.
+- **Cue Preview Monitor: "PGM ⏵ daqui"**:
+  - Novo botão de transição no monitor de pré-escuta que comuta o vídeo diretamente para o Programa continuando da posição atual do preview.
+- **Enxugamento dos Menus de Contexto**:
+  - Menus de linha, cabeçalho de bloco e menu de overflow `⋯` simplificados e agrupados em submenus temáticos objetivos.
+
+---
+
+## [1.4.6] — Templates de Overlay (GC), Lower Thirds Dinâmicos & Vínculos Opcionais
+
+- **Sistema de Templates de Overlay & Herança Fonte → Mídia**:
+  - Dois modos de overlay (**Template de Overlay** como padrão e **Browser Source**), configuráveis por fonte em `[⚙ Fonte] → Overlay & GC` / menu rápido **`GC ▾`** no Player Card, e sobrescritos por mídia (`Herdar`, `Template específico`, `Browser Source`, `Desativar`), com migração automática de overlays legados.
+  - Novo módulo `src/overlay/overlay-template.{h,cpp}` com parser JSON nativo de `<script type="application/json" id="sm-template-manifest">`, suporte a múltiplos slots dinâmicos, subcampos compostos, múltiplos registros por slot, links bidirecionais opcionais e serialização em `settings.{h,cpp}`.
+- **Operação ao Vivo na Dock & Modais (`src/ui/overlay-template-dialogs.{h,cpp}`, `rundown-rows.cpp`)**:
+  - Card expandido da playlist com botões inline por slot (`sm_flow_layout_t`), troca ao vivo sem reload para o item no ar, pré-armamento seguro para itens fora do ar, clique no ativo para ocultar, toggle **`🔗 Links`**, **`Ocultar tudo`**, chip **`GC N`**, botão dedicado **`GC`** e **`Copiar GC` / `Colar GC`** no menu de contexto.
+  - Nova aba **`Overlay & GC`** em `sm_playlist_item_dialog_t` (mantendo `◀ Anterior / Próximo ▶`) e **Gerenciador de Templates de Overlay** (`sm_overlay_templates_dialog_t`) para importar/cadastrar/recarregar/testar templates `.html` locais.
+- **Template Base, Agent Harness Spec & Runtime**:
+  - Template de referência offline `data/templates/news-gc-lower-third.html` e especificação técnica [`docs/overlay-templates.md`](overlay-templates.md).
+  - Evento JS `streammedia:template` em `sm_browser_layer_t` + replay pós-carregamento (`250 ms` / `800 ms`), `auto_hide_sec`, disparo em Cue e `hide_on_stop`.
+- **WebSocket 5.x (38 comandos) & Painel Web Remoto**:
+  - Novos comandos `GetOverlayTemplates`, `GetItemTemplateState`, `ActivateTemplateEntry`, `SetTemplateLinksEnabled`, `ClearTemplateOverlay` e evento `TemplateStateChanged`; controles completos de GC ao vivo e por item em `data/remote/index.html`.
+
+---
+
 ## [1.4.5] — Evolução UI/UX, Janelas Unificadas, Teclado & Paridade Web (`v1.4.1` → `v1.4.5`)
 
 - **Correções da Auditoria & Segurança Operacional (`v1.4.5`)**:

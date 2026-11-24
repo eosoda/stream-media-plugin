@@ -74,6 +74,8 @@ else()
       src/video/video-engine.h
       src/browser/browser-layer.cpp
       src/browser/browser-layer.h
+      src/overlay/overlay-template.cpp
+      src/overlay/overlay-template.h
       src/compositor/compositor.cpp
       src/compositor/compositor.h
       src/audio/audio-manager.cpp
@@ -86,6 +88,18 @@ else()
       src/automation/stream-automation.h
       src/dragdrop/drop-handler.cpp
       src/dragdrop/drop-handler.h
+      src/ui/theme.cpp
+      src/ui/theme.h
+      src/ui/undo-stack.cpp
+      src/ui/undo-stack.h
+      src/ui/dialogs.cpp
+      src/ui/dialogs.h
+      src/ui/overlay-template-dialogs.cpp
+      src/ui/overlay-template-dialogs.h
+      src/ui/rundown-rows.cpp
+      src/ui/rundown-rows.h
+      src/ui/dock-widget.cpp
+      src/ui/dock-widget.h
       src/settings/settings.cpp
       src/settings/settings.h
       src/media/media-probe-cache.cpp
@@ -120,12 +134,18 @@ if(SM_BUILD_TESTS OR SM_STANDALONE_TESTS)
     src/video/video-engine.h
     src/browser/browser-layer.cpp
     src/browser/browser-layer.h
+    src/overlay/overlay-template.cpp
+    src/overlay/overlay-template.h
     src/audio/audio-manager.cpp
     src/audio/audio-manager.h
     src/automation/stream-automation.cpp
     src/automation/stream-automation.h
     src/dragdrop/drop-handler.cpp
     src/dragdrop/drop-handler.h
+    src/ui/theme.cpp
+    src/ui/theme.h
+    src/ui/undo-stack.cpp
+    src/ui/undo-stack.h
     src/websocket/websocket-api.cpp
     src/websocket/websocket-api.h
     src/media/media-probe-cache.cpp

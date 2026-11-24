@@ -59,6 +59,8 @@ struct sm_scene_dock_snapshot_t {
 	std::string active_block_id;
 	float audio_peak_level = 0.0f;
 	sm_audio_monitoring_t audio_monitoring = sm_audio_monitoring_t::SM_AUDIO_MONITOR_OFF;
+	bool source_muted = false;
+	bool studio_mode_active = false;
 	sm_video_status_t media;
 	sm_browser_status_t overlay;
 	sm_browser_settings_t base_browser;
@@ -180,10 +182,26 @@ bool sm_target_stop(const sm_dock_target_t &target);
 bool sm_target_restart(const sm_dock_target_t &target);
 bool sm_target_seek(const sm_dock_target_t &target, int64_t position_ms);
 bool sm_target_set_volume(const sm_dock_target_t &target, double volume_percent);
+bool sm_target_set_muted(const sm_dock_target_t &target, bool muted);
 bool sm_target_set_audio_monitoring(const sm_dock_target_t &target, sm_audio_monitoring_t mode);
+bool sm_target_restore_playlist(const sm_dock_target_t &target, const std::vector<sm_playlist_item_t> &playlist,
+				const std::string &queued_next_item_id);
 bool sm_target_set_overlay_visible(const sm_dock_target_t &target, bool visible);
 bool sm_target_toggle_overlay_visible(const sm_dock_target_t &target);
 bool sm_target_reload_overlay(const sm_dock_target_t &target);
+std::vector<sm_overlay_template_def_t> sm_get_all_overlay_templates();
+bool sm_target_set_source_overlay_template(const sm_dock_target_t &target, sm_overlay_mode_t mode,
+					   const std::string &template_id);
+bool sm_target_click_template_entry(const sm_dock_target_t &target, const std::string &item_id,
+				    const std::string &slot_key, const std::string &entry_id,
+				    bool respect_links = true, bool allow_toggle_off = true);
+bool sm_target_set_template_links_enabled(const sm_dock_target_t &target, const std::string &item_id, bool enabled);
+bool sm_target_clear_template_overlay(const sm_dock_target_t &target, const std::string &item_id,
+				      const std::string &optional_slot_key = "");
+bool sm_target_show_template_overlay(const sm_dock_target_t &target, const std::string &item_id);
+bool sm_target_toggle_overlay_smart(const sm_dock_target_t &target);
+bool sm_target_play_item_at(const sm_dock_target_t &target, const std::string &item_id, int64_t start_ms,
+			    bool to_program);
 bool sm_target_set_playlist_modes(const sm_dock_target_t &target, bool has_sequential, bool sequential, bool has_loop,
 				  bool playlist_loop);
 bool sm_target_relocate_item_file(const sm_dock_target_t &target, const std::string &item_id,

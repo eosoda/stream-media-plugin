@@ -734,6 +734,16 @@ sm_dock_appearance_t sm_dock_appearance_preset_compact_live()
 	a.show_color_tags = true;
 	a.show_row_actions_on_hover = true;
 	a.show_next_indicator = true;
+	a.expand_show_thumbnail = false;
+	a.expand_full_title = true;
+	a.expand_show_tech_info = false;
+	a.expand_show_timing_audio = true;
+	a.expand_show_automations = true;
+	a.expand_show_note = true;
+	a.expand_show_filename = false;
+	a.expand_show_queue_status = false;
+	a.expand_hide_compact_meta = true;
+	a.expand_show_overlay_controls = true;
 	return a;
 }
 
@@ -899,6 +909,9 @@ std::string sm_playlist_serialize_json(const std::vector<sm_playlist_item_t> &it
 		    << "\"overlay_is_local_file\":" << (it.overlay_is_local_file ? "true" : "false") << ","
 		    << "\"overlay_url\":\"" << json_escape(it.overlay_url) << "\","
 		    << "\"overlay_local_file\":\"" << json_escape(it.overlay_local_file) << "\","
+		    << "\"overlay_mode\":" << static_cast<int>(it.overlay_mode) << ","
+		    << "\"overlay_template_id\":\"" << json_escape(it.overlay_template_id) << "\","
+		    << "\"overlay_template_data\":" << sm_template_data_to_json(it.overlay_template_data) << ","
 		    << "\"played\":" << (it.played ? "true" : "false") << ","
 		    << "\"color_tag\":" << static_cast<int>(it.color_tag) << ","
 		    << "\"note\":\"" << json_escape(it.note) << "\","
@@ -949,6 +962,7 @@ bool sm_playlist_deserialize_json(const std::string &json, std::vector<sm_playli
 		++pos;
 
 		sm_playlist_item_t item;
+		bool has_explicit_overlay_mode = false;
 		while (pos < json.size()) {
 			skip_ws(json, pos);
 			if (pos >= json.size())
@@ -989,6 +1003,8 @@ bool sm_playlist_deserialize_json(const std::string &json, std::vector<sm_playli
 					item.overlay_url = val;
 				else if (key == "overlay_local_file")
 					item.overlay_local_file = val;
+				else if (key == "overlay_template_id")
+					item.overlay_template_id = val;
 				else if (key == "note")
 					item.note = val;
 				else if (key == "block_end_target_scene")
@@ -1073,14 +1089,28 @@ bool sm_playlist_deserialize_json(const std::string &json, std::vector<sm_playli
 						item.block_end_action = sm_block_end_action_from_int(std::stoi(num_str));
 					else if (key == "block_end_screen")
 						item.block_end_screen = sm_end_behavior_from_int(std::stoi(num_str));
+					else if (key == "overlay_mode") {
+						item.overlay_mode = sm_item_overlay_mode_from_int(std::stoi(num_str));
+						has_explicit_overlay_mode = true;
+					}
 				} catch (...) {
 				}
+			} else if (key == "overlay_template_data" && json[pos] == '{') {
+				const size_t obj_start = pos;
+				if (!skip_json_value(json, pos))
+					return false;
+				sm_template_data_from_json(json.substr(obj_start, pos - obj_start),
+							   &item.overlay_template_data);
 			} else {
 				if (!skip_json_value(json, pos))
 					return false;
 			}
 		}
 
+		if (!has_explicit_overlay_mode && item.use_custom_overlay)
+			item.overlay_mode = sm_item_overlay_mode_t::SM_ITEM_OVERLAY_BROWSER;
+		if (item.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_BROWSER)
+			item.use_custom_overlay = true;
 		if (item.id.empty())
 			item.id = sm_generate_uuid();
 		if (item.title.empty() && !item.file_path.empty())
@@ -1708,11 +1738,22 @@ std::string sm_global_config_serialize_json(const sm_global_config_t &config)
 	    << "  \"dock_show_color_tags\": " << (a.show_color_tags ? "true" : "false") << ",\n"
 	    << "  \"dock_show_row_actions_on_hover\": " << (a.show_row_actions_on_hover ? "true" : "false") << ",\n"
 	    << "  \"dock_show_next_indicator\": " << (a.show_next_indicator ? "true" : "false") << ",\n"
+	    << "  \"dock_expand_show_thumbnail\": " << (a.expand_show_thumbnail ? "true" : "false") << ",\n"
+	    << "  \"dock_expand_full_title\": " << (a.expand_full_title ? "true" : "false") << ",\n"
+	    << "  \"dock_expand_show_tech_info\": " << (a.expand_show_tech_info ? "true" : "false") << ",\n"
+	    << "  \"dock_expand_show_timing_audio\": " << (a.expand_show_timing_audio ? "true" : "false") << ",\n"
+	    << "  \"dock_expand_show_automations\": " << (a.expand_show_automations ? "true" : "false") << ",\n"
+	    << "  \"dock_expand_show_note\": " << (a.expand_show_note ? "true" : "false") << ",\n"
+	    << "  \"dock_expand_show_filename\": " << (a.expand_show_filename ? "true" : "false") << ",\n"
+	    << "  \"dock_expand_show_queue_status\": " << (a.expand_show_queue_status ? "true" : "false") << ",\n"
+	    << "  \"dock_expand_hide_compact_meta\": " << (a.expand_hide_compact_meta ? "true" : "false") << ",\n"
+	    << "  \"dock_expand_show_overlay_controls\": " << (a.expand_show_overlay_controls ? "true" : "false") << ",\n"
 	    << "  \"dock_scene_name\": \"" << json_escape(config.dock_scene_name) << "\",\n"
 	    << "  \"dock_source_uuid\": \"" << json_escape(config.dock_source_uuid) << "\",\n"
 	    << "  \"dock_mode\": " << static_cast<int>(config.dock_mode) << ",\n"
 	    << "  \"dock_tabs_include_auto\": " << (config.dock_tabs_include_auto ? "true" : "false") << ",\n"
 	    << "  \"dock_active_tab_id\": \"" << json_escape(config.dock_active_tab_id) << "\",\n"
+	    << "  \"overlay_auto_link_on_create\": " << (config.overlay_auto_link_on_create ? "true" : "false") << ",\n"
 	    << "  \"dock_tabs\": [";
 	for (size_t i = 0; i < config.dock_tabs.size(); ++i) {
 		const auto &t = config.dock_tabs[i];
@@ -1738,7 +1779,7 @@ std::string sm_global_config_serialize_json(const sm_global_config_t &config)
 		    << "\"block_sequential\":" << (tpl.block_sequential ? "true" : "false") << ","
 		    << "\"items\":" << sm_playlist_serialize_json(tpl.items) << "}";
 	}
-	oss << "]\n}\n";
+	oss << "],\n  \"overlay_templates\": " << sm_template_defs_to_json_array(config.overlay_templates) << "\n}\n";
 	return oss.str();
 }
 
@@ -1747,11 +1788,14 @@ bool sm_global_config_deserialize_json(const std::string &json, sm_global_config
 	if (!out_config || json.find('{') == std::string::npos)
 		return false;
 
-	// Restrict top-level scalar lookups to the prefix before nested arrays ("dock_tabs" / "block_templates")
+	// Restrict top-level scalar lookups to the prefix before nested arrays ("dock_tabs" / "block_templates" / "overlay_templates")
 	size_t nested_pos = json.find("\"dock_tabs\"");
 	const size_t tpl_pos = json.find("\"block_templates\"");
 	if (tpl_pos != std::string::npos && (nested_pos == std::string::npos || tpl_pos < nested_pos))
 		nested_pos = tpl_pos;
+	const size_t ov_tpl_pos = json.find("\"overlay_templates\"");
+	if (ov_tpl_pos != std::string::npos && (nested_pos == std::string::npos || ov_tpl_pos < nested_pos))
+		nested_pos = ov_tpl_pos;
 	const std::string top = (nested_pos != std::string::npos) ? json.substr(0, nested_pos) : json;
 
 	sm_global_config_t parsed;
@@ -1795,6 +1839,17 @@ bool sm_global_config_deserialize_json(const std::string &json, sm_global_config
 	parsed.dock_appearance.show_color_tags = parse_json_bool(top, "dock_show_color_tags", true);
 	parsed.dock_appearance.show_row_actions_on_hover = parse_json_bool(top, "dock_show_row_actions_on_hover", true);
 	parsed.dock_appearance.show_next_indicator = parse_json_bool(top, "dock_show_next_indicator", true);
+	parsed.dock_appearance.expand_show_thumbnail = parse_json_bool(top, "dock_expand_show_thumbnail", true);
+	parsed.dock_appearance.expand_full_title = parse_json_bool(top, "dock_expand_full_title", true);
+	parsed.dock_appearance.expand_show_tech_info = parse_json_bool(top, "dock_expand_show_tech_info", true);
+	parsed.dock_appearance.expand_show_timing_audio = parse_json_bool(top, "dock_expand_show_timing_audio", true);
+	parsed.dock_appearance.expand_show_automations = parse_json_bool(top, "dock_expand_show_automations", true);
+	parsed.dock_appearance.expand_show_note = parse_json_bool(top, "dock_expand_show_note", true);
+	parsed.dock_appearance.expand_show_filename = parse_json_bool(top, "dock_expand_show_filename", true);
+	parsed.dock_appearance.expand_show_queue_status = parse_json_bool(top, "dock_expand_show_queue_status", true);
+	parsed.dock_appearance.expand_hide_compact_meta = parse_json_bool(top, "dock_expand_hide_compact_meta", true);
+	parsed.dock_appearance.expand_show_overlay_controls =
+		parse_json_bool(top, "dock_expand_show_overlay_controls", true);
 
 	parsed.dock_scene_name = parse_json_string(top, "dock_scene_name", "");
 	parsed.dock_source_uuid = parse_json_string(top, "dock_source_uuid", "");
@@ -1816,6 +1871,12 @@ bool sm_global_config_deserialize_json(const std::string &json, sm_global_config
 	std::string tpl_arr;
 	if (extract_json_array_for_key(json, "block_templates", &tpl_arr))
 		parsed.block_templates = parse_block_templates_json(tpl_arr);
+
+	std::string ov_tpl_arr;
+	if (extract_json_array_for_key(json, "overlay_templates", &ov_tpl_arr))
+		sm_template_defs_from_json_array(ov_tpl_arr, &parsed.overlay_templates);
+
+	parsed.overlay_auto_link_on_create = parse_json_bool(top, "overlay_auto_link_on_create", false);
 
 	*out_config = parsed;
 	return true;
@@ -1871,6 +1932,10 @@ void sm_settings_apply_defaults(obs_data_t *settings)
 
 	// Browser Layer
 	obs_data_set_default_bool(settings, "browser_enabled", true);
+	obs_data_set_default_int(settings, "browser_overlay_mode",
+				 static_cast<int>(sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE));
+	obs_data_set_default_string(settings, "browser_template_id", "");
+	obs_data_set_default_string(settings, "browser_template_data_json", "");
 	obs_data_set_default_bool(settings, "browser_is_local_file", false);
 	obs_data_set_default_string(settings, "browser_url", "");
 	obs_data_set_default_string(settings, "browser_local_file", "");
@@ -1952,6 +2017,22 @@ sm_source_settings_t sm_settings_load_from_data(obs_data_t *settings)
 	out.browser.url = url ? url : "";
 	const char *local_file = obs_data_get_string(settings, "browser_local_file");
 	out.browser.local_file = local_file ? local_file : "";
+	if (obs_data_has_user_value(settings, "browser_overlay_mode")) {
+		out.browser.overlay_mode =
+			sm_overlay_mode_from_int(static_cast<int>(obs_data_get_int(settings, "browser_overlay_mode")));
+	} else if (!out.browser.url.empty() || !out.browser.local_file.empty()) {
+		// Safe legacy migration: preserve existing custom URL/HTML Browser Source
+		out.browser.overlay_mode = sm_overlay_mode_t::SM_OVERLAY_MODE_BROWSER;
+	} else {
+		out.browser.overlay_mode = sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE;
+	}
+	const char *tpl_id = obs_data_get_string(settings, "browser_template_id");
+	out.browser.template_id = (tpl_id && tpl_id[0] != '\0') ? tpl_id : "";
+	const char *tpl_data_json = obs_data_get_string(settings, "browser_template_data_json");
+	if (tpl_data_json && tpl_data_json[0] != '\0')
+		sm_template_data_from_json(tpl_data_json, &out.browser.template_data);
+	else
+		out.browser.template_data.start_behavior = sm_template_start_behavior_t::SM_TPL_START_MANUAL;
 	out.browser.auto_resolution = obs_data_get_bool(settings, "browser_auto_resolution");
 	out.browser.width = static_cast<uint32_t>(
 		std::max<long long>(16, obs_data_get_int(settings, "browser_width")));
@@ -2022,6 +2103,10 @@ void sm_settings_save_to_data(const sm_source_settings_t &settings, obs_data_t *
 	obs_data_set_int(data, "video_audio_monitoring", static_cast<int>(settings.video.audio_monitoring));
 
 	obs_data_set_bool(data, "browser_enabled", settings.browser.enabled);
+	obs_data_set_int(data, "browser_overlay_mode", static_cast<int>(settings.browser.overlay_mode));
+	obs_data_set_string(data, "browser_template_id", settings.browser.template_id.c_str());
+	obs_data_set_string(data, "browser_template_data_json",
+			    sm_template_data_to_json(settings.browser.template_data).c_str());
 	obs_data_set_bool(data, "browser_is_local_file", settings.browser.is_local_file);
 	obs_data_set_string(data, "browser_url", settings.browser.url.c_str());
 	obs_data_set_string(data, "browser_local_file", settings.browser.local_file.c_str());

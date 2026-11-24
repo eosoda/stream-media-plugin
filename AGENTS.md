@@ -46,5 +46,6 @@ Read only the document matching your current branch of work:
 - **Modifying engine modules, double-buffering, GPU crossfade, audio mix, threading, or Studio Mode flow** → read [`docs/architecture.md`](docs/architecture.md)
 - **Checking naming, OBS/libobs gotchas, Qt6/Yami UI rules, `/WX` portability, or review checklist** → read [`docs/standards.md`](docs/standards.md)
 - **Changing WebSocket 5.x commands/events, Browser Layer JS events, OBS Hotkeys, or JSON schemas** → read [`docs/api-and-integrations.md`](docs/api-and-integrations.md)
+- **Creating, cloning, or validating Overlay Templates (GC / Lower Thirds) and `sm-template-manifest` schemas** → read [`docs/overlay-templates.md`](docs/overlay-templates.md)
 - **Editing CMake presets, `build-windows.ps1`, Inno Setup installer, upgrade detection, Authenticode signing, or GitHub Actions CI** → read [`docs/build-packaging-and-ci.md`](docs/build-packaging-and-ci.md)
-- **Reviewing release history and shipped features (v1.0.0 → v1.4.5)** → read [`docs/changelog.md`](docs/changelog.md)
+- **Reviewing release history and shipped features (v1.0.0 → v1.4.7)** → read [`docs/changelog.md`](docs/changelog.md)

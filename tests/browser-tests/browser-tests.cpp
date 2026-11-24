@@ -3,7 +3,10 @@ StreamMedia Engine - Browser Layer Unit Tests
 */
 
 #include "browser/browser-layer.h"
+#include "overlay/overlay-template.h"
+#include "settings/settings.h"
 
+#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -144,6 +147,285 @@ int main()
 		reentrant_browser.reload();
 		SM_CHECK(reentrant_ok);
 		SM_CHECK(reentrant_callbacks == 4);
+		SM_CHECK(reentrant_browser.content_generation() >= 2);
+	}
+
+	// 7. Overlay Template manifest parsing (inline HTML + invalid cases)
+	{
+		const std::string valid_html = R"(<!DOCTYPE html><html><head>
+			<script id="sm-template-manifest" type="application/json">
+			{
+				"id": "tpl_test_news",
+				"name": "GC Teste",
+				"version": "1.0.0",
+				"defaultStartBehavior": "auto_show",
+				"defaultAutoHideSec": 8,
+				"defaultHideOnStop": true,
+				"slots": [
+					{
+						"key": "entrevistado",
+						"label": "Entrevistado",
+						"displayFormat": "{nome} — {profissao}",
+						"subfields": [
+							{ "key": "nome", "label": "Nome", "type": "text", "required": true },
+							{ "key": "profissao", "label": "Profissão", "type": "text" }
+						]
+					},
+					{
+						"key": "materia",
+						"label": "Matéria",
+						"displayFormat": "{titulo}",
+						"subfields": [
+							{ "key": "titulo", "label": "Título", "type": "text", "required": true }
+						]
+					}
+				],
+				"options": [
+					{ "key": "accentColor", "label": "Cor", "type": "color", "default": "#2563eb" },
+					{ "key": "align", "label": "Alinhamento", "type": "select", "default": "left",
+					  "options": [{ "value": "left", "label": "Esquerda" }, { "value": "right", "label": "Direita" }] }
+				]
+			}
+			</script>
+		</head><body></body></html>)";
+
+		sm_overlay_template_def_t def;
+		std::string err;
+		SM_CHECK(sm_template_parse_manifest_from_html(valid_html, &def, &err));
+		SM_CHECK(def.id == "tpl_test_news");
+		SM_CHECK(def.name == "GC Teste");
+		SM_CHECK(def.default_start_behavior == sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW);
+		SM_CHECK(def.default_auto_hide_sec == 8);
+		SM_CHECK(def.slot_list.size() == 2);
+		SM_CHECK(def.slot_list[0].key == "entrevistado");
+		SM_CHECK(def.slot_list[0].subfields.size() == 2);
+		SM_CHECK(def.options.size() == 2);
+		SM_CHECK(def.options[1].select_options.size() == 2);
+
+		sm_overlay_template_def_t bad_def;
+		SM_CHECK(!sm_template_parse_manifest_from_html("<html><body>No manifest</body></html>", &bad_def, &err));
+		SM_CHECK(!sm_template_parse_manifest_from_html(
+			"<script id=\"sm-template-manifest\">{invalid json</script>", &bad_def, &err));
+	}
+
+	// 8. Built-in base template discovery & validation (data/templates/news-gc-lower-third.html)
+	{
+		namespace fs = std::filesystem;
+		fs::path probe = fs::current_path();
+		std::string found_dir;
+		for (int up = 0; up < 5; ++up) {
+			const fs::path cand = probe / "data" / "templates";
+			if (fs::exists(cand / "news-gc-lower-third.html")) {
+				found_dir = sm_path_to_utf8(cand);
+				break;
+			}
+			if (!probe.has_parent_path())
+				break;
+			probe = probe.parent_path();
+		}
+		SM_CHECK(!found_dir.empty());
+		const auto builtins = sm_template_discover_builtins(found_dir);
+		const sm_overlay_template_def_t *news = sm_template_find_by_id(builtins, SM_BUILTIN_NEWS_GC_TEMPLATE_ID);
+		SM_CHECK(news != nullptr);
+		SM_CHECK(news->is_builtin);
+		SM_CHECK(news->slot_list.size() == 2);
+		SM_CHECK(news->slot_list[0].key == "entrevistado");
+		SM_CHECK(news->slot_list[1].key == "materia");
+		SM_CHECK(news->options.size() >= 3);
+	}
+
+	// 9. Dynamic slot entries, label formatting, optional bidirectional links, toggle off & pre-arm
+	{
+		sm_template_slot_def_t s_person;
+		s_person.key = "entrevistado";
+		s_person.label = "Entrevistado";
+		s_person.display_format = "{nome} — {profissao}";
+		s_person.subfields = {{"nome", "Nome"}, {"profissao", "Profissão"}};
+
+		sm_template_slot_def_t s_mat;
+		s_mat.key = "materia";
+		s_mat.label = "Matéria";
+		s_mat.display_format = "{titulo}";
+		s_mat.subfields = {{"titulo", "Título"}};
+
+		sm_overlay_template_def_t tpl;
+		tpl.id = SM_BUILTIN_NEWS_GC_TEMPLATE_ID;
+		tpl.name = "GC Notícias";
+		tpl.slot_list = {s_person, s_mat};
+		tpl.options = {{"accentColor", "Cor", sm_template_field_type_t::Color, "", "#2563eb", {}, false}};
+
+		sm_template_entry_t e_jose;
+		e_jose.id = "p-jose";
+		e_jose.values = {{"nome", "José"}, {"profissao", "Pedreiro"}};
+		e_jose.links = {{"materia", "m-pedreiro"}};
+
+		sm_template_entry_t e_ricardo;
+		e_ricardo.id = "p-ricardo";
+		e_ricardo.values = {{"nome", "Ricardo"}, {"profissao", "Ajudante de pedreiro"}};
+		e_ricardo.links = {{"materia", "m-ajudante"}};
+
+		sm_template_entry_t e_solo;
+		e_solo.id = "p-solo";
+		e_solo.values = {{"nome", "Maria"}}; // no profession, no link
+
+		sm_template_entry_t e_mat1;
+		e_mat1.id = "m-pedreiro";
+		e_mat1.values = {{"titulo", "Como é o trabalho de um pedreiro"}};
+
+		sm_template_entry_t e_mat2;
+		e_mat2.id = "m-ajudante";
+		e_mat2.values = {{"titulo", "O que um ajudante de pedreiro faz"}};
+
+		SM_CHECK(sm_template_format_entry_label(&s_person, e_jose) == "José — Pedreiro");
+		SM_CHECK(sm_template_format_entry_label(&s_person, e_solo) == "Maria"); // trailing separator cleaned
+
+		sm_template_data_t data;
+		data.links_enabled = true;
+		data.slot_list = {
+			{"entrevistado", {e_jose, e_ricardo, e_solo}, "", false},
+			{"materia", {e_mat1, e_mat2}, "", false},
+		};
+
+		SM_CHECK(sm_template_data_has_any_links(data));
+		SM_CHECK(sm_template_entry_has_links(data, "entrevistado", "p-jose"));
+		// Bidirectional reverse check: m-pedreiro is linked back to p-jose!
+		SM_CHECK(sm_template_entry_has_links(data, "materia", "m-pedreiro"));
+		SM_CHECK(!sm_template_entry_has_links(data, "entrevistado", "p-solo"));
+
+		// Forward link activation: clicking José also activates Matéria 1
+		SM_CHECK(sm_template_activate_entry(&data, "entrevistado", "p-jose", true, true));
+		SM_CHECK(data.slot_list[0].active_entry_id == "p-jose" && data.slot_list[0].visible);
+		SM_CHECK(data.slot_list[1].active_entry_id == "m-pedreiro" && data.slot_list[1].visible);
+
+		// Reverse link activation: clicking Matéria 2 pulls Ricardo automatically
+		SM_CHECK(sm_template_activate_entry(&data, "materia", "m-ajudante", true, true));
+		SM_CHECK(data.slot_list[0].active_entry_id == "p-ricardo" && data.slot_list[0].visible);
+		SM_CHECK(data.slot_list[1].active_entry_id == "m-ajudante" && data.slot_list[1].visible);
+
+		// Live decouple (links_enabled = false): switching matéria does NOT change entrevistado
+		data.links_enabled = false;
+		SM_CHECK(sm_template_activate_entry(&data, "materia", "m-pedreiro", true, true));
+		SM_CHECK(data.slot_list[0].active_entry_id == "p-ricardo" && data.slot_list[0].visible);
+		SM_CHECK(data.slot_list[1].active_entry_id == "m-pedreiro" && data.slot_list[1].visible);
+
+		// Toggle off: clicking active slot hides ONLY that slot
+		SM_CHECK(sm_template_activate_entry(&data, "entrevistado", "p-ricardo", true, true));
+		SM_CHECK(!data.slot_list[0].visible);
+		SM_CHECK(data.slot_list[1].visible);
+
+		// Pre-arming (for non-active playlist items): selects entries without setting visible = true
+		data.links_enabled = true;
+		SM_CHECK(sm_template_clear_slots(&data));
+		data.slot_list[0].active_entry_id.clear();
+		data.slot_list[1].active_entry_id.clear();
+		SM_CHECK(sm_template_arm_entry(&data, "entrevistado", "p-jose", true));
+		SM_CHECK(data.slot_list[0].active_entry_id == "p-jose" && !data.slot_list[0].visible);
+		SM_CHECK(data.slot_list[1].active_entry_id == "m-pedreiro" && !data.slot_list[1].visible);
+
+		// Auto-show activates pre-armed entries
+		SM_CHECK(sm_template_show_armed_or_first(&data, true));
+		SM_CHECK(data.slot_list[0].visible && data.slot_list[1].visible);
+
+		// Build JS event JSON payload for streammedia:template
+		const auto opts = sm_template_resolve_options(&tpl, nullptr, &data);
+		const std::string js = sm_template_build_js_event_json(5, tpl.id, "item-42", true, true, &tpl, data, opts);
+		SM_CHECK(js.find("\"revision\":5") != std::string::npos);
+		SM_CHECK(js.find("\"nome\":\"José\"") != std::string::npos);
+		SM_CHECK(js.find("\"titulo\":\"Como é o trabalho de um pedreiro\"") != std::string::npos);
+		SM_CHECK(js.find("\"accentColor\":\"#2563eb\"") != std::string::npos);
+
+		// 10. Playlist JSON round-trip & legacy use_custom_overlay migration
+		sm_playlist_item_t pl_item = sm_playlist_make_item_from_path("C:\\Videos\\materia1.mp4");
+		pl_item.overlay_mode = sm_item_overlay_mode_t::SM_ITEM_OVERLAY_INHERIT;
+		pl_item.overlay_template_data = data;
+
+		const std::string pl_json = sm_playlist_serialize_json({pl_item});
+		std::vector<sm_playlist_item_t> parsed_pl;
+		SM_CHECK(sm_playlist_deserialize_json(pl_json, &parsed_pl));
+		SM_CHECK(parsed_pl.size() == 1);
+		SM_CHECK(parsed_pl[0].overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_INHERIT);
+		SM_CHECK(sm_template_data_total_entries(parsed_pl[0].overlay_template_data) == 5);
+		SM_CHECK(sm_template_entry_has_links(parsed_pl[0].overlay_template_data, "materia", "m-pedreiro"));
+
+		// Legacy JSON with only use_custom_overlay=true maps cleanly to SM_ITEM_OVERLAY_BROWSER
+		const std::string legacy_json =
+			R"([{"id":"old1","title":"Legacy","file_path":"C:\\v.mp4","use_custom_overlay":true,"overlay_url":"https://example.com"}])";
+		std::vector<sm_playlist_item_t> parsed_legacy;
+		SM_CHECK(sm_playlist_deserialize_json(legacy_json, &parsed_legacy));
+		SM_CHECK(parsed_legacy.size() == 1);
+		SM_CHECK(parsed_legacy[0].overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_BROWSER);
+
+		// Global config JSON round-trip with registered custom overlay_templates
+		sm_global_config_t gcfg;
+		gcfg.dock_appearance.expand_show_overlay_controls = false;
+		gcfg.overlay_auto_link_on_create = true;
+		tpl.id = "custom_roundtrip";
+		tpl.html_path = "C:\\Templates\\custom.html";
+		gcfg.overlay_templates.push_back(tpl);
+		const std::string gjson = sm_global_config_serialize_json(gcfg);
+		sm_global_config_t gparsed;
+		SM_CHECK(sm_global_config_deserialize_json(gjson, &gparsed));
+		SM_CHECK(!gparsed.dock_appearance.expand_show_overlay_controls);
+		SM_CHECK(gparsed.overlay_auto_link_on_create);
+		SM_CHECK(gparsed.overlay_templates.size() == 1);
+		SM_CHECK(gparsed.overlay_templates[0].id == "custom_roundtrip");
+		SM_CHECK(gparsed.overlay_templates[0].slot_list.size() == 2);
+
+		// 11. Overlay slot linking by order, custom pairs, auto-linking, and clear all
+		sm_browser_settings_t bdef;
+		SM_CHECK(bdef.template_id.empty()); // Built-in template not active by default
+
+		sm_template_data_t tdata;
+		sm_template_slot_data_t sa;
+		sa.slot_key = "slot_a";
+		sm_template_entry_t ea0; ea0.id = "a0"; ea0.values = {{"text", "A Zero"}};
+		sm_template_entry_t ea1; ea1.id = "a1"; ea1.values = {{"text", "A One"}};
+		sm_template_entry_t ea2; ea2.id = "a2"; ea2.values = {{"text", "A Two"}};
+		sa.entries = {ea0, ea1, ea2};
+
+		sm_template_slot_data_t sb;
+		sb.slot_key = "slot_b";
+		sm_template_entry_t eb0; eb0.id = "b0"; eb0.values = {{"text", "B Zero"}};
+		sm_template_entry_t eb1; eb1.id = "b1"; eb1.values = {{"text", "B One"}};
+		sm_template_entry_t eb2; eb2.id = "b2"; eb2.values = {{"text", "B Two"}};
+		sb.entries = {eb0, eb1, eb2};
+
+		tdata.slot_list = {sa, sb};
+
+		// Link by order (1st <-> 1st, 2nd <-> 2nd, 3rd <-> 3rd)
+		sm_template_link_by_order(&tdata, "slot_a", "slot_b");
+		auto pairs = sm_template_collect_pairs(tdata, "slot_a", "slot_b");
+		SM_CHECK(pairs.size() == 3);
+		SM_CHECK(pairs[0].slot_a_entry_id == "a0" && pairs[0].slot_b_entry_id == "b0");
+		SM_CHECK(pairs[1].slot_a_entry_id == "a1" && pairs[1].slot_b_entry_id == "b1");
+		SM_CHECK(pairs[2].slot_a_entry_id == "a2" && pairs[2].slot_b_entry_id == "b2");
+
+		// Custom pairs application (swap pairing)
+		std::vector<sm_template_pair_t> custom_pairs = {
+			{"a0", "b2"},
+			{"a2", "b0"}
+		};
+		sm_template_apply_pairs(&tdata, "slot_a", "slot_b", custom_pairs);
+		auto re_pairs = sm_template_collect_pairs(tdata, "slot_a", "slot_b");
+		SM_CHECK(re_pairs.size() == 2);
+		SM_CHECK(re_pairs[0].slot_a_entry_id == "a0" && re_pairs[0].slot_b_entry_id == "b2");
+		SM_CHECK(re_pairs[1].slot_a_entry_id == "a2" && re_pairs[1].slot_b_entry_id == "b0");
+
+		// Auto-link new entry at same index
+		sm_template_entry_t ea3; ea3.id = "a3"; ea3.values = {{"text", "A Three"}};
+		sm_template_entry_t eb3; eb3.id = "b3"; eb3.values = {{"text", "B Three"}};
+		tdata.slot_list[0].entries.push_back(ea3);
+		tdata.slot_list[1].entries.push_back(eb3);
+		sm_template_auto_link_new_entry(&tdata, "slot_b", "b3");
+		auto auto_pairs = sm_template_collect_pairs(tdata, "slot_a", "slot_b");
+		SM_CHECK(auto_pairs.size() == 3);
+		SM_CHECK(auto_pairs[2].slot_a_entry_id == "a3" && auto_pairs[2].slot_b_entry_id == "b3");
+
+		// Clear all links
+		sm_template_clear_all_links(&tdata);
+		SM_CHECK(sm_template_collect_pairs(tdata, "slot_a", "slot_b").empty());
+		SM_CHECK(tdata.slot_list[0].entries[0].links.empty());
+		SM_CHECK(tdata.slot_list[1].entries[0].links.empty());
 	}
 
 	std::cout << "[PASS] browser-tests\n";

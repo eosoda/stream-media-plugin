@@ -6,6 +6,8 @@ StreamMedia Engine - Drop Handler Unit Tests
 #include "media/media-probe-cache.h"
 #include "media/watch-folder.h"
 #include "settings/settings.h"
+#include "ui/theme.h"
+#include "ui/undo-stack.h"
 
 #if defined(SM_ENABLE_CUE_PREVIEW)
 #include "preview/cue-preview-widget.h"
@@ -499,6 +501,298 @@ int main()
 		sm_global_config_t migrated_auto;
 		SM_CHECK(sm_global_config_deserialize_json("{\"dock_scene_name\":\"\"}", &migrated_auto));
 		SM_CHECK(migrated_auto.dock_mode == sm_dock_mode_t::SM_DOCK_MODE_AUTO);
+	}
+
+	// 18. Theme luminance detection & adaptive Dark/Light token palettes
+	SM_CHECK(sm_theme_is_dark_luminance(0, 0, 0));
+	SM_CHECK(sm_theme_is_dark_luminance(39, 42, 52));
+	SM_CHECK(!sm_theme_is_dark_luminance(239, 241, 245));
+	SM_CHECK(!sm_theme_is_dark_luminance(255, 255, 255));
+	{
+		const sm_theme_tokens_t dark_th = sm_theme_tokens_for_mode(true);
+		const sm_theme_tokens_t light_th = sm_theme_tokens_for_mode(false);
+		SM_CHECK(dark_th.is_dark);
+		SM_CHECK(!light_th.is_dark);
+		SM_CHECK(!dark_th.surface_card.empty());
+		SM_CHECK(!light_th.surface_card.empty());
+		SM_CHECK(dark_th.surface_card != light_th.surface_card);
+		SM_CHECK(dark_th.text_primary != light_th.text_primary);
+		SM_CHECK(!dark_th.pgm.empty() && !light_th.pgm.empty());
+		SM_CHECK(!dark_th.accent.empty() && !light_th.accent.empty());
+	}
+
+	// 19. Contextual "-> Program" enablement across Studio Mode / Program combinations
+	SM_CHECK(!sm_compute_send_program_enabled(false, false));
+	SM_CHECK(!sm_compute_send_program_enabled(true, false));
+	SM_CHECK(!sm_compute_send_program_enabled(true, true));
+	SM_CHECK(sm_compute_send_program_enabled(false, true));
+
+	// 20. Session Undo Stack: LIFO order, per-source isolation, depth cap=20, clear_source
+	{
+		sm_undo_stack_t stack;
+		SM_CHECK(!stack.can_undo("src-a"));
+		SM_CHECK(stack.depth("src-a") == 0);
+		SM_CHECK(stack.peek_description("src-a").empty());
+
+		sm_undo_entry_t popped;
+		SM_CHECK(!stack.pop("src-a", &popped));
+
+		sm_playlist_item_t b_item;
+		b_item.id = "b1";
+		b_item.title = "Source B Clip";
+		stack.push("src-b", "B op", {b_item}, "b1");
+		SM_CHECK(stack.depth("src-b") == 1);
+
+		for (int i = 1; i <= 21; ++i) {
+			sm_playlist_item_t it;
+			it.id = "a" + std::to_string(i);
+			it.title = "Item #" + std::to_string(i);
+			stack.push("src-a", "op-" + std::to_string(i), {it}, it.id);
+		}
+		SM_CHECK(stack.can_undo("src-a"));
+		SM_CHECK(stack.depth("src-a") == sm_undo_stack_t::kMaxDepthPerSource);
+		SM_CHECK(stack.peek_description("src-a") == "op-21");
+
+		// Popping 20 entries must yield op-21 down to op-2 (op-1 evicted by FIFO cap)
+		for (int i = 21; i >= 2; --i) {
+			SM_CHECK(stack.pop("src-a", &popped));
+			SM_CHECK(popped.description == "op-" + std::to_string(i));
+			SM_CHECK(popped.playlist.size() == 1);
+			SM_CHECK(popped.playlist[0].id == "a" + std::to_string(i));
+			SM_CHECK(popped.queued_next_item_id == "a" + std::to_string(i));
+		}
+		SM_CHECK(!stack.can_undo("src-a"));
+		SM_CHECK(!stack.pop("src-a", &popped));
+
+		// Source B remains intact when Source A is cleared/emptied
+		SM_CHECK(stack.can_undo("src-b"));
+		stack.clear_source("src-a");
+		SM_CHECK(stack.can_undo("src-b"));
+		SM_CHECK(stack.pop("src-b", &popped));
+		SM_CHECK(popped.playlist.size() == 1 && popped.playlist[0].id == "b1");
+		stack.clear_all();
+		SM_CHECK(!stack.can_undo("src-b"));
+	}
+
+#if defined(SM_ENABLE_CUE_PREVIEW)
+	// 21. Cue Preview adaptive 16:9 canvas height clamping (110..220 px, fallback 136 for <=0)
+	SM_CHECK(sm_cue_compute_canvas_height_16_9(0) == 136);
+	SM_CHECK(sm_cue_compute_canvas_height_16_9(100) == 110);
+	SM_CHECK(sm_cue_compute_canvas_height_16_9(320) == 180);
+	SM_CHECK(sm_cue_compute_canvas_height_16_9(600) == 220);
+#endif
+
+	// 22. Playlist row visible metadata suppression (omit default FIT line when empty)
+	{
+		sm_dock_appearance_t appear_all;
+		appear_all.show_row_metadata = true;
+		appear_all.show_color_tags = true;
+
+		sm_dock_appearance_t appear_no_meta = appear_all;
+		appear_no_meta.show_row_metadata = false;
+
+		sm_dock_appearance_t appear_none;
+		appear_none.show_row_metadata = false;
+		appear_none.show_color_tags = false;
+
+		sm_playlist_item_t base_item;
+		base_item.id = "m1";
+		base_item.title = "Default Clip";
+		base_item.item_type = sm_item_type_t::SM_ITEM_VIDEO;
+		base_item.scale_mode = sm_scale_mode_t::SM_SCALE_FIT;
+		base_item.end_behavior = sm_end_behavior_t::SM_END_FREEZE_LAST_FRAME;
+		base_item.speed_percent = 100;
+		base_item.trim_in_ms = 0;
+		base_item.trim_out_ms = 0;
+		base_item.crossfade_ms = 0;
+		base_item.loop = false;
+		base_item.use_custom_overlay = false;
+		base_item.stop_stream_on_end = false;
+		base_item.target_scene_on_end.clear();
+		base_item.note.clear();
+
+		SM_CHECK(!sm_playlist_item_has_visible_metadata(base_item, appear_all));
+
+		{
+			sm_playlist_item_t with_note = base_item;
+			with_note.note = "Open cold";
+			SM_CHECK(sm_playlist_item_has_visible_metadata(with_note, appear_all));
+			SM_CHECK(sm_playlist_item_has_visible_metadata(with_note, appear_no_meta));
+			SM_CHECK(!sm_playlist_item_has_visible_metadata(with_note, appear_none));
+		}
+
+		auto check_meta_flag = [&](auto mutate_fn) -> bool {
+			sm_playlist_item_t modified = base_item;
+			mutate_fn(modified);
+			return sm_playlist_item_has_visible_metadata(modified, appear_all) &&
+			       !sm_playlist_item_has_visible_metadata(modified, appear_no_meta);
+		};
+
+		SM_CHECK(check_meta_flag(
+			[](sm_playlist_item_t &it) { it.item_type = sm_item_type_t::SM_ITEM_IMAGE; }));
+		SM_CHECK(check_meta_flag(
+			[](sm_playlist_item_t &it) { it.scale_mode = sm_scale_mode_t::SM_SCALE_COVER; }));
+		SM_CHECK(check_meta_flag(
+			[](sm_playlist_item_t &it) { it.scale_mode = sm_scale_mode_t::SM_SCALE_STRETCH; }));
+		SM_CHECK(check_meta_flag(
+			[](sm_playlist_item_t &it) { it.end_behavior = sm_end_behavior_t::SM_END_CLEAR_SCREEN; }));
+		SM_CHECK(check_meta_flag([](sm_playlist_item_t &it) { it.target_scene_on_end = "Interview"; }));
+		SM_CHECK(check_meta_flag([](sm_playlist_item_t &it) { it.speed_percent = 125; }));
+		SM_CHECK(check_meta_flag([](sm_playlist_item_t &it) { it.trim_in_ms = 1000; }));
+		SM_CHECK(check_meta_flag([](sm_playlist_item_t &it) { it.trim_out_ms = 5000; }));
+		SM_CHECK(check_meta_flag([](sm_playlist_item_t &it) { it.crossfade_ms = 300; }));
+		SM_CHECK(check_meta_flag([](sm_playlist_item_t &it) { it.loop = true; }));
+		SM_CHECK(check_meta_flag([](sm_playlist_item_t &it) { it.use_custom_overlay = true; }));
+		SM_CHECK(check_meta_flag([](sm_playlist_item_t &it) { it.stop_stream_on_end = true; }));
+	}
+
+	// 23. Accordion expansion toggle state transitions
+	{
+		// Clicking an item when none is expanded expands that item
+		SM_CHECK(sm_accordion_next_expanded_id("", "item-1", false) == "item-1");
+
+		// Clicking the currently expanded item collapses it
+		SM_CHECK(sm_accordion_next_expanded_id("item-1", "item-1", false) == "");
+
+		// Clicking a different item collapses previous and expands the new item
+		SM_CHECK(sm_accordion_next_expanded_id("item-1", "item-2", false) == "item-2");
+
+		// Multi-selection (Ctrl / Shift) always collapses drawer
+		SM_CHECK(sm_accordion_next_expanded_id("item-1", "item-2", true) == "");
+		SM_CHECK(sm_accordion_next_expanded_id("item-1", "item-1", true) == "");
+		SM_CHECK(sm_accordion_next_expanded_id("", "item-1", true) == "");
+
+		// Empty clicked ID collapses
+		SM_CHECK(sm_accordion_next_expanded_id("item-1", "", false) == "");
+		SM_CHECK(sm_accordion_next_expanded_id("", "", false) == "");
+	}
+
+	// 24. Expanded-card appearance settings JSON round-trip, legacy defaults, and presets
+	{
+		const sm_dock_appearance_t full = sm_dock_appearance_preset_full();
+		SM_CHECK(full.expand_show_thumbnail);
+		SM_CHECK(full.expand_full_title);
+		SM_CHECK(full.expand_show_tech_info);
+		SM_CHECK(full.expand_show_timing_audio);
+		SM_CHECK(full.expand_show_automations);
+		SM_CHECK(full.expand_show_note);
+		SM_CHECK(full.expand_show_filename);
+		SM_CHECK(full.expand_show_queue_status);
+		SM_CHECK(full.expand_hide_compact_meta);
+
+		const sm_dock_appearance_t compact = sm_dock_appearance_preset_compact_live();
+		SM_CHECK(!compact.expand_show_thumbnail);
+		SM_CHECK(compact.expand_full_title);
+		SM_CHECK(!compact.expand_show_tech_info);
+		SM_CHECK(compact.expand_show_timing_audio);
+		SM_CHECK(compact.expand_show_automations);
+		SM_CHECK(compact.expand_show_note);
+		SM_CHECK(!compact.expand_show_filename);
+		SM_CHECK(!compact.expand_show_queue_status);
+		SM_CHECK(compact.expand_hide_compact_meta);
+
+		sm_global_config_t cfg_custom;
+		cfg_custom.dock_appearance.expand_show_thumbnail = false;
+		cfg_custom.dock_appearance.expand_full_title = false;
+		cfg_custom.dock_appearance.expand_show_tech_info = false;
+		cfg_custom.dock_appearance.expand_show_timing_audio = true;
+		cfg_custom.dock_appearance.expand_show_automations = false;
+		cfg_custom.dock_appearance.expand_show_note = true;
+		cfg_custom.dock_appearance.expand_show_filename = false;
+		cfg_custom.dock_appearance.expand_show_queue_status = false;
+		cfg_custom.dock_appearance.expand_hide_compact_meta = false;
+
+		const std::string json = sm_global_config_serialize_json(cfg_custom);
+		sm_global_config_t parsed;
+		SM_CHECK(sm_global_config_deserialize_json(json, &parsed));
+		SM_CHECK(!parsed.dock_appearance.expand_show_thumbnail);
+		SM_CHECK(!parsed.dock_appearance.expand_full_title);
+		SM_CHECK(!parsed.dock_appearance.expand_show_tech_info);
+		SM_CHECK(parsed.dock_appearance.expand_show_timing_audio);
+		SM_CHECK(!parsed.dock_appearance.expand_show_automations);
+		SM_CHECK(parsed.dock_appearance.expand_show_note);
+		SM_CHECK(!parsed.dock_appearance.expand_show_filename);
+		SM_CHECK(!parsed.dock_appearance.expand_show_queue_status);
+		SM_CHECK(!parsed.dock_appearance.expand_hide_compact_meta);
+
+		// Legacy JSON without dock_expand_* keys defaults all to true
+		sm_global_config_t legacy;
+		SM_CHECK(sm_global_config_deserialize_json("{\"drop_mode\": 0}", &legacy));
+		SM_CHECK(legacy.dock_appearance.expand_show_thumbnail);
+		SM_CHECK(legacy.dock_appearance.expand_full_title);
+		SM_CHECK(legacy.dock_appearance.expand_show_tech_info);
+		SM_CHECK(legacy.dock_appearance.expand_show_timing_audio);
+		SM_CHECK(legacy.dock_appearance.expand_show_automations);
+		SM_CHECK(legacy.dock_appearance.expand_show_note);
+		SM_CHECK(legacy.dock_appearance.expand_show_filename);
+		SM_CHECK(legacy.dock_appearance.expand_show_queue_status);
+		SM_CHECK(legacy.dock_appearance.expand_hide_compact_meta);
+	}
+
+	// 25. Probe disk-cache v2 metadata round-trip (width, height, fps_x100, cache_ver)
+	{
+		const std::filesystem::path probe_dir =
+			std::filesystem::temp_directory_path() / "sm_probe_v2_meta_test";
+		std::error_code pec;
+		std::filesystem::remove_all(probe_dir, pec);
+		const std::string dir_utf8 = sm_path_to_utf8(probe_dir);
+		const std::string hkey = sm_probe_disk_cache_hash("C:\\Videos\\broadcast_clip.mp4");
+
+		sm_probe_disk_meta_t wmeta;
+		wmeta.file_size = 987654321ULL;
+		wmeta.mtime_sec = 1700000123LL;
+		wmeta.duration_ms = 65400LL;
+		wmeta.video_width = 1920;
+		wmeta.video_height = 1080;
+		wmeta.fps_x100 = 2997;
+		wmeta.cache_ver = 2;
+		wmeta.last_access_sec = 1700000999LL;
+		SM_CHECK(sm_probe_disk_cache_write_meta(dir_utf8, hkey, wmeta));
+
+		sm_probe_disk_meta_t rmeta;
+		SM_CHECK(sm_probe_disk_cache_read_meta(dir_utf8, hkey, rmeta));
+		SM_CHECK(rmeta.file_size == wmeta.file_size);
+		SM_CHECK(rmeta.mtime_sec == wmeta.mtime_sec);
+		SM_CHECK(rmeta.duration_ms == wmeta.duration_ms);
+		SM_CHECK(rmeta.video_width == 1920U);
+		SM_CHECK(rmeta.video_height == 1080U);
+		SM_CHECK(rmeta.fps_x100 == 2997U);
+		SM_CHECK(rmeta.cache_ver == 2);
+		std::filesystem::remove_all(probe_dir, pec);
+	}
+
+	// 26. Expanded-card pure formatting & modularity helpers
+	{
+		SM_CHECK(sm_format_media_tech_info(1920, 1080, 3000, false) == "1920\xC3\x97" "1080 \xC2\xB7 30 fps");
+		SM_CHECK(sm_format_media_tech_info(1920, 1080, 2997, false) == "1920\xC3\x97" "1080 \xC2\xB7 29.97 fps");
+		SM_CHECK(sm_format_media_tech_info(1280, 720, 2950, false) == "1280\xC3\x97" "720 \xC2\xB7 29.5 fps");
+		SM_CHECK(sm_format_media_tech_info(1920, 1080, 3000, true) == "1920\xC3\x97" "1080");
+		SM_CHECK(sm_format_media_tech_info(0, 0, 6000, false) == "60 fps");
+		SM_CHECK(sm_format_media_tech_info(0, 0, 0, false).empty());
+
+		// Filename shown only when renamed
+		SM_CHECK(!sm_should_show_expanded_filename("intro", "C:\\Videos\\intro.mp4"));
+		SM_CHECK(!sm_should_show_expanded_filename("INTRO", "C:\\Videos\\intro.mp4"));
+		SM_CHECK(!sm_should_show_expanded_filename("intro.mp4", "C:\\Videos\\intro.mp4"));
+		SM_CHECK(sm_should_show_expanded_filename("Abertura Jornal", "C:\\Videos\\intro.mp4"));
+		SM_CHECK(!sm_should_show_expanded_filename("Abertura Jornal", ""));
+
+		// Modularity helpers
+		sm_dock_appearance_t only_thumb;
+		only_thumb.expand_show_thumbnail = true;
+		only_thumb.expand_show_tech_info = false;
+		only_thumb.expand_show_timing_audio = false;
+		only_thumb.expand_show_automations = false;
+		only_thumb.expand_show_note = false;
+		only_thumb.expand_show_filename = false;
+		only_thumb.expand_show_queue_status = false;
+		SM_CHECK(!sm_expanded_card_has_text_details(only_thumb));
+		SM_CHECK(sm_expanded_card_has_any_details(only_thumb));
+
+		sm_dock_appearance_t none_expanded = only_thumb;
+		none_expanded.expand_show_thumbnail = false;
+		SM_CHECK(!sm_expanded_card_has_text_details(none_expanded));
+		SM_CHECK(!sm_expanded_card_has_any_details(none_expanded));
 	}
 
 	std::error_code ec;

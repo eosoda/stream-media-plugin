@@ -181,6 +181,12 @@ void sm_frontend_event_cb(enum obs_frontend_event event, void *)
 		return;
 	}
 
+	if (event == OBS_FRONTEND_EVENT_THEME_CHANGED) {
+		if (g_drop_handler)
+			g_drop_handler->refresh_theme();
+		return;
+	}
+
 	if (event == OBS_FRONTEND_EVENT_EXIT) {
 		g_frontend_shutting_down = true;
 		if (g_drop_handler)

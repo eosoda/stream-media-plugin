@@ -26,6 +26,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <vector>
 
 #if defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
+#include <QImageReader>
 #include <QString>
 #endif
 
@@ -46,6 +47,7 @@ namespace {
 
 constexpr size_t kDiskCacheMaxEntries = 500;
 constexpr uint32_t kDiskCachePruneInterval = 16;
+constexpr int kProbeDiskCacheVersion = 2;
 
 struct sm_probe_job_t {
 	std::string cache_key;
@@ -95,15 +97,15 @@ bool query_file_stat(const std::string &file_path, uint64_t &out_size, int64_t &
 }
 
 #if defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
-QImage scale_thumbnail_96x54(const QImage &src)
+QImage scale_thumbnail_192x108(const QImage &src)
 {
 	if (src.isNull())
 		return {};
-	QImage scaled = src.scaled(96, 54, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-	if (scaled.width() > 96 || scaled.height() > 54) {
-		const int cx = std::max(0, (scaled.width() - 96) / 2);
-		const int cy = std::max(0, (scaled.height() - 54) / 2);
-		scaled = scaled.copy(cx, cy, 96, 54);
+	QImage scaled = src.scaled(192, 108, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+	if (scaled.width() > 192 || scaled.height() > 108) {
+		const int cx = std::max(0, (scaled.width() - 192) / 2);
+		const int cy = std::max(0, (scaled.height() - 108) / 2);
+		scaled = scaled.copy(cx, cy, 192, 108);
 	}
 	scaled.setDevicePixelRatio(2.0);
 	return scaled;
@@ -162,7 +164,7 @@ QImage hbitmap_to_qimage(HBITMAP hbmp)
 		}
 	}
 
-	return scale_thumbnail_96x54(img);
+	return scale_thumbnail_192x108(img);
 }
 
 #endif
@@ -187,14 +189,18 @@ sm_media_probe_result_t probe_media_file(const std::string &file_path, int64_t t
 
 	out.state = sm_probe_state_t::Ready;
 
-	// 0. Check persistent disk cache first (validated by file_size + mtime)
+	// 0. Check persistent disk cache first (validated by file_size + mtime + cache_ver)
 	std::string hash_key;
 	if (!disk_cache_dir.empty()) {
 		hash_key = sm_probe_disk_cache_hash(file_path);
 		sm_probe_disk_meta_t cached_meta;
 		if (sm_probe_disk_cache_read_meta(disk_cache_dir, hash_key, cached_meta) &&
-		    cached_meta.file_size == file_size && cached_meta.mtime_sec == mtime_sec) {
+		    cached_meta.file_size == file_size && cached_meta.mtime_sec == mtime_sec &&
+		    cached_meta.cache_ver >= kProbeDiskCacheVersion) {
 			out.duration_ms = cached_meta.duration_ms;
+			out.video_width = cached_meta.video_width;
+			out.video_height = cached_meta.video_height;
+			out.fps_x100 = cached_meta.fps_x100;
 			if (!need_thumbnail) {
 				return out;
 			}
@@ -218,13 +224,24 @@ sm_media_probe_result_t probe_media_file(const std::string &file_path, int64_t t
 		}
 	}
 
-	// 1. Fast image path (Qt QImage direct load — crisp alpha & zero COM cost)
+	// 1. Fast image path (Qt QImage / QImageReader direct load — crisp alpha & zero COM cost)
 	if (is_img) {
 #if defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
+		const QString qpath = QString::fromUtf8(file_path.c_str());
 		if (need_thumbnail) {
-			QImage raw(QString::fromUtf8(file_path.c_str()));
-			if (!raw.isNull())
-				out.thumbnail = scale_thumbnail_96x54(raw);
+			QImage raw(qpath);
+			if (!raw.isNull()) {
+				out.video_width = static_cast<uint32_t>(std::max(0, raw.width()));
+				out.video_height = static_cast<uint32_t>(std::max(0, raw.height()));
+				out.thumbnail = scale_thumbnail_192x108(raw);
+			}
+		} else {
+			QImageReader reader(qpath);
+			const QSize sz = reader.size();
+			if (sz.isValid()) {
+				out.video_width = static_cast<uint32_t>(std::max(0, sz.width()));
+				out.video_height = static_cast<uint32_t>(std::max(0, sz.height()));
+			}
 		}
 #endif
 	} else {
@@ -235,21 +252,42 @@ sm_media_probe_result_t probe_media_file(const std::string &file_path, int64_t t
 		std::wstring wpath = native_path.wstring();
 		std::replace(wpath.begin(), wpath.end(), L'/', L'\\');
 		if (!wpath.empty()) {
-			// Duration via Windows Property System (PKEY_Media_Duration in 100ns ticks)
+			// Duration, Resolution & FPS via Windows Property System (single IPropertyStore open)
 			IPropertyStore *store = nullptr;
 			if (SUCCEEDED(SHGetPropertyStoreFromParsingName(wpath.c_str(), nullptr, GPS_DEFAULT,
 									IID_PPV_ARGS(&store))) &&
 			    store) {
-				PROPVARIANT pv;
-				PropVariantInit(&pv);
-				if (SUCCEEDED(store->GetValue(PKEY_Media_Duration, &pv))) {
-					if (pv.vt == VT_UI8 && pv.uhVal.QuadPart > 0) {
+				auto read_prop = [&](const PROPERTYKEY &key, auto &&fn) {
+					PROPVARIANT pv;
+					PropVariantInit(&pv);
+					if (SUCCEEDED(store->GetValue(key, &pv)))
+						fn(pv);
+					PropVariantClear(&pv);
+				};
+				read_prop(PKEY_Media_Duration, [&](const PROPVARIANT &pv) {
+					if (pv.vt == VT_UI8 && pv.uhVal.QuadPart > 0)
 						out.duration_ms = static_cast<int64_t>(pv.uhVal.QuadPart / 10000ULL);
-					} else if (pv.vt == VT_I8 && pv.hVal.QuadPart > 0) {
+					else if (pv.vt == VT_I8 && pv.hVal.QuadPart > 0)
 						out.duration_ms = static_cast<int64_t>(pv.hVal.QuadPart / 10000LL);
-					}
-				}
-				PropVariantClear(&pv);
+				});
+				read_prop(PKEY_Video_FrameWidth, [&](const PROPVARIANT &pv) {
+					if (pv.vt == VT_UI4)
+						out.video_width = pv.ulVal;
+					else if (pv.vt == VT_I4 && pv.lVal > 0)
+						out.video_width = static_cast<uint32_t>(pv.lVal);
+				});
+				read_prop(PKEY_Video_FrameHeight, [&](const PROPVARIANT &pv) {
+					if (pv.vt == VT_UI4)
+						out.video_height = pv.ulVal;
+					else if (pv.vt == VT_I4 && pv.lVal > 0)
+						out.video_height = static_cast<uint32_t>(pv.lVal);
+				});
+				read_prop(PKEY_Video_FrameRate, [&](const PROPVARIANT &pv) {
+					if (pv.vt == VT_UI4 && pv.ulVal > 0)
+						out.fps_x100 = (pv.ulVal + 5U) / 10U;
+					else if (pv.vt == VT_I4 && pv.lVal > 0)
+						out.fps_x100 = (static_cast<uint32_t>(pv.lVal) + 5U) / 10U;
+				});
 				store->Release();
 			}
 
@@ -260,7 +298,7 @@ sm_media_probe_result_t probe_media_file(const std::string &file_path, int64_t t
 									  IID_PPV_ARGS(&factory))) &&
 				    factory) {
 					HBITMAP hbmp = nullptr;
-					const SIZE sz{128, 72};
+					const SIZE sz{240, 135};
 					HRESULT hr = factory->GetImage(
 						sz, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK, &hbmp);
 					if (FAILED(hr) || !hbmp) {
@@ -284,6 +322,10 @@ sm_media_probe_result_t probe_media_file(const std::string &file_path, int64_t t
 		meta.file_size = file_size;
 		meta.mtime_sec = mtime_sec;
 		meta.duration_ms = out.duration_ms;
+		meta.video_width = out.video_width;
+		meta.video_height = out.video_height;
+		meta.fps_x100 = out.fps_x100;
+		meta.cache_ver = kProbeDiskCacheVersion;
 		meta.last_access_sec = current_unix_seconds();
 		if (sm_probe_disk_cache_write_meta(disk_cache_dir, hash_key, meta)) {
 #if defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
@@ -348,6 +390,14 @@ bool sm_probe_disk_cache_read_meta(const std::string &cache_dir_utf8, const std:
 				saw_mtime = true;
 			} else if (k == "duration_ms") {
 				parsed.duration_ms = std::stoll(v);
+			} else if (k == "width") {
+				parsed.video_width = static_cast<uint32_t>(std::stoul(v));
+			} else if (k == "height") {
+				parsed.video_height = static_cast<uint32_t>(std::stoul(v));
+			} else if (k == "fps_x100") {
+				parsed.fps_x100 = static_cast<uint32_t>(std::stoul(v));
+			} else if (k == "cache_ver") {
+				parsed.cache_ver = std::stoi(v);
 			} else if (k == "accessed") {
 				parsed.last_access_sec = std::stoll(v);
 			}
@@ -379,6 +429,10 @@ bool sm_probe_disk_cache_write_meta(const std::string &cache_dir_utf8, const std
 	ofs << "size=" << meta.file_size << "\n"
 	    << "mtime=" << meta.mtime_sec << "\n"
 	    << "duration_ms=" << meta.duration_ms << "\n"
+	    << "width=" << meta.video_width << "\n"
+	    << "height=" << meta.video_height << "\n"
+	    << "fps_x100=" << meta.fps_x100 << "\n"
+	    << "cache_ver=" << meta.cache_ver << "\n"
 	    << "accessed=" << meta.last_access_sec << "\n";
 	return ofs.good();
 }

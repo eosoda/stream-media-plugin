@@ -16,6 +16,7 @@ OBS Scene (Preview / Program)
       │    └── Private image_source  slot[0..1]  ─┘ + Stills timer (fixed/manual) + Zero-copy Audio Capture
       ├── Browser Layer (sm_browser_layer_t)
       │    └── Private browser_source         ── Transparência, templates HTML, JS Events & Audio Forward
+      ├── Overlay Templates (src/overlay/)    ── Manifesto GC, slots/links, streammedia:template + replay pós-load
       ├── Compositor (sm_compositor_t)        ── FIT / COVER / STRETCH + 4 Shaders GPU (Fade/Dip/Slide/Wipe)
       ├── Audio Manager (sm_audio_manager_t)  ── Anti-pop fade, conversão dB VU Meter
       ├── Canvas Manager (sm_canvas_manager_t)── Sincronização com obs_get_video_info()
@@ -25,7 +26,7 @@ Frontend / Global Singletons
  ├── Drop Handler & Dock (sm_drop_dock_widget_t) ── Dock Compact Pro (Auto/Fixo/Abas + Blocos + Watch Folder BG)
  ├── Media Probe Cache (sm_media_probe_cache_t)── Worker assíncrono Windows Shell + cache disco (<= 500)
  ├── OBS Hotkeys (plugin-main.cpp)            ── 17 atalhos nativos (obs_hotkey_register_frontend)
- └── WebSocket API (sm_websocket_router_t)    ── Vendor obs-websocket 5.x "stream_media" (33 cmds) <-> Web Remote
+ └── WebSocket API (sm_websocket_router_t)    ── Vendor obs-websocket 5.x "stream_media" (38 cmds) <-> Web Remote
 ```
 
 ---
@@ -65,6 +66,13 @@ Frontend / Global Singletons
 - Instancia um `browser_source` privado com referência inicial `1920 × 1080`, CSS transparente (`background-color: rgba(0, 0, 0, 0); margin: 0; padding: 0; overflow: hidden;`), `reroute_audio = true` e mudo por padrão (`audio_enabled = false`).
 - **Evita reloads desnecessários**: `apply_settings()` compara campos efetivos do navegador (`is_local_file`, `url`, `local_file`, `auto_resolution`, `width`, `height`, `transparent`, `fps`) e só invoca `obs_source_update(child_, ...)` quando há mudança real.
 - **Eventos JavaScript (`dispatch_js_event`)**: chama `proc_handler_call(ph, "javascript_event", &cd)` com `eventName` e `jsonString` serializado por `sm_browser_build_js_event_json()`.
+- **`content_generation()`**: incrementa a cada troca de conteúdo do navegador, permitindo que a fonte reenvie o estado do template (*replay burst* em `250 ms` / `800 ms`) após o carregamento da página.
+
+### 2.4.1 Templates de Overlay / GC (`src/overlay/overlay-template.h`, `src/overlay/overlay-template.cpp`)
+- Parser JSON sem dependências do manifesto `<script type="application/json" id="sm-template-manifest">`, descoberta de templates nativos em `data/templates/`, resolução de vínculos bidirecionais, helpers de pré-armar/ativar/limpar e builder do payload `streammedia:template`.
+- **Atenção Qt:** os membros C++ usam `slot_list` (nunca `slots`, que colide com a macro do Qt); a chave JSON continua `"slots"`.
+- Resolução do template efetivo: item (`overlay_mode`) → padrão da fonte/cena → Browser Source legado. Itens fora do ar são apenas pré-armados (sem tocar no Browser Layer ativo — invariante não-disruptiva).
+- UI em `src/ui/overlay-template-dialogs.{h,cpp}` (editor de dados por mídia e Gerenciador de Templates) e controles inline no card expandido (`src/ui/rundown-rows.cpp`, `sm_flow_layout_t`).
 
 ### 2.5 Compositor GPU (`src/compositor/compositor.h`, `src/compositor/compositor.cpp`)
 - `sm_compositor_build_plan()` produz um plano determinístico (`sm_composition_plan_t`) desacoplando visibilidade do vídeo e do Browser Layer.

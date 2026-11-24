@@ -23,6 +23,9 @@ enum class sm_probe_state_t : int {
 struct sm_media_probe_result_t {
 	sm_probe_state_t state = sm_probe_state_t::Pending;
 	int64_t duration_ms = 0;
+	uint32_t video_width = 0;
+	uint32_t video_height = 0;
+	uint32_t fps_x100 = 0;
 	bool thumbnail_attempted = false;
 #if defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
 	QImage thumbnail;
@@ -33,6 +36,10 @@ struct sm_probe_disk_meta_t {
 	uint64_t file_size = 0;
 	int64_t mtime_sec = 0;
 	int64_t duration_ms = 0;
+	uint32_t video_width = 0;
+	uint32_t video_height = 0;
+	uint32_t fps_x100 = 0;
+	int cache_ver = 0;
 	int64_t last_access_sec = 0;
 };
 

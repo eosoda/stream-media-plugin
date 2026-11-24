@@ -112,6 +112,7 @@ public:
 	bool stop();
 	bool restart();
 	bool seek(int64_t position_ms);
+	void set_pending_start_seek_ms(int64_t ms);
 	void set_volume(double volume_percent);
 	void set_audio_monitoring(sm_audio_monitoring_t mode);
 	void trigger_audio_fade_in(int duration_ms);
@@ -202,6 +203,7 @@ private:
 	double pending_wait_ms_ = 0.0;
 	sm_scale_mode_t fading_scale_mode_ = sm_scale_mode_t::SM_SCALE_FIT;
 	bool trim_initial_seek_done_ = false;
+	int64_t pending_start_seek_ms_ = -1;
 	std::atomic<float> captured_peak_level_{0.0f};
 	std::atomic<uint32_t> audio_fade_total_frames_{0};
 	std::atomic<uint32_t> audio_fade_remaining_frames_{0};

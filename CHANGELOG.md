@@ -6,6 +6,54 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ---
 
+## [1.4.7] — 2026-11-24
+
+### Adicionado & Melhorado
+- **Controle Dinâmico de Preview e Overlay na Dock**:
+  - **Ocultação inteligente do botão Preview**: quando um vídeo está no ar (reproduzindo ou ativo), o botão `👁 Preview` do seu card é automaticamente ocultado para evitar acionamentos acidentais durante a transmissão.
+  - **Botão dinâmico de alternância de Overlay com animação**: vídeos com dados de overlay exibem um botão dinâmico no card (`Ocultar overlay` ⇄ `Mostrar overlay`) que sincroniza o estado de visibilidade animada do GC ativo.
+  - **Botão dividido OVL no Player Card (`[ OVL | ▾ ]`)**: substitui o menu antigo `GC ▾` por um botão dividido unificado onde o clique principal no botão `OVL` dispara a exibição/ocultação animada do template ativo (ou visibilidade da camada web) com indicação visual de estado, e a seta `▾` abre o menu rápido de seleção de template ("— Nenhum —", templates cadastrados e atalho para o Gerenciador).
+  - **Remoção de botões redundantes na dock**: removidos os botões `GC` e `Ocultar tudo` redundantes do card expandido, mantendo a edição via `✎` / `⚙` e a operação centralizada nos botões de ação e pílulas de registros.
+- **Ferramentas de Vínculo de Dados de Overlay**:
+  - **🔗 Vincular por ordem**: vincula automaticamente os registros de dois campos pela sua ordem posicional (1º ⇄ 1º, 2º ⇄ 2º, etc.) em 1 clique.
+  - **⇄ Editar pares vinculados**: novo diálogo modal com tabela lado a lado para visualizar, editar, adicionar e remover pares de correspondência entre slots com seletores suspensos.
+  - **✖ Limpar vínculos**: remove todos os links entre registros de slots com um clique.
+  - **☐ Vincular automaticamente ao criar**: opção configurável persistente na configuração global que vincula automaticamente novos registros adicionados aos registros correspondentes de outros slots.
+- **Redesign da Aba "Overlay & GC" na Janela Configurar Vídeo**:
+  - **Dados no topo**: lista de slots e registros de GC posicionados imediatamente no topo da aba para edição rápida e direta.
+  - **Painel CTA dinâmico**: quando nenhum template estiver selecionado, exibe um painel de boas-vindas com orientações e botões de ação direta (`🎨 Escolher template`, `📁 Importar / Gerenciar templates…`, `🌐 Usar Browser Source personalizada`).
+  - **Opção "— Nenhum —"**: templates nativos não são mais ativados por padrão; novas fontes e mídias iniciam sem template ativo até que um seja explicitamente escolhido.
+  - **Configurações avançadas colapsáveis**: modo de overlay, disparo automático, auto-ocultação, opções visuais e Browser Source agrupados em seção retrátil "▸ Configurações avançadas".
+- **Cue Preview Monitor: "PGM ⏵ daqui"**:
+  - Novo botão de transição rápida no monitor de pré-escuta que envia o vídeo diretamente para o Programa continuando exatamente da posição em que o preview se encontra, ao lado do botão tradicional `PGM` (que reinicia a partir do início).
+- **Simplificação e Agrupamento dos Menus de Contexto**:
+  - Menu de contexto do item reestruturado com submenus temáticos compactos (`Mover ▸`, `Marcar status ▸`, `Overlay / GC ▸`, `Arquivo ▸`), eliminando ações redundantes.
+  - Menu de contexto de blocos enxugado com agrupamento em `Mais ações ▸`.
+  - Menu `⋯` da lista organizado em categorias claras (`Ferramentas ▸`, `Lista ▸`, `+ Bloco`, `Limpar playlist`).
+
+---
+
+## [1.4.6] — 2026-11-24
+
+### Adicionado
+- **Sistema de Templates de Overlay (GC / Lower Thirds Dinâmicos)**:
+  - **2 modos de Overlay com herança Fonte/Cena → Mídia**: **Template de Overlay (Padrão)** e **Browser Source**, configuráveis como padrão global da fonte em `[⚙ Fonte] → Overlay & GC` (ou via menu rápido **`GC ▾`** no Player Card) e sobrescritos individualmente por mídia (`Herdar da fonte`, `Template específico`, `Browser Source` ou `Desativar`).
+  - **Arquitetura de template HTML autocontido**: manifesto JSON embutido (`<script type="application/json" id="sm-template-manifest">`) interpretado nativamente em C++ (`src/overlay/overlay-template.{h,cpp}`), com suporte a múltiplos **campos (*slots*) dinâmicos**, subcampos compostos (ex.: `Nome` + `Profissão` e `Título da Matéria`), múltiplos registros cadastráveis por campo e opções visuais personalizáveis por template.
+  - **Vínculos (*Links*) bidirecionais opcionais entre campos**: conecte registros entre campos (ex.: *José — Pedreiro* ⇄ *Como é o trabalho de um pedreiro*) para alternar ambos em 1 clique, com chave ao vivo **`🔗 Links`** para ligar/desligar a propagação instantaneamente sem perder o cadastro.
+  - **Operação ao vivo no Card Expandido da Dock**: ao clicar em um item da lista, o card expande botões dinâmicos por campo (*pill buttons* com quebra automática de linha) para trocar/ocultar GCs ao vivo sem recarregar o HTML quando o item está no ar, ou **pré-armar** o GC de itens fora do ar com segurança; inclui chip **`GC N`**, botão dedicado **`GC`**, **`Ocultar tudo`**, atalhos **`Copiar GC` / `Colar GC`** no menu de contexto e opção global para mostrar/ocultar os controles rápidos no card.
+  - **Cadastro de dados por mídia & Gerenciador Global de Templates**: nova aba **`Overlay & GC`** na janela **Configurar Vídeo / Mídia** (com navegação `◀ Anterior` / `Próximo ▶` preservada) e modal **Gerenciador de Templates de Overlay** (`⋯ → Gerenciar Templates de Overlay...`) para cadastrar/importar templates `.html` locais, recarregar manifesto, duplicar, pré-visualizar no navegador ou excluir.
+  - **Comportamento de disparo, auto-ocultação e Cue**: suporte a início manual, exibição automática ao iniciar mídia (1º registro ou último pré-armado), disparo em Cue Point, `auto_hide_sec`, `hide_on_stop` e *replay burst* pós-carregamento (`250 ms` / `800 ms`) garantindo sincronização confiável mesmo após recarregamento do `obs-browser`.
+  - **Template Base Nativo & Especificação para Agent Harness**: incluso o template de referência offline [`data/templates/news-gc-lower-third.html`](data/templates/news-gc-lower-third.html) e o contrato técnico completo em [`docs/overlay-templates.md`](docs/overlay-templates.md) para criação, clonagem e validação de novos templates.
+- **WebSocket 5.x (38 comandos) & Painel Web Remoto**:
+  - 5 novos comandos no vendor `stream_media`: `GetOverlayTemplates`, `GetItemTemplateState`, `ActivateTemplateEntry`, `SetTemplateLinksEnabled` e `ClearTemplateOverlay`, além do evento `TemplateStateChanged`, payload JS `streammedia:template` e metadados de GC em `GetPlaylist` e `GetOverlayStatus`.
+  - Painel Web Remoto ([`data/remote/index.html`](data/remote/index.html)) atualizado com painel de GC ao vivo no card *No Ar*, toggle `🔗 Links`, botão *Ocultar* e gaveta expansível `GC N` nos itens da playlist.
+
+### Alterado & Compatibilidade
+- Migração automática de fontes e itens legados com URL ou arquivo HTML customizado diretamente para o modo **Browser Source**, preservando 100% das configurações anteriores.
+- Suítes CTest (`sm-browser-tests` e `sm-websocket-tests`) ampliadas para cobrir parser de manifesto, resolução de links bidirecionais, persistência JSON de dados de GC e os 5 novos comandos WebSocket.
+
+---
+
 ## [1.4.5] — 2026-11-22
 
 ### Adicionado & Melhorado

@@ -5,6 +5,8 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #pragma once
 
+#include "overlay/overlay-template.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -142,6 +144,9 @@ struct sm_video_settings_t {
 
 struct sm_browser_settings_t {
 	bool enabled = true;
+	sm_overlay_mode_t overlay_mode = sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE;
+	std::string template_id;
+	sm_template_data_t template_data;
 	bool is_local_file = false;
 	std::string url;
 	std::string local_file;
@@ -179,12 +184,15 @@ struct sm_playlist_item_t {
 	int64_t cue_remaining_ms = 0;
 	bool cue_show_overlay = false;
 
-	// Optional per-video Browser Layer override
+	// Optional per-video Browser Layer / Overlay Template override
 	bool use_custom_overlay = false;
 	bool overlay_visible = true;
 	bool overlay_is_local_file = false;
 	std::string overlay_url;
 	std::string overlay_local_file;
+	sm_item_overlay_mode_t overlay_mode = sm_item_overlay_mode_t::SM_ITEM_OVERLAY_INHERIT;
+	std::string overlay_template_id;
+	sm_template_data_t overlay_template_data;
 
 	// v1.2.5 Broadcast Rundown Pro fields
 	bool played = false;
@@ -277,6 +285,18 @@ struct sm_dock_appearance_t {
 	bool show_color_tags = true;
 	bool show_row_actions_on_hover = true;
 	bool show_next_indicator = true;
+
+	// Granular expanded-card details (shown when clicking a playlist item)
+	bool expand_show_thumbnail = true;
+	bool expand_full_title = true;
+	bool expand_show_tech_info = true;
+	bool expand_show_timing_audio = true;
+	bool expand_show_automations = true;
+	bool expand_show_note = true;
+	bool expand_show_filename = true;
+	bool expand_show_queue_status = true;
+	bool expand_hide_compact_meta = true;
+	bool expand_show_overlay_controls = true;
 };
 
 struct sm_global_config_t {
@@ -305,6 +325,8 @@ struct sm_global_config_t {
 	std::string dock_active_tab_id;
 	std::vector<sm_dock_tab_t> dock_tabs;
 	std::vector<sm_block_template_t> block_templates;
+	std::vector<sm_overlay_template_def_t> overlay_templates;
+	bool overlay_auto_link_on_create = false;
 };
 
 inline std::filesystem::path sm_path_from_utf8(const std::string &utf8)

@@ -1,6 +1,6 @@
 # APIs, Eventos, Hotkeys e Schemas — StreamMedia Engine
 
-Referência completa de integrações externas do **StreamMedia Engine** (`stream-media-plugin` v1.4.5).
+Referência completa de integrações externas do **StreamMedia Engine** (`stream-media-plugin` v1.4.6).
 
 ---
 
@@ -9,7 +9,7 @@ Referência completa de integrações externas do **StreamMedia Engine** (`strea
 - **Vendor Name:** `stream_media`
 - **Endereçamento de instância:** passe `"uuid"` (UUID da instância `stream_media`) ou `"sourceName"` em `requestData`. Quando existem múltiplas instâncias e nenhum identificador é fornecido, o roteador recusa com erro para evitar ambiguidade.
 
-### 1.1 Comandos Suportados (33 comandos)
+### 1.1 Comandos Suportados (38 comandos)
 
 | Grupo | Comando | Parâmetros principais (`requestData`) | Retorno / Efeito |
 |---|---|---|---|
@@ -45,7 +45,12 @@ Referência completa de integrações externas do **StreamMedia Engine** (`strea
 | **Rundown** | `SetItemTransition` | `uuid`, `itemId`, `transitionType` (`"Crossfade"/"DipToBlack"/"SlideLeft"/"WipeLeft"` ou `0..3`), `durationMs` (`0..2000`) | Ajusta estilo e duração da transição GPU do item |
 | **Blocos / Ocorrências** | `PlayBlock` | `uuid`, `blockId` | Inicia o bloco/intervalo especificado na cena da fonte (Prévia) |
 | **Blocos / Ocorrências** | `PlayBlockToProgram` | `uuid`, `blockId` | Inicia o bloco/intervalo especificado e transiciona a cena da fonte para o Program |
-| **Blocos / Ocorrências** | `DuplicateItem` | `uuid`, `itemId` | Duplica a ocorrência com novo UUID e estado limpo (`played = false`) |
+| **Blocos / Ocorrências** | `DuplicateItem` | `uuid`, `itemId` | Duplica a ocorrência com novo UUID e estado limpo (`played = false`), preservando dados de GC |
+| **Templates / GC** | `GetOverlayTemplates` | `uuid` | Lista templates nativos e cadastrados com schemas de slots, subcampos e opções visuais |
+| **Templates / GC** | `GetItemTemplateState` | `uuid`, `itemId` (opcional) | Retorna template efetivo, slots, registros, estados ativo/visível e `linksEnabled` (do item ou do ativo/cena) |
+| **Templates / GC** | `ActivateTemplateEntry` | `uuid`, `itemId` (opcional), `slotKey`, `entryId`, `respectLinks` (opcional), `toggleOff` (opcional) | Ativa/alterna um registro no slot (com links bidirecionais se ativos); pré-arma se o item não estiver no ar |
+| **Templates / GC** | `SetTemplateLinksEnabled` | `uuid`, `itemId` (opcional), `enabled` (`bool`) | Ativa ou desativa a propagação de vínculos (`🔗 Links`) ao vivo |
+| **Templates / GC** | `ClearTemplateOverlay` | `uuid`, `itemId` (opcional), `slotKey` (opcional) | Oculta um slot específico ou todos os slots do template suavemente |
 
 ### 1.2 Eventos Emitidos (`VendorEvent`)
 
@@ -53,6 +58,7 @@ Referência completa de integrações externas do **StreamMedia Engine** (`strea
 |---|---|---|
 | `MediaStateChanged` | `uuid`, `sourceName`, `state`, `filePath` | Transição de estado de mídia (`PLAYING`, `PAUSED`, `STOPPED`, `ENDED`, `ERROR`) |
 | `OverlayStateChanged` | `uuid`, `sourceName`, `visible`, `url` | Mudança de visibilidade, URL ou recarregamento do Browser Layer |
+| `TemplateStateChanged` | `uuid`, `sourceName`, `state` (`itemId`), `message` (`templateId\|revision`) | Alteração ao vivo de qualquer slot, vínculo ou opção do Template de Overlay |
 | `AutomationTriggered` | `uuid`, `sourceName`, `state: "STOP_STREAM_REQUESTED"` | Encerramento automático da transmissão disparado com segurança |
 | `MediaCuePointReached` | `uuid`, `sourceName`, `state` (`itemId`), `message` (`remainingMs`) | Disparo único quando tempo restante atinge `cue_remaining_ms` |
 | `MediaError` | `uuid`, `sourceName`, `state: "ERROR"`, `message` | Arquivo ausente, incompatível ou falha de mídia |
@@ -68,6 +74,7 @@ O módulo `sm_browser_layer_t` envia eventos nativos via `proc_handler_call(ph, 
 | `streammedia:state` | A cada mudança de estado ou troca de vídeo | Mostrar/ocultar lower-thirds, atualizar título do vídeo no ar |
 | `streammedia:time` | A cada ~250 ms durante `PLAYING` | Barras de progresso, contadores regressivos (`remainingMs`) |
 | `streammedia:cue` | Uma vez por reprodução ao atingir `cue_remaining_ms` | Animar vinheta de saída ou próximo assunto antes do fim do vídeo |
+| `streammedia:template` | A cada clique de GC, início/parada de mídia ou replay pós-load | Atualizar slots independentes, subcampos e opções visuais de Templates de Overlay (ver [`docs/overlay-templates.md`](overlay-templates.md)) |
 
 ### Exemplo de consumo em HTML/JS
 
@@ -115,6 +122,7 @@ window.addEventListener("streammedia:cue", (ev) => {
 - `data/templates/lower-third.html`: lower-third broadcast reativo a `streammedia:state` (`title`, `note`, `colorHex`, `inProgram`).
 - `data/templates/progress-bar.html`: barra de progresso + contagem regressiva reativa a `streammedia:time` / `streammedia:cue`.
 - `data/templates/cue-countdown.html`: badge de contagem regressiva que aparece apenas ao disparar `streammedia:cue`.
+- `data/templates/news-gc-lower-third.html`: **Template de Overlay (GC) base** com manifesto `sm-template-manifest`, slots `Entrevistado` (Nome + Profissão) e `Matéria`, reativo a `streammedia:template` (ver [`docs/overlay-templates.md`](overlay-templates.md)).
 - `data/remote/index.html`: painel web remoto autocontido (sem CDN, autenticação SHA-256 compatível com rede local HTTP) conectado diretamente ao `obs-websocket 5.x` (`ws://<host>:4455`), com controles de blocos (`▶` / `PGM`), próximo item automático (`NEXT`), contador restante do bloco (`Bloco: -MM:SS`) e progresso (`2/5 · 01:45`), aberto pela Dock em `⋯ → Abrir Painel Remoto (Web)...`.
 
 ---
@@ -171,6 +179,8 @@ Gerado por `sm_playlist_export_to_file()` e lido por `sm_playlist_import_from_fi
 Valores de enum:
 - `scale_mode`: `0` = `FIT`, `1` = `COVER`, `2` = `STRETCH`
 - `end_behavior`: `0` = `SM_END_FREEZE_LAST_FRAME` (Congelar), `1` = `SM_END_CLEAR_SCREEN` (Limpar)
+
+Campos de Templates de Overlay por item (v1.4.6): `overlay_mode` (`Herdar` / `Template específico` / `Browser Source` / `Desativar`), `overlay_template_id` e `overlay_template_data` (slots → registros com subcampos, `links` opcionais, `links_enabled`, `active_entries`). A configuração global também mantém `overlay_templates` (templates cadastrados/importados). O schema detalhado está em [`docs/overlay-templates.md`](overlay-templates.md).
 
 ### 4.2 Configuração Global (`stream-media-config.json`)
 

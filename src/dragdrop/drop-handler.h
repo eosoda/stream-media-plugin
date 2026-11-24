@@ -75,6 +75,7 @@ public:
 	bool is_preview_hook_installed() const;
 	void refresh_mode_from_config();
 	void refresh_scene_playlist();
+	void refresh_theme();
 
 private:
 	struct impl_t;

@@ -2,6 +2,49 @@
   StreamMedia Engine — Version History (Changelog)
 ====================================================================
 
+[v1.4.7] — Dock & Overlay Optimization, Pairing Tools & PGM Here
+--------------------------------------------------------------------
+* Dock & On-Air Controls:
+  - Preview button (👁) automatically hidden on on-air video cards.
+  - Dynamic Hide/Show overlay button with smooth state sync on video cards.
+  - Unified split button [ OVL | ▾ ] on Player Card with smart animated
+    overlay toggle and quick template selector ("— None —").
+  - New "PGM ⏵ from here" button in Cue Preview Monitor to transition
+    video directly to Program starting from current preview position.
+* Overlay Data Pairing Tools:
+  - Link by order (1st ⇄ 1st, 2nd ⇄ 2nd) in 1 click.
+  - Pairs modal editor dialog for custom slot-to-slot entry pairings.
+  - Clear all links and auto-link on creation toggle option.
+* Item Configuration "Overlay & GC" Redesign:
+  - Data on top: slot lists and GC entries immediately accessible.
+  - Dynamic CTA guide panel when no template is configured.
+  - Native templates not active by default ("— None —").
+  - Collapsible advanced settings section.
+* Streamlined Context Menus:
+  - Compact thematic submenus (Move, Status, GC, File, Tools, Playlist).
+
+[v1.4.6] — Overlay Templates (Lower Thirds), Dynamic GC & Web Remote
+--------------------------------------------------------------------
+* Dynamic Overlay Templates (GC / Lower Thirds):
+  - 2 Overlay modes: Overlay Template (Default) and Browser Source,
+    with Source/Scene default template selection ([⚙ Source] or quick
+    GC ▾ menu) and per-media inheritance/override.
+  - Dynamic multi-subfield slots with multiple entries per slot (e.g.
+    Name + Role and Story Title), optional bidirectional cross-slot
+    links, and a live "🔗 Links" toggle.
+  - Overlay Templates Manager to import self-contained .html templates
+    (via embedded sm-template-manifest), reload, duplicate, or preview,
+    plus a built-in News GC Lower Third base template.
+* Live Dock Controls & Per-Media GC Editor:
+  - Expanded playlist cards with inline quick-switch GC pill buttons
+    (live updates without HTML reload on active items, safe pre-arming
+    on queued items), dedicated GC button, "GC N" badge, and Hide All.
+  - New "Overlay & GC" tab in Item Configuration plus Copy/Paste GC
+    context menu actions.
+* WebSocket 5.x (38 commands) & Web Remote:
+  - 5 new template WebSocket commands + TemplateStateChanged event,
+    and full live GC controls inside the Web Remote Deck.
+
 [v1.4.5] — UI/UX Evolution, Keyboard Navigation & Web Remote Parity
 --------------------------------------------------------------------
 * Unified Dialogs & Modals:

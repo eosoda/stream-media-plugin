@@ -28,12 +28,13 @@ struct sm_cue_audio_config_t {
 };
 
 sm_cue_audio_config_t sm_cue_compute_audio_config(bool monitor_enabled, int volume_percent = 100);
+int sm_cue_compute_canvas_height_16_9(int available_width);
 
 #if defined(SM_HAS_OBS) && defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
 
 // Self-contained, reversible Cue Preview Monitor panel for the StreamMedia Dock.
-// Renders an isolated private ffmpeg_source via obs_display_create() without
-// touching the live Program StreamMedia source or OBS Audio Mixer.
+// Renders an isolated private ffmpeg_source or image_source via obs_display_create()
+// without touching the live Program StreamMedia source or OBS Audio Mixer.
 class sm_cue_preview_panel_t {
 public:
 	explicit sm_cue_preview_panel_t(QWidget *parent = nullptr);
@@ -45,10 +46,12 @@ public:
 	QWidget *widget() const;
 
 	void set_on_take_callback(std::function<void(const std::string &item_id)> cb);
+	void set_on_take_at_callback(std::function<void(const std::string &item_id, int64_t position_ms)> cb);
 	void load_item(const sm_playlist_item_t &item);
 	void clear_and_hide();
 	void shutdown();
 	bool is_open() const;
+	void refresh_theme();
 
 private:
 	struct impl_t;
@@ -79,6 +82,7 @@ public:
 	void jump_to_cue();
 	void jump_to_out_preview();
 	void stop_and_release();
+	void refresh_theme();
 
 private:
 	struct impl_t;

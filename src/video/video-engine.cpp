@@ -521,9 +521,11 @@ void sm_video_engine_t::commit_pending_slot_locked()
 	pending_slot_ = -1;
 	pending_wait_ms_ = 0.0;
 
-	if (!slot_is_image_[active_slot_] && settings_.trim_in_ms > 0 && slots_[active_slot_]) {
-		obs_source_media_set_time(slots_[active_slot_], settings_.trim_in_ms);
+	const int64_t seek_target = pending_start_seek_ms_ >= 0 ? pending_start_seek_ms_ : settings_.trim_in_ms;
+	if (!slot_is_image_[active_slot_] && seek_target > 0 && slots_[active_slot_]) {
+		obs_source_media_set_time(slots_[active_slot_], seek_target);
 		trim_initial_seek_done_ = true;
+		pending_start_seek_ms_ = -1;
 	}
 	if (slot_is_image_[active_slot_]) {
 		still_elapsed_ms_ = 0.0;
@@ -592,9 +594,12 @@ void sm_video_engine_t::on_obs_media_started(void *data, calldata_t *)
 	self->manual_stop_pending_ = false;
 	self->restart_pending_ = false;
 	self->natural_end_fired_ = false;
-	if (self->settings_.trim_in_ms > 0 && !self->trim_initial_seek_done_ && self->slots_[self->active_slot_]) {
-		obs_source_media_set_time(self->slots_[self->active_slot_], self->settings_.trim_in_ms);
+	const int64_t seek_target =
+		self->pending_start_seek_ms_ >= 0 ? self->pending_start_seek_ms_ : self->settings_.trim_in_ms;
+	if (seek_target > 0 && !self->trim_initial_seek_done_ && self->slots_[self->active_slot_]) {
+		obs_source_media_set_time(self->slots_[self->active_slot_], seek_target);
 		self->trim_initial_seek_done_ = true;
+		self->pending_start_seek_ms_ = -1;
 	}
 	self->notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
 }
@@ -1265,9 +1270,13 @@ bool sm_video_engine_t::restart()
 		} else {
 			obs_source_media_restart(c);
 		}
-		if (settings_.trim_in_ms > 0) {
-			obs_source_media_set_time(c, settings_.trim_in_ms);
+		const int64_t seek_target =
+			pending_start_seek_ms_ >= 0 ? pending_start_seek_ms_ : settings_.trim_in_ms;
+		if (seek_target > 0) {
+			obs_source_media_set_time(c, seek_target);
+			position_ms_ = seek_target;
 			trim_initial_seek_done_ = true;
+			pending_start_seek_ms_ = -1;
 		}
 	}
 #endif
@@ -1305,6 +1314,12 @@ bool sm_video_engine_t::seek(int64_t position_ms)
 	}
 #endif
 	return true;
+}
+
+void sm_video_engine_t::set_pending_start_seek_ms(int64_t ms)
+{
+	std::lock_guard<std::recursive_mutex> lock(mutex_);
+	pending_start_seek_ms_ = ms;
 }
 
 void sm_video_engine_t::set_volume(double volume_percent)

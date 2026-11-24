@@ -1,7 +1,7 @@
 #define PluginName "StreamMedia Engine"
 #define PluginId "stream-media-plugin"
 #ifndef PluginVersion
-  #define PluginVersion "1.4.5"
+  #define PluginVersion "1.4.7"
 #endif
 #ifndef PluginConfig
   #define PluginConfig "RelWithDebInfo"
