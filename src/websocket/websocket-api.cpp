@@ -157,6 +157,19 @@ void write_playlist_to_obs_data(const std::vector<sm_playlist_item_t> &items, co
 		obs_data_set_bool(obj, "overlayIsLocalFile", it.overlay_is_local_file);
 		obs_data_set_string(obj, "overlayUrl", it.overlay_url.c_str());
 		obs_data_set_string(obj, "overlayLocalFile", it.overlay_local_file.c_str());
+		obs_data_set_string(obj, "overlayMode", sm_item_overlay_mode_to_string(it.overlay_mode));
+		obs_data_set_string(obj, "overlayTemplateId", it.overlay_template_id.c_str());
+		const size_t entry_count = sm_template_data_total_entries(it.overlay_template_data);
+		obs_data_set_bool(obj, "hasTemplateEntries", entry_count > 0);
+		obs_data_set_int(obj, "templateEntryCount", static_cast<long long>(entry_count));
+		if (entry_count > 0) {
+			obs_data_t *td = obs_data_create_from_json(
+				sm_template_data_to_json(it.overlay_template_data).c_str());
+			if (td) {
+				obs_data_set_obj(obj, "templateData", td);
+				obs_data_release(td);
+			}
+		}
 		obs_data_array_push_back(arr, obj);
 		obs_data_release(obj);
 	}
@@ -197,6 +210,8 @@ void write_overlay_status_to_obs_data(const sm_browser_status_t &st, obs_data_t 
 	obs_data_set_bool(out, "available", st.available);
 	obs_data_set_bool(out, "enabled", st.enabled);
 	obs_data_set_bool(out, "visible", st.visible);
+	obs_data_set_string(out, "overlayMode", sm_overlay_mode_to_string(st.overlay_mode));
+	obs_data_set_string(out, "templateId", st.template_id.c_str());
 	obs_data_set_bool(out, "isLocalFile", st.is_local_file);
 	obs_data_set_string(out, "url", st.url.c_str());
 	obs_data_set_string(out, "localFile", st.local_file.c_str());
@@ -365,6 +380,36 @@ void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, 
 				req.string_arg = id;
 			else if (const char *id2 = obs_data_get_string(request_data, "id"); id2 && id2[0])
 				req.string_arg = id2;
+		} else if (req.command == "GetItemTemplateState") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+		} else if (req.command == "ActivateTemplateEntry") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			if (const char *sk = obs_data_get_string(request_data, "slotKey"); sk && sk[0]) {
+				req.has_secondary_string_arg = true;
+				req.secondary_string_arg = sk;
+			}
+			if (const char *eid = obs_data_get_string(request_data, "entryId"); eid && eid[0]) {
+				req.has_tertiary_string_arg = true;
+				req.tertiary_string_arg = eid;
+			}
+			req.has_bool_arg = obs_data_has_user_value(request_data, "respectLinks");
+			req.bool_arg = req.has_bool_arg ? obs_data_get_bool(request_data, "respectLinks") : true;
+			req.has_extra_bool = obs_data_has_user_value(request_data, "toggleOff");
+			req.extra_bool = req.has_extra_bool ? obs_data_get_bool(request_data, "toggleOff") : true;
+		} else if (req.command == "SetTemplateLinksEnabled") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			req.has_bool_arg = true;
+			req.bool_arg = obs_data_get_bool(request_data, "enabled");
+		} else if (req.command == "ClearTemplateOverlay") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			if (const char *sk = obs_data_get_string(request_data, "slotKey"); sk && sk[0]) {
+				req.has_secondary_string_arg = true;
+				req.secondary_string_arg = sk;
+			}
 		}
 	}
 
@@ -396,6 +441,25 @@ void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, 
 	if (res.has_playlist) {
 		write_playlist_to_obs_data(res.playlist_items, res.active_item_id, res.queued_next_item_id,
 					   res.sequential_playback, res.playlist_loop, response_data);
+	}
+	if (res.has_overlay_templates) {
+		const std::string wrapped = "{\"templates\":" + sm_template_defs_to_json_array(res.overlay_templates) + "}";
+		obs_data_t *parsed = obs_data_create_from_json(wrapped.c_str());
+		if (parsed) {
+			obs_data_array_t *arr = obs_data_get_array(parsed, "templates");
+			if (arr) {
+				obs_data_set_array(response_data, "templates", arr);
+				obs_data_array_release(arr);
+			}
+			obs_data_release(parsed);
+		}
+	}
+	if (res.has_raw_json && !res.raw_json.empty()) {
+		obs_data_t *parsed = obs_data_create_from_json(res.raw_json.c_str());
+		if (parsed) {
+			obs_data_set_obj(response_data, "templateState", parsed);
+			obs_data_release(parsed);
+		}
 	}
 	if (res.has_full_state) {
 		obs_data_set_int(response_data, "canvasWidth", res.full_state.canvas_width);
@@ -496,6 +560,11 @@ const std::vector<std::string> &sm_websocket_router_t::supported_commands()
 		"PlayBlock",
 		"PlayBlockToProgram",
 		"DuplicateItem",
+		"GetOverlayTemplates",
+		"GetItemTemplateState",
+		"ActivateTemplateEntry",
+		"SetTemplateLinksEnabled",
+		"ClearTemplateOverlay",
 	};
 	return cmds;
 }
@@ -676,6 +745,29 @@ sm_ws_response_t sm_websocket_router_t::dispatch(const sm_ws_request_t &req)
 		res.ok = target->ws_duplicate_item(req.string_arg);
 		if (!res.ok)
 			res.error = "Item da playlist não encontrado.";
+	} else if (req.command == "GetOverlayTemplates") {
+		res.ok = true;
+		res.has_overlay_templates = true;
+		res.overlay_templates = target->ws_get_overlay_templates();
+	} else if (req.command == "GetItemTemplateState") {
+		res.ok = true;
+		res.has_raw_json = true;
+		res.raw_json = target->ws_get_item_template_state_json(req.string_arg);
+	} else if (req.command == "ActivateTemplateEntry") {
+		const bool respect_links = req.has_bool_arg ? req.bool_arg : true;
+		const bool toggle_off = req.has_extra_bool ? req.extra_bool : true;
+		res.ok = target->ws_activate_template_entry(req.string_arg, req.secondary_string_arg,
+							    req.tertiary_string_arg, respect_links, toggle_off);
+		if (!res.ok)
+			res.error = "Slot ou registro do template não encontrado.";
+	} else if (req.command == "SetTemplateLinksEnabled") {
+		res.ok = target->ws_set_template_links_enabled(req.string_arg, req.bool_arg);
+		if (!res.ok)
+			res.error = "Item ou fonte não encontrado.";
+	} else if (req.command == "ClearTemplateOverlay") {
+		res.ok = target->ws_clear_template_overlay(req.string_arg, req.secondary_string_arg);
+		if (!res.ok)
+			res.error = "Item ou fonte não encontrado.";
 	} else {
 		res.ok = false;
 		res.error = "Comando WebSocket desconhecido: " + req.command;
@@ -818,6 +910,19 @@ void sm_websocket_emit_error(const std::string &uuid, const std::string &source_
 	evt.source_name = source_name;
 	evt.state = "ERROR";
 	evt.message = message;
+	sm_websocket_router_t::instance().emit_event(evt);
+}
+
+void sm_websocket_emit_template_state(const std::string &uuid, const std::string &source_name,
+				      const std::string &item_id, const std::string &template_id, uint64_t revision)
+{
+	sm_ws_event_t evt;
+	evt.event_name = "TemplateStateChanged";
+	evt.uuid = uuid;
+	evt.source_name = source_name;
+	evt.state = item_id;
+	evt.message = template_id + "|" + std::to_string(revision);
+	evt.bool_value = true;
 	sm_websocket_router_t::instance().emit_event(evt);
 }
 

@@ -328,12 +328,16 @@ void sm_browser_layer_t::apply_settings(const sm_browser_settings_t &settings)
 	const bool audio_changed = (next.audio_enabled != settings_.audio_enabled);
 
 	settings_ = next;
+	if (needs_sync)
+		++content_generation_;
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	if (needs_sync)
+	if (needs_sync) {
 		sync_obs_child_locked();
-	else if (audio_changed && child_)
+	} else if (audio_changed && child_) {
 		obs_source_set_muted(child_, !settings_.audio_enabled);
+		sync_audio_capture_locked();
+	}
 #else
 	(void)needs_sync;
 	(void)audio_changed;
@@ -407,6 +411,7 @@ bool sm_browser_layer_t::reload()
 {
 	std::lock_guard<std::recursive_mutex> lock(mutex_);
 	++reload_count_;
+	++content_generation_;
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	if (!child_)
@@ -485,6 +490,12 @@ uint64_t sm_browser_layer_t::dispatched_event_count() const
 	return dispatched_event_count_;
 }
 
+uint64_t sm_browser_layer_t::content_generation() const
+{
+	std::lock_guard<std::recursive_mutex> lock(mutex_);
+	return content_generation_;
+}
+
 std::string sm_browser_layer_t::last_dispatched_event_name() const
 {
 	std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -503,6 +514,8 @@ sm_browser_status_t sm_browser_layer_t::build_status_snapshot_locked() const
 	st.available = available_;
 	st.enabled = settings_.enabled;
 	st.visible = settings_.visible;
+	st.overlay_mode = settings_.overlay_mode;
+	st.template_id = settings_.template_id;
 	st.is_local_file = settings_.is_local_file;
 	st.url = settings_.url;
 	st.local_file = settings_.local_file;

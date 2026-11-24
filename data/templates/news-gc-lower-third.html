@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StreamMedia — GC Notícias (Entrevistado &amp; Matéria)</title>
+
+<!--
+  StreamMedia Overlay Template Manifest
+  Documentação completa: docs/overlay-templates.md
+  Este bloco JSON é lido automaticamente pelo plugin StreamMedia Engine ao cadastrar ou clonar este template.
+-->
+<script type="application/json" id="sm-template-manifest">
+{
+  "id": "builtin_news_gc_lower_third",
+  "name": "GC Notícias — Entrevistado & Matéria",
+  "description": "Lower third jornalístico com dois campos dinâmicos independentes: Entrevistado (Nome + Profissão) e Título da Matéria (Título + Chapéu opcional), com animações independentes e suporte a vínculos entre registros.",
+  "version": "1.0.0",
+  "author": "StreamMedia Engine",
+  "defaultStartBehavior": "manual",
+  "defaultAutoHideSec": 0,
+  "defaultHideOnStop": true,
+  "slots": [
+    {
+      "key": "entrevistado",
+      "label": "Entrevistado",
+      "displayFormat": "{nome} — {profissao}",
+      "allowMultiple": true,
+      "clearable": true,
+      "subfields": [
+        {
+          "key": "nome",
+          "label": "Nome",
+          "type": "text",
+          "placeholder": "Ex: José Silva",
+          "default": "",
+          "required": true
+        },
+        {
+          "key": "profissao",
+          "label": "Profissão / Cargo",
+          "type": "text",
+          "placeholder": "Ex: Pedreiro",
+          "default": "",
+          "required": false
+        }
+      ]
+    },
+    {
+      "key": "materia",
+      "label": "Título da Matéria",
+      "displayFormat": "{titulo}",
+      "allowMultiple": true,
+      "clearable": true,
+      "subfields": [
+        {
+          "key": "titulo",
+          "label": "Título da Matéria",
+          "type": "text",
+          "placeholder": "Ex: Como é o trabalho de um pedreiro",
+          "default": "",
+          "required": true
+        },
+        {
+          "key": "chapeu",
+          "label": "Chapéu / Editorial (opcional)",
+          "type": "text",
+          "placeholder": "Ex: REPORTAGEM ESPECIAL",
+          "default": "",
+          "required": false
+        }
+      ]
+    }
+  ],
+  "options": [
+    {
+      "key": "accentColor",
+      "label": "Cor de destaque",
+      "type": "color",
+      "default": "#2563eb"
+    },
+    {
+      "key": "align",
+      "label": "Alinhamento",
+      "type": "select",
+      "default": "left",
+      "options": [
+        { "value": "left", "label": "Esquerda" },
+        { "value": "right", "label": "Direita" }
+      ]
+    },
+    {
+      "key": "scale",
+      "label": "Escala",
+      "type": "select",
+      "default": "1.0",
+      "options": [
+        { "value": "0.85", "label": "85% (Compacto)" },
+        { "value": "1.0", "label": "100% (Padrão)" },
+        { "value": "1.15", "label": "115% (Grande)" },
+        { "value": "1.3", "label": "130% (Extra Grande)" }
+      ]
+    },
+    {
+      "key": "style",
+      "label": "Estilo visual",
+      "type": "select",
+      "default": "broadcast",
+      "options": [
+        { "value": "broadcast", "label": "Broadcast (Clássico TV)" },
+        { "value": "glass", "label": "Glass (Translúcido)" },
+        { "value": "solid", "label": "Sólido Alto Contraste" }
+      ]
+    }
+  ]
+}
+</script>
+
+<style>
+  :root {
+    --accent: #2563eb;
+    --scale: 1;
+    --bg-primary: rgba(11, 16, 27, 0.92);
+    --bg-secondary: rgba(18, 25, 42, 0.88);
+    --border: rgba(255, 255, 255, 0.14);
+    --text-main: #f8fafc;
+    --text-sub: #cbd5e1;
+    --shadow: 0 18px 42px rgba(0, 0, 0, 0.48);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+    font-family: "Segoe UI", "Inter", -apple-system, BlinkMacSystemFont, "Roboto", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Visual style variants */
+  body.style-glass {
+    --bg-primary: rgba(12, 18, 30, 0.72);
+    --bg-secondary: rgba(16, 24, 39, 0.66);
+    --border: rgba(255, 255, 255, 0.22);
+  }
+  body.style-solid {
+    --bg-primary: #0b101b;
+    --bg-secondary: #151e30;
+    --border: rgba(255, 255, 255, 0.18);
+  }
+
+  /* Safe-area stage (1920x1080 broadcast title safe) */
+  .stage {
+    position: fixed;
+    left: 72px;
+    bottom: 64px;
+    max-width: calc(100vw - 144px);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    pointer-events: none;
+    transform-origin: left bottom;
+    transform: scale(var(--scale));
+  }
+
+  .stage.align-right {
+    left: auto;
+    right: 72px;
+    align-items: flex-end;
+    transform-origin: right bottom;
+  }
+
+  /* Shared slot animation container */
+  .slot-wrap {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translate3d(-44px, 0, 0);
+    transition:
+      grid-template-rows 360ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .stage.align-right .slot-wrap {
+    transform: translate3d(44px, 0, 0);
+  }
+
+  .slot-wrap.visible {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+
+  .slot-inner {
+    overflow: hidden;
+    padding: 4px;
+    margin: -4px;
+  }
+
+  /* Slot 1: Entrevistado (Name + Profession) */
+  .person-card {
+    display: inline-flex;
+    align-items: stretch;
+    background: var(--bg-primary);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    min-width: 320px;
+    max-width: 920px;
+  }
+
+  .stage.align-right .person-card {
+    flex-direction: row-reverse;
+  }
+
+  .person-accent {
+    width: 8px;
+    background: var(--accent);
+    box-shadow: 0 0 18px var(--accent);
+    flex-shrink: 0;
+  }
+
+  .person-body {
+    padding: 13px 26px 14px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .stage.align-right .person-body {
+    text-align: right;
+    padding: 13px 20px 14px 26px;
+  }
+
+  .person-body.swapping,
+  .headline-body.swapping {
+    opacity: 0;
+    transform: translate3d(-12px, 0, 0);
+  }
+
+  .stage.align-right .person-body.swapping,
+  .stage.align-right .headline-body.swapping {
+    transform: translate3d(12px, 0, 0);
+  }
+
+  .person-name {
+    font-size: 31px;
+    font-weight: 800;
+    line-height: 1.12;
+    letter-spacing: -0.01em;
+    color: var(--text-main);
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .person-role {
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--text-sub);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .person-role.hidden {
+    display: none;
+  }
+
+  /* Slot 2: Matéria (News Headline + Optional Kicker/Chapéu) */
+  .headline-card {
+    display: inline-flex;
+    align-items: stretch;
+    background: var(--bg-secondary);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    min-width: 420px;
+    max-width: 1180px;
+  }
+
+  .stage.align-right .headline-card {
+    flex-direction: row-reverse;
+  }
+
+  .headline-tag {
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    background: var(--accent);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .headline-tag.hidden {
+    display: none;
+  }
+
+  .headline-bar {
+    width: 6px;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .headline-bar.hidden {
+    display: none;
+  }
+
+  .headline-body {
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .headline-title {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.22;
+    color: var(--text-main);
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.32);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Standalone Browser Preview Dock (ONLY visible outside OBS or with ?preview=1) */
+  .preview-panel {
+    display: none;
+    position: fixed;
+    top: 18px;
+    right: 18px;
+    width: 390px;
+    max-width: calc(100vw - 36px);
+    background: rgba(15, 23, 42, 0.94);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 12px;
+    padding: 14px;
+    color: #e2e8f0;
+    font-size: 13px;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.5);
+    pointer-events: auto;
+    z-index: 9999;
+  }
+  .preview-panel.enabled { display: block; }
+  .preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  }
+  .preview-title { font-weight: 700; font-size: 13px; color: #f8fafc; }
+  .preview-badge {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(37, 99, 235, 0.28);
+    color: #93c5fd;
+  }
+  .preview-group { margin-bottom: 10px; }
+  .preview-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #94a3b8;
+    margin-bottom: 6px;
+  }
+  .preview-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+  .preview-btn {
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    background: rgba(30, 41, 59, 0.9);
+    color: #e2e8f0;
+    border-radius: 7px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease;
+  }
+  .preview-btn:hover { background: rgba(51, 65, 85, 0.95); }
+  .preview-btn.active {
+    background: #2563eb;
+    border-color: #60a5fa;
+    color: #ffffff;
+  }
+  .preview-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(148, 163, 184, 0.2);
+  }
+  body.preview-bg {
+    background:
+      radial-gradient(circle at 20% 20%, #1e293b 0%, #0f172a 55%, #020617 100%);
+  }
+</style>
+</head>
+<body>
+  <div id="stage" class="stage">
+    <!-- Slot 1: Entrevistado -->
+    <div id="slotEntrevistado" class="slot-wrap" aria-live="polite">
+      <div class="slot-inner">
+        <div class="person-card">
+          <div class="person-accent"></div>
+          <div id="personBody" class="person-body">
+            <div id="personName" class="person-name"></div>
+            <div id="personRole" class="person-role hidden"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slot 2: Título da Matéria -->
+    <div id="slotMateria" class="slot-wrap" aria-live="polite">
+      <div class="slot-inner">
+        <div class="headline-card">
+          <div id="headlineTag" class="headline-tag hidden"></div>
+          <div id="headlineBar" class="headline-bar"></div>
+          <div id="headlineBody" class="headline-body">
+            <div id="headlineTitle" class="headline-title"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Standalone Preview Bar (hidden inside OBS Browser Source) -->
+  <div id="previewPanel" class="preview-panel">
+    <div class="preview-header">
+      <span class="preview-title">Preview — GC Notícias</span>
+      <span class="preview-badge">Modo Teste</span>
+    </div>
+    <div class="preview-group">
+      <div class="preview-label">Entrevistado</div>
+      <div id="prevEntrevistadoBtns" class="preview-btns"></div>
+    </div>
+    <div class="preview-group">
+      <div class="preview-label">Título da Matéria</div>
+      <div id="prevMateriaBtns" class="preview-btns"></div>
+    </div>
+    <div class="preview-footer">
+      <button id="prevLinksToggle" class="preview-btn active" type="button">🔗 Links: ON</button>
+      <button id="prevClearBtn" class="preview-btn" type="button">Ocultar Tudo</button>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const stage = document.getElementById("stage");
+  const slotEntrevistado = document.getElementById("slotEntrevistado");
+  const personBody = document.getElementById("personBody");
+  const personName = document.getElementById("personName");
+  const personRole = document.getElementById("personRole");
+
+  const slotMateria = document.getElementById("slotMateria");
+  const headlineTag = document.getElementById("headlineTag");
+  const headlineBar = document.getElementById("headlineBar");
+  const headlineBody = document.getElementById("headlineBody");
+  const headlineTitle = document.getElementById("headlineTitle");
+
+  let lastRevision = -1;
+  let lastPersonKey = "";
+  let lastMateriaKey = "";
+  let personSwapTimer = null;
+  let materiaSwapTimer = null;
+
+  function applyOptions(opts) {
+    if (!opts) return;
+    if (opts.accentColor) {
+      document.documentElement.style.setProperty("--accent", String(opts.accentColor));
+    }
+    const alignRight = String(opts.align || "left").toLowerCase() === "right";
+    stage.classList.toggle("align-right", alignRight);
+
+    const sc = Number(opts.scale || 1.0);
+    if (Number.isFinite(sc) && sc >= 0.5 && sc <= 2.0) {
+      document.documentElement.style.setProperty("--scale", String(sc));
+    }
+
+    const style = String(opts.style || "broadcast").toLowerCase();
+    document.body.classList.remove("style-broadcast", "style-glass", "style-solid");
+    document.body.classList.add("style-" + (style === "glass" || style === "solid" ? style : "broadcast"));
+  }
+
+  function renderPerson(slot) {
+    const vals = (slot && slot.values) || {};
+    const nome = String(vals.nome || "").trim();
+    const profissao = String(vals.profissao || "").trim();
+    const visible = Boolean(slot && slot.visible && (nome || profissao));
+
+    if (!visible) {
+      if (personSwapTimer) { clearTimeout(personSwapTimer); personSwapTimer = null; }
+      personBody.classList.remove("swapping");
+      slotEntrevistado.classList.remove("visible");
+      lastPersonKey = "";
+      return;
+    }
+
+    const nextKey = nome + "\x1f" + profissao;
+    const applyContent = () => {
+      personName.textContent = nome;
+      personRole.textContent = profissao;
+      personRole.classList.toggle("hidden", !profissao);
+    };
+
+    const wasVisible = slotEntrevistado.classList.contains("visible");
+    if (wasVisible && lastPersonKey && lastPersonKey !== nextKey) {
+      if (personSwapTimer) clearTimeout(personSwapTimer);
+      personBody.classList.add("swapping");
+      personSwapTimer = setTimeout(() => {
+        applyContent();
+        personBody.classList.remove("swapping");
+        personSwapTimer = null;
+      }, 170);
+    } else {
+      applyContent();
+      slotEntrevistado.classList.add("visible");
+    }
+    lastPersonKey = nextKey;
+  }
+
+  function renderMateria(slot) {
+    const vals = (slot && slot.values) || {};
+    const titulo = String(vals.titulo || "").trim();
+    const chapeu = String(vals.chapeu || "").trim();
+    const visible = Boolean(slot && slot.visible && titulo);
+
+    if (!visible) {
+      if (materiaSwapTimer) { clearTimeout(materiaSwapTimer); materiaSwapTimer = null; }
+      headlineBody.classList.remove("swapping");
+      slotMateria.classList.remove("visible");
+      lastMateriaKey = "";
+      return;
+    }
+
+    const nextKey = titulo + "\x1f" + chapeu;
+    const applyContent = () => {
+      headlineTitle.textContent = titulo;
+      headlineTag.textContent = chapeu;
+      headlineTag.classList.toggle("hidden", !chapeu);
+      headlineBar.classList.toggle("hidden", Boolean(chapeu));
+    };
+
+    const wasVisible = slotMateria.classList.contains("visible");
+    if (wasVisible && lastMateriaKey && lastMateriaKey !== nextKey) {
+      if (materiaSwapTimer) clearTimeout(materiaSwapTimer);
+      headlineBody.classList.add("swapping");
+      materiaSwapTimer = setTimeout(() => {
+        applyContent();
+        headlineBody.classList.remove("swapping");
+        materiaSwapTimer = null;
+      }, 170);
+    } else {
+      applyContent();
+      slotMateria.classList.add("visible");
+    }
+    lastMateriaKey = nextKey;
+  }
+
+  function handleTemplateEvent(detail) {
+    if (!detail || typeof detail !== "object") return;
+    if (typeof detail.revision === "number" && detail.revision === lastRevision) {
+      return;
+    }
+    if (typeof detail.revision === "number") {
+      lastRevision = detail.revision;
+    }
+
+    applyOptions(detail.options);
+
+    if (detail.active === false) {
+      renderPerson(null);
+      renderMateria(null);
+      return;
+    }
+
+    const slots = detail.slots || {};
+    renderPerson(slots.entrevistado || null);
+    renderMateria(slots.materia || null);
+  }
+
+  window.addEventListener("streammedia:template", (ev) => {
+    handleTemplateEvent(ev.detail);
+  });
+
+  // Expose helper for automated testing or Agent Harness preview scripts
+  window.__smApplyTemplateState = handleTemplateEvent;
+
+  // Standalone browser preview mode (active outside OBS Browser Source or with ?preview=1)
+  const params = new URLSearchParams(window.location.search);
+  const isPreview = !window.obsstudio || params.get("preview") === "1";
+  if (isPreview) {
+    document.body.classList.add("preview-bg");
+    const panel = document.getElementById("previewPanel");
+    panel.classList.add("enabled");
+
+    const demoData = {
+      linksEnabled: true,
+      entrevistado: [
+        { id: "p1", values: { nome: "José", profissao: "Pedreiro" }, linkMateria: "m1" },
+        { id: "p2", values: { nome: "Ricardo", profissao: "Ajudante de pedreiro" }, linkMateria: "m2" }
+      ],
+      materia: [
+        { id: "m1", values: { titulo: "Como é o trabalho de um pedreiro", chapeu: "REPORTAGEM" }, linkPerson: "p1" },
+        { id: "m2", values: { titulo: "O que um ajudante de pedreiro faz", chapeu: "DIA A DIA" }, linkPerson: "p2" }
+      ]
+    };
+
+    let activeP = "p1";
+    let visibleP = true;
+    let activeM = "m1";
+    let visibleM = true;
+    let rev = 1;
+
+    const pWrap = document.getElementById("prevEntrevistadoBtns");
+    const mWrap = document.getElementById("prevMateriaBtns");
+    const linksBtn = document.getElementById("prevLinksToggle");
+    const clearBtn = document.getElementById("prevClearBtn");
+
+    function emitPreview() {
+      const pEntry = demoData.entrevistado.find((e) => e.id === activeP);
+      const mEntry = demoData.materia.find((e) => e.id === activeM);
+      handleTemplateEvent({
+        revision: rev++,
+        templateId: "builtin_news_gc_lower_third",
+        active: true,
+        options: { accentColor: "#2563eb", align: "left", scale: "1.0", style: "broadcast" },
+        slots: {
+          entrevistado: { visible: visibleP && Boolean(pEntry), entryId: pEntry ? pEntry.id : "", values: pEntry ? pEntry.values : {} },
+          materia: { visible: visibleM && Boolean(mEntry), entryId: mEntry ? mEntry.id : "", values: mEntry ? mEntry.values : {} }
+        }
+      });
+      renderButtons();
+    }
+
+    function renderButtons() {
+      pWrap.innerHTML = "";
+      demoData.entrevistado.forEach((e) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "preview-btn" + (visibleP && activeP === e.id ? " active" : "");
+        btn.textContent = e.values.nome + " — " + e.values.profissao + " 🔗";
+        btn.onclick = () => {
+          if (visibleP && activeP === e.id) {
+            visibleP = false;
+          } else {
+            activeP = e.id;
+            visibleP = true;
+            if (demoData.linksEnabled && e.linkMateria) {
+              activeM = e.linkMateria;
+              visibleM = true;
+            }
+          }
+          emitPreview();
+        };
+        pWrap.appendChild(btn);
+      });
+
+      mWrap.innerHTML = "";
+      demoData.materia.forEach((e) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "preview-btn" + (visibleM && activeM === e.id ? " active" : "");
+        btn.textContent = e.values.titulo + " 🔗";
+        btn.onclick = () => {
+          if (visibleM && activeM === e.id) {
+            visibleM = false;
+          } else {
+            activeM = e.id;
+            visibleM = true;
+            if (demoData.linksEnabled && e.linkPerson) {
+              activeP = e.linkPerson;
+              visibleP = true;
+            }
+          }
+          emitPreview();
+        };
+        mWrap.appendChild(btn);
+      });
+
+      linksBtn.classList.toggle("active", demoData.linksEnabled);
+      linksBtn.textContent = demoData.linksEnabled ? "🔗 Links: ON" : "🔗 Links: OFF";
+    }
+
+    linksBtn.onclick = () => {
+      demoData.linksEnabled = !demoData.linksEnabled;
+      renderButtons();
+    };
+    clearBtn.onclick = () => {
+      visibleP = false;
+      visibleM = false;
+      emitPreview();
+    };
+
+    setTimeout(emitPreview, 120);
+  }
+})();
+</script>
+</body>
+</html>

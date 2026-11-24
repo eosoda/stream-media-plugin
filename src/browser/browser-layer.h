@@ -23,6 +23,8 @@ struct sm_browser_status_t {
 	bool available = false;
 	bool enabled = true;
 	bool visible = true;
+	sm_overlay_mode_t overlay_mode = sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE;
+	std::string template_id;
 	bool is_local_file = false;
 	std::string url;
 	std::string local_file;
@@ -90,6 +92,7 @@ public:
 	uint32_t effective_width() const;
 	uint32_t effective_height() const;
 	uint64_t dispatched_event_count() const;
+	uint64_t content_generation() const;
 	std::string last_dispatched_event_name() const;
 	std::string last_dispatched_event_payload() const;
 
@@ -109,6 +112,7 @@ private:
 	uint32_t canvas_width_ = SM_DEFAULT_CANVAS_WIDTH;
 	uint32_t canvas_height_ = SM_DEFAULT_CANVAS_HEIGHT;
 	uint64_t reload_count_ = 0;
+	uint64_t content_generation_ = 0;
 	uint64_t dispatched_event_count_ = 0;
 	std::string last_event_name_;
 	std::string last_event_payload_;

@@ -146,6 +146,36 @@ public:
 		(void)item_id;
 		return false;
 	}
+
+	// Overlay Template commands
+	virtual std::vector<sm_overlay_template_def_t> ws_get_overlay_templates() const { return {}; }
+	virtual std::string ws_get_item_template_state_json(const std::string &item_id) const
+	{
+		(void)item_id;
+		return "{}";
+	}
+	virtual bool ws_activate_template_entry(const std::string &item_id, const std::string &slot_key,
+						const std::string &entry_id, bool respect_links, bool allow_toggle_off)
+	{
+		(void)item_id;
+		(void)slot_key;
+		(void)entry_id;
+		(void)respect_links;
+		(void)allow_toggle_off;
+		return false;
+	}
+	virtual bool ws_set_template_links_enabled(const std::string &item_id, bool enabled)
+	{
+		(void)item_id;
+		(void)enabled;
+		return false;
+	}
+	virtual bool ws_clear_template_overlay(const std::string &item_id, const std::string &optional_slot_key)
+	{
+		(void)item_id;
+		(void)optional_slot_key;
+		return false;
+	}
 };
 
 struct sm_ws_request_t {
@@ -159,6 +189,8 @@ struct sm_ws_request_t {
 	std::string string_arg;
 	std::string secondary_string_arg;
 	bool has_secondary_string_arg = false;
+	std::string tertiary_string_arg;
+	bool has_tertiary_string_arg = false;
 	int secondary_int_arg = -1;
 	bool has_secondary_int_arg = false;
 	bool bool_arg = false;
@@ -185,6 +217,10 @@ struct sm_ws_response_t {
 	std::string queued_next_item_id;
 	bool sequential_playback = false;
 	bool playlist_loop = false;
+	bool has_overlay_templates = false;
+	std::vector<sm_overlay_template_def_t> overlay_templates;
+	bool has_raw_json = false;
+	std::string raw_json;
 };
 
 struct sm_ws_event_t {
@@ -231,5 +267,7 @@ void sm_websocket_emit_automation_triggered(const std::string &uuid, const std::
 void sm_websocket_emit_cue_point(const std::string &uuid, const std::string &source_name, const std::string &item_id,
 				 int64_t remaining_ms);
 void sm_websocket_emit_error(const std::string &uuid, const std::string &source_name, const std::string &message);
+void sm_websocket_emit_template_state(const std::string &uuid, const std::string &source_name,
+				      const std::string &item_id, const std::string &template_id, uint64_t revision);
 
 } // namespace sm

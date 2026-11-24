@@ -324,6 +324,62 @@ public:
 		return false;
 	}
 
+	std::vector<sm_overlay_template_def_t> ws_get_overlay_templates() const override
+	{
+		sm_overlay_template_def_t tpl;
+		tpl.id = SM_BUILTIN_NEWS_GC_TEMPLATE_ID;
+		tpl.name = "GC Notícias";
+		tpl.is_builtin = true;
+		return {tpl};
+	}
+
+	std::string ws_get_item_template_state_json(const std::string &item_id) const override
+	{
+		const std::string tid = item_id.empty() ? active_item_id_ : item_id;
+		for (const auto &it : playlist_) {
+			if (it.id == tid)
+				return sm_template_data_to_json(it.overlay_template_data);
+		}
+		return "{}";
+	}
+
+	bool ws_activate_template_entry(const std::string &item_id, const std::string &slot_key,
+					const std::string &entry_id, bool respect_links,
+					bool allow_toggle_off) override
+	{
+		const std::string tid = item_id.empty() ? active_item_id_ : item_id;
+		for (auto &it : playlist_) {
+			if (it.id == tid)
+				return sm_template_activate_entry(&it.overlay_template_data, slot_key, entry_id,
+								  respect_links, allow_toggle_off);
+		}
+		return false;
+	}
+
+	bool ws_set_template_links_enabled(const std::string &item_id, bool enabled) override
+	{
+		const std::string tid = item_id.empty() ? active_item_id_ : item_id;
+		for (auto &it : playlist_) {
+			if (it.id == tid) {
+				it.overlay_template_data.links_enabled = enabled;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool ws_clear_template_overlay(const std::string &item_id, const std::string &optional_slot_key) override
+	{
+		const std::string tid = item_id.empty() ? active_item_id_ : item_id;
+		for (auto &it : playlist_) {
+			if (it.id == tid) {
+				sm_template_clear_slots(&it.overlay_template_data, optional_slot_key);
+				return true;
+			}
+		}
+		return false;
+	}
+
 private:
 	std::string uuid_;
 	std::string name_;
@@ -346,7 +402,7 @@ private:
 int main()
 {
 	auto &router = sm_websocket_router_t::instance();
-	SM_CHECK(sm_websocket_router_t::supported_commands().size() == 33);
+	SM_CHECK(sm_websocket_router_t::supported_commands().size() == 38);
 
 	std::vector<sm_ws_event_t> emitted;
 	router.set_event_sink([&](const sm_ws_event_t &evt) { emitted.push_back(evt); });
@@ -652,6 +708,64 @@ int main()
 		SM_CHECK(send(dup).ok);
 		SM_CHECK(send({"GetPlaylist"}).playlist_items.size() == 3);
 		SM_CHECK(send({"GetPlaylist"}).playlist_items[1].id != send({"GetPlaylist"}).playlist_items[2].id);
+	}
+
+	// Verify v1.6.0 Overlay Template WebSocket commands & event
+	{
+		sm_playlist_item_t gc_item = sm_playlist_make_item_from_path("C:\\news\\obra.mp4");
+		gc_item.id = "news-1";
+		sm_template_entry_t p1{"p1", "", {{"nome", "José"}, {"profissao", "Pedreiro"}}, {{"materia", "m1"}}};
+		sm_template_entry_t m1{"m1", "", {{"titulo", "Como é o trabalho de um pedreiro"}}, {}};
+		gc_item.overlay_template_data.slot_list = {
+			{"entrevistado", {p1}, "", false},
+			{"materia", {m1}, "", false},
+		};
+		inst_a.seed_playlist({gc_item});
+
+		const auto tpls_res = send({"GetOverlayTemplates"});
+		SM_CHECK(tpls_res.ok);
+		SM_CHECK(tpls_res.has_overlay_templates);
+		SM_CHECK(tpls_res.overlay_templates.size() == 1);
+		SM_CHECK(tpls_res.overlay_templates[0].id == SM_BUILTIN_NEWS_GC_TEMPLATE_ID);
+
+		sm_ws_request_t act;
+		act.command = "ActivateTemplateEntry";
+		act.string_arg = "news-1";
+		act.has_secondary_string_arg = true;
+		act.secondary_string_arg = "entrevistado";
+		act.has_tertiary_string_arg = true;
+		act.tertiary_string_arg = "p1";
+		act.has_bool_arg = true;
+		act.bool_arg = true;
+		act.has_extra_bool = true;
+		act.extra_bool = true;
+		SM_CHECK(send(act).ok);
+
+		sm_ws_request_t st_req;
+		st_req.command = "GetItemTemplateState";
+		st_req.string_arg = "news-1";
+		const auto st_res = send(st_req);
+		SM_CHECK(st_res.ok && st_res.has_raw_json);
+		SM_CHECK(st_res.raw_json.find("\"active_entry_id\":\"p1\"") != std::string::npos);
+		SM_CHECK(st_res.raw_json.find("\"active_entry_id\":\"m1\"") != std::string::npos);
+
+		sm_ws_request_t lnk;
+		lnk.command = "SetTemplateLinksEnabled";
+		lnk.string_arg = "news-1";
+		lnk.has_bool_arg = true;
+		lnk.bool_arg = false;
+		SM_CHECK(send(lnk).ok);
+
+		sm_ws_request_t clr;
+		clr.command = "ClearTemplateOverlay";
+		clr.string_arg = "news-1";
+		SM_CHECK(send(clr).ok);
+
+		sm_websocket_emit_template_state(inst_a.uuid(), inst_a.source_name(), "news-1",
+						 SM_BUILTIN_NEWS_GC_TEMPLATE_ID, 42);
+		SM_CHECK(emitted.back().event_name == "TemplateStateChanged");
+		SM_CHECK(emitted.back().state == "news-1");
+		SM_CHECK(emitted.back().message == std::string(SM_BUILTIN_NEWS_GC_TEMPLATE_ID) + "|42");
 	}
 
 	// Verify event emission

@@ -385,6 +385,72 @@
     padding: 6px 10px;
     font-size: 12px;
   }
+  .item-dur {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+    margin-left: auto;
+    padding-left: 8px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .filter-bar input[type="search"] {
+    flex: 1;
+    min-width: 150px;
+    min-height: 36px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+  .filter-count {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--border);
+    color: #cbd5e1;
+  }
+  .btn-pgm.pgm-armed {
+    background: var(--amber) !important;
+    color: #111827 !important;
+    border-color: #f6cf71 !important;
+  }
+  .reconnect-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(229, 169, 60, 0.16);
+    border: 1px solid rgba(229, 169, 60, 0.55);
+    color: #fde68a;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .reconnect-actions {
+    display: flex;
+    gap: 6px;
+  }
+  .status-dot.reconnecting {
+    background: var(--amber);
+    box-shadow: 0 0 8px rgba(229, 169, 60, 0.8);
+  }
   .empty-state {
     text-align: center;
     color: var(--muted);
@@ -392,6 +458,73 @@
     background: var(--surface);
     border: 1px dashed var(--border);
     border-radius: 10px;
+  }
+  .gc-panel {
+    margin-top: 8px;
+    padding: 9px 10px;
+    border-radius: 9px;
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .gc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .gc-head-actions {
+    display: flex;
+    gap: 6px;
+  }
+  .gc-slot-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .gc-slot-lbl {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .gc-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .gc-btn {
+    min-height: 28px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: 7px;
+  }
+  .gc-btn.gc-live {
+    background: var(--pgm);
+    border-color: #f87171;
+    color: #fff;
+  }
+  .gc-btn.gc-armed {
+    background: rgba(59, 130, 246, 0.2);
+    border-color: rgba(96, 165, 250, 0.65);
+    color: #bfdbfe;
+  }
+  .gc-item-drawer {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .chip-gc {
+    background: rgba(37, 99, 235, 0.24);
+    border-color: rgba(96, 165, 250, 0.45);
+    color: #93c5fd;
+    cursor: pointer;
   }
   .hidden { display: none !important; }
 </style>
@@ -404,8 +537,17 @@
       <span>StreamMedia Remote</span>
     </div>
     <div class="topbar-right">
+      <button id="wakeLockBtn" type="button" class="btn-ghost" title="Manter tela do dispositivo ativa">☀ Tela ativa</button>
       <select id="sourceSelect" class="hidden" title="Fonte StreamMedia"></select>
       <button id="toggleConnectBtn" class="btn-ghost" type="button">Conexão</button>
+    </div>
+  </div>
+
+  <div id="reconnectBanner" class="reconnect-banner hidden">
+    <span id="reconnectMsg">Conexão perdida. Reconectando...</span>
+    <div class="reconnect-actions">
+      <button id="reconnectNowBtn" type="button" class="btn-primary" style="min-height:30px;padding:4px 10px;font-size:12px;">Reconectar agora</button>
+      <button id="cancelReconnectBtn" type="button" class="btn-ghost" style="min-height:30px;padding:4px 10px;font-size:12px;">Cancelar</button>
     </div>
   </div>
 
@@ -462,6 +604,8 @@
         <button id="sendPgmBtn" type="button" class="btn-pgm wide-mobile-3">→ PGM</button>
         <button id="overlayBtn" type="button" class="wide-mobile">Overlay</button>
       </div>
+
+      <div id="activeGcPanel" class="gc-panel hidden"></div>
     </div>
 
     <div class="modes-bar">
@@ -469,8 +613,16 @@
         <button id="seqBtn" type="button">Sequencial</button>
         <button id="loopListBtn" type="button">Loop da lista</button>
         <button id="resetPlayedBtn" type="button">Resetar exibidos</button>
+        <button id="pgmLockBtn" type="button" title="Exigir confirmação dupla para enviar ao Programa">🔒 Trava PGM</button>
       </div>
       <button id="refreshBtn" type="button" class="btn-ghost">↻ Atualizar</button>
+    </div>
+
+    <div class="filter-bar">
+      <input id="filterInput" type="search" placeholder="Filtrar mídia ou nota...">
+      <span id="filterCountPill" class="filter-count hidden"></span>
+      <button id="unplayedFilterBtn" type="button">Pendentes</button>
+      <button id="clearFiltersBtn" type="button" class="btn-ghost hidden">Limpar</button>
     </div>
 
     <div id="rundownList" class="rundown"></div>
@@ -555,8 +707,13 @@
 
   const els = {
     statusDot: document.getElementById("statusDot"),
+    wakeLockBtn: document.getElementById("wakeLockBtn"),
     sourceSelect: document.getElementById("sourceSelect"),
     toggleConnectBtn: document.getElementById("toggleConnectBtn"),
+    reconnectBanner: document.getElementById("reconnectBanner"),
+    reconnectMsg: document.getElementById("reconnectMsg"),
+    reconnectNowBtn: document.getElementById("reconnectNowBtn"),
+    cancelReconnectBtn: document.getElementById("cancelReconnectBtn"),
     connectCard: document.getElementById("connectCard"),
     hostInput: document.getElementById("hostInput"),
     portInput: document.getElementById("portInput"),
@@ -583,10 +740,16 @@
     nextBtn: document.getElementById("nextBtn"),
     sendPgmBtn: document.getElementById("sendPgmBtn"),
     overlayBtn: document.getElementById("overlayBtn"),
+    activeGcPanel: document.getElementById("activeGcPanel"),
     seqBtn: document.getElementById("seqBtn"),
     loopListBtn: document.getElementById("loopListBtn"),
     resetPlayedBtn: document.getElementById("resetPlayedBtn"),
+    pgmLockBtn: document.getElementById("pgmLockBtn"),
     refreshBtn: document.getElementById("refreshBtn"),
+    filterInput: document.getElementById("filterInput"),
+    filterCountPill: document.getElementById("filterCountPill"),
+    unplayedFilterBtn: document.getElementById("unplayedFilterBtn"),
+    clearFiltersBtn: document.getElementById("clearFiltersBtn"),
     rundownList: document.getElementById("rundownList")
   };
 
@@ -599,6 +762,16 @@
     if (savedPort) els.portInput.value = savedPort;
   } catch {}
 
+  const isTouchLike = Boolean((window.matchMedia && window.matchMedia("(pointer: coarse)").matches) || window.innerWidth < 768);
+  let pgmLockEnabled = isTouchLike;
+  let wakeLockDesired = false;
+  try {
+    const savedLock = localStorage.getItem("sm_remote_pgm_lock");
+    if (savedLock === "0" || savedLock === "1") pgmLockEnabled = (savedLock === "1");
+    const savedWake = localStorage.getItem("sm_remote_wakelock");
+    if (savedWake === "1") wakeLockDesired = true;
+  } catch {}
+
   let ws = null;
   let connected = false;
   let reqSeq = 1;
@@ -608,6 +781,102 @@
   let selectedUuid = "";
   let currentState = null;
   const collapsedBlocks = new Set();
+  let filterUnplayedOnly = false;
+  let lastStructureKey = "";
+  const rowDomMap = new Map();
+  const armedPgmButtons = new Map();
+
+  let hasAuthenticatedOnce = false;
+  let userInitiatedDisconnect = false;
+  let reconnectAttempt = 0;
+  let reconnectTimer = null;
+  let reconnectTickTimer = null;
+  let reconnectRemainSec = 0;
+  const RECONNECT_BACKOFF_MS = [1000, 2000, 4000, 8000, 15000];
+  let wakeLockSentinel = null;
+
+  function syncPgmLockBtn() {
+    els.pgmLockBtn.classList.toggle("btn-active", pgmLockEnabled);
+    els.pgmLockBtn.textContent = pgmLockEnabled ? "🔒 Trava PGM" : "🔓 Trava PGM";
+  }
+  syncPgmLockBtn();
+
+  function clearAllArmedPgm() {
+    armedPgmButtons.forEach((entry, btn) => {
+      clearTimeout(entry.timer);
+      if (btn) {
+        btn.textContent = entry.origText;
+        btn.classList.remove("pgm-armed");
+      }
+    });
+    armedPgmButtons.clear();
+  }
+
+  function handlePgmAction(btn, actionFn) {
+    if (!pgmLockEnabled) {
+      actionFn();
+      return;
+    }
+    const existing = armedPgmButtons.get(btn);
+    if (existing) {
+      clearTimeout(existing.timer);
+      btn.textContent = existing.origText;
+      btn.classList.remove("pgm-armed");
+      armedPgmButtons.delete(btn);
+      actionFn();
+      return;
+    }
+    const origText = btn.textContent;
+    btn.textContent = "CONFIRMAR?";
+    btn.classList.add("pgm-armed");
+    const timer = setTimeout(() => {
+      const cur = armedPgmButtons.get(btn);
+      if (cur) {
+        btn.textContent = cur.origText;
+        btn.classList.remove("pgm-armed");
+        armedPgmButtons.delete(btn);
+      }
+    }, 2500);
+    armedPgmButtons.set(btn, { origText, timer });
+  }
+
+  function syncWakeLockBtn() {
+    if (!("wakeLock" in navigator)) {
+      els.wakeLockBtn.classList.add("hidden");
+      return;
+    }
+    els.wakeLockBtn.classList.remove("hidden");
+    const active = Boolean(wakeLockSentinel);
+    els.wakeLockBtn.classList.toggle("btn-active", wakeLockDesired);
+    els.wakeLockBtn.textContent = wakeLockDesired ? (active ? "☀ Tela ativa" : "☀ Tela (aguard.)") : "☀ Tela ativa";
+  }
+
+  async function releaseWakeLock() {
+    if (wakeLockSentinel) {
+      try { await wakeLockSentinel.release(); } catch {}
+      wakeLockSentinel = null;
+    }
+    syncWakeLockBtn();
+  }
+
+  async function acquireWakeLock() {
+    if (!("wakeLock" in navigator) || !wakeLockDesired) {
+      syncWakeLockBtn();
+      return;
+    }
+    try {
+      if (!wakeLockSentinel) {
+        wakeLockSentinel = await navigator.wakeLock.request("screen");
+        wakeLockSentinel.addEventListener("release", () => {
+          wakeLockSentinel = null;
+          syncWakeLockBtn();
+        });
+      }
+    } catch {}
+    syncWakeLockBtn();
+  }
+  syncWakeLockBtn();
+  if (wakeLockDesired) acquireWakeLock();
 
   function setError(msg) {
     if (!msg) {
@@ -657,15 +926,67 @@
     }).then(r => (r && r.responseData) ? r.responseData : {});
   }
 
-  function disconnect() {
+  function clearReconnectTimers() {
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    if (reconnectTickTimer) { clearInterval(reconnectTickTimer); reconnectTickTimer = null; }
+    els.reconnectBanner.classList.add("hidden");
+  }
+
+  function scheduleReconnect() {
+    clearReconnectTimers();
+    const delayMs = RECONNECT_BACKOFF_MS[Math.min(reconnectAttempt, RECONNECT_BACKOFF_MS.length - 1)];
+    reconnectAttempt++;
+    reconnectRemainSec = Math.max(1, Math.round(delayMs / 1000));
+    els.statusDot.className = "status-dot reconnecting";
+    els.reconnectBanner.classList.remove("hidden");
+    els.reconnectMsg.textContent = "Conexão perdida. Reconectando em " + reconnectRemainSec + "s (tentativa " + reconnectAttempt + ")...";
+    reconnectTickTimer = setInterval(() => {
+      reconnectRemainSec = Math.max(0, reconnectRemainSec - 1);
+      els.reconnectMsg.textContent = reconnectRemainSec > 0
+        ? ("Conexão perdida. Reconectando em " + reconnectRemainSec + "s (tentativa " + reconnectAttempt + ")...")
+        : ("Reconectando agora (tentativa " + reconnectAttempt + ")...");
+    }, 1000);
+    reconnectTimer = setTimeout(() => {
+      clearReconnectTimers();
+      connect();
+    }, delayMs);
+  }
+
+  function disconnect(manual = true) {
+    if (manual) {
+      userInitiatedDisconnect = true;
+      clearReconnectTimers();
+      reconnectAttempt = 0;
+    }
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-    if (ws) { try { ws.close(); } catch {} ws = null; }
+    if (ws) {
+      const sock = ws;
+      ws = null;
+      try { sock.close(); } catch {}
+    }
+    pending.forEach(entry => {
+      try { entry.reject(new Error("Disconnected")); } catch {}
+    });
+    pending.clear();
     connected = false;
-    els.statusDot.className = "status-dot";
-    els.connectBtn.textContent = "Conectar";
-    els.sourceSelect.classList.add("hidden");
-    els.deckArea.classList.add("hidden");
-    els.connectCard.classList.remove("hidden");
+    if (manual) {
+      clearAllArmedPgm();
+      lastStructureKey = "";
+      rowDomMap.clear();
+      els.statusDot.className = "status-dot";
+      els.connectBtn.textContent = "Conectar";
+      els.sourceSelect.classList.add("hidden");
+      els.deckArea.classList.add("hidden");
+      els.connectCard.classList.remove("hidden");
+    } else {
+      els.connectBtn.textContent = "Conectar";
+    }
+  }
+
+  function clearAllFilters() {
+    els.filterInput.value = "";
+    filterUnplayedOnly = false;
+    if (currentState) renderState(currentState);
   }
 
   async function discoverSources() {
@@ -693,6 +1014,9 @@
   }
 
   function renderNoSource() {
+    lastStructureKey = "";
+    rowDomMap.clear();
+    clearAllArmedPgm();
     els.nowTitle.textContent = "Nenhuma fonte StreamMedia no OBS";
     els.tallyBadge.textContent = "NONE";
     els.tallyBadge.className = "tally-badge";
@@ -803,52 +1127,358 @@
       els.nextBar.classList.remove("visible");
     }
 
+    renderActiveGcPanel(activeItem, overlay);
     renderRundown(items, activeId, activeBlockId, queuedNextId, resolvedNextId, inProgram, isPlaying, isPaused);
   }
 
+  let overlayTemplatesCache = [];
+  let expandedGcItemId = "";
+
+  async function refreshOverlayTemplates() {
+    try {
+      const res = await callVendor("GetOverlayTemplates", {});
+      if (res && Array.isArray(res.templates)) overlayTemplatesCache = res.templates;
+    } catch {}
+  }
+
+  function findTemplateDef(tplId) {
+    if (!overlayTemplatesCache.length) return null;
+    if (tplId) {
+      const exact = overlayTemplatesCache.find(t => t.id === tplId);
+      if (exact) return exact;
+    }
+    return overlayTemplatesCache.find(t => t.id === "builtin_news_gc_lower_third") || overlayTemplatesCache[0] || null;
+  }
+
+  function formatTemplateEntryLabel(slotDef, entry) {
+    if (entry.label_override && entry.label_override.trim()) return entry.label_override.trim();
+    const vals = entry.values || {};
+    if (slotDef && slotDef.displayFormat) {
+      let out = slotDef.displayFormat.replace(/\{([^}]+)\}/g, (_, k) => String(vals[k] || "").trim());
+      out = out.replace(/^[\s—\-·|:\/]+|[\s—\-·|:\/]+$/g, "").trim();
+      if (out) return out;
+    }
+    const parts = Object.values(vals).map(v => String(v || "").trim()).filter(Boolean);
+    return parts.join(" — ") || entry.id;
+  }
+
+  function entryHasAnyLink(td, slotKey, entryId) {
+    const slots = (td && Array.isArray(td.slots)) ? td.slots : [];
+    for (const s of slots) {
+      for (const e of (s.entries || [])) {
+        if (s.slot_key === slotKey && e.id === entryId && Array.isArray(e.links) && e.links.length > 0) return true;
+        if (s.slot_key !== slotKey && Array.isArray(e.links)) {
+          if (e.links.some(l => l.target_slot_key === slotKey && l.target_entry_id === entryId)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function buildGcControlsDom(container, item, isActiveItem, sourceOverlay) {
+    container.innerHTML = "";
+    const td = item && item.templateData;
+    const slots = (td && Array.isArray(td.slots)) ? td.slots.filter(s => Array.isArray(s.entries) && s.entries.length > 0) : [];
+    if (!slots.length) {
+      container.classList.add("hidden");
+      return;
+    }
+    container.classList.remove("hidden");
+    const tplId = (item.overlayMode === "template" && item.overlayTemplateId)
+      ? item.overlayTemplateId
+      : (sourceOverlay && sourceOverlay.templateId);
+    const tplDef = findTemplateDef(tplId);
+
+    const hasLinks = slots.some(s => (s.entries || []).some(e => Array.isArray(e.links) && e.links.length > 0));
+    const head = document.createElement("div");
+    head.className = "gc-head";
+    const titleSpan = document.createElement("span");
+    titleSpan.textContent = "GC · " + (tplDef ? tplDef.name : "Template") + (isActiveItem ? " (Ao Vivo)" : " (Pré-armar)");
+    head.appendChild(titleSpan);
+
+    const headActs = document.createElement("div");
+    headActs.className = "gc-head-actions";
+    if (hasLinks) {
+      const linkBtn = document.createElement("button");
+      linkBtn.type = "button";
+      linkBtn.className = "gc-btn" + (td.links_enabled !== false ? " btn-active" : "");
+      linkBtn.textContent = td.links_enabled !== false ? "🔗 Links" : "🔗 Off";
+      linkBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await callVendor("SetTemplateLinksEnabled", { itemId: item.id, enabled: td.links_enabled === false });
+        refreshState();
+      });
+      headActs.appendChild(linkBtn);
+    }
+    const clrBtn = document.createElement("button");
+    clrBtn.type = "button";
+    clrBtn.className = "gc-btn";
+    clrBtn.textContent = "Ocultar";
+    clrBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      await callVendor("ClearTemplateOverlay", { itemId: item.id });
+      refreshState();
+    });
+    headActs.appendChild(clrBtn);
+    head.appendChild(headActs);
+    container.appendChild(head);
+
+    slots.forEach((slot) => {
+      const slotDef = tplDef && Array.isArray(tplDef.slots)
+        ? tplDef.slots.find(sd => sd.key === slot.slot_key)
+        : null;
+      const row = document.createElement("div");
+      row.className = "gc-slot-row";
+      const lbl = document.createElement("div");
+      lbl.className = "gc-slot-lbl";
+      lbl.textContent = slotDef ? slotDef.label : slot.slot_key;
+      row.appendChild(lbl);
+
+      const btns = document.createElement("div");
+      btns.className = "gc-btns";
+      (slot.entries || []).forEach((entry) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const isSelected = slot.active_entry_id === entry.id;
+        const isLive = isActiveItem && isSelected && Boolean(slot.visible);
+        btn.className = "gc-btn" + (isLive ? " gc-live" : (isSelected ? " gc-armed" : ""));
+        const linked = entryHasAnyLink(td, slot.slot_key, entry.id);
+        btn.textContent = formatTemplateEntryLabel(slotDef, entry) + (linked ? " 🔗" : "");
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await callVendor("ActivateTemplateEntry", {
+            itemId: item.id,
+            slotKey: slot.slot_key,
+            entryId: entry.id,
+            respectLinks: td.links_enabled !== false,
+            toggleOff: true
+          });
+          refreshState();
+        });
+        btns.appendChild(btn);
+      });
+      row.appendChild(btns);
+      container.appendChild(row);
+    });
+  }
+
+  function renderActiveGcPanel(activeItem, sourceOverlay) {
+    if (!els.activeGcPanel) return;
+    if (!activeItem || !activeItem.hasTemplateEntries) {
+      els.activeGcPanel.classList.add("hidden");
+      els.activeGcPanel.innerHTML = "";
+      return;
+    }
+    buildGcControlsDom(els.activeGcPanel, activeItem, true, sourceOverlay);
+  }
+
+  function formatItemDur(item) {
+    const type = Number(item.itemType || 0);
+    if (type === 1 && Number(item.stillDurationMs || 0) <= 0) return "∞";
+    const eff = Number(item.effectiveDurationMs || 0);
+    return eff > 0 ? fmtMs(eff) : "";
+  }
+
+  function applyHeaderLiveState(hdrRefs, item, isActBlk, blkCount, blkActivePos, blkDurMs) {
+    hdrRefs.el.className = "block-hdr" + (isActBlk ? " active-blk" : "");
+    const countText = (isActBlk && blkActivePos > 0) ? (blkActivePos + "/" + blkCount) : (blkCount > 0 ? String(blkCount) : "");
+    const metaText = countText && blkDurMs > 0 ? (countText + " · " + fmtMs(blkDurMs)) : (blkDurMs > 0 ? fmtMs(blkDurMs) : countText);
+    if (metaText) {
+      hdrRefs.metaEl.textContent = metaText;
+      hdrRefs.metaEl.classList.remove("hidden");
+    } else {
+      hdrRefs.metaEl.textContent = "";
+      hdrRefs.metaEl.classList.add("hidden");
+    }
+  }
+
+  function applyRowLiveState(rowRefs, item, isActive, isLiveRow, isQueuedNext, isResolvedNext, inProgram, isPlaying, isPaused) {
+    rowRefs.live.isActive = isActive;
+    rowRefs.live.isPlaying = isPlaying;
+    rowRefs.live.isPaused = isPaused;
+    rowRefs.live.isQueuedNext = isQueuedNext;
+    rowRefs.live.played = Boolean(item.played);
+
+    rowRefs.el.className = "item-row";
+    if (isLiveRow && inProgram) rowRefs.el.classList.add("active-pgm");
+    else if (isLiveRow) rowRefs.el.classList.add("active-prv");
+    if (item.played) rowRefs.el.classList.add("played");
+
+    rowRefs.chkEl.classList.toggle("hidden", !item.played);
+    rowRefs.titleEl.textContent = (isLiveRow && inProgram ? "ON AIR · " : "") + (item.title || "Item");
+    rowRefs.nextChipEl.classList.toggle("hidden", !isResolvedNext);
+
+    rowRefs.playBtn.textContent = (isActive && isPlaying) ? "⏸" : "▶";
+    rowRefs.nxtBtn.classList.toggle("btn-active", Boolean(isQueuedNext));
+    rowRefs.chkBtn.classList.toggle("btn-active", Boolean(item.played));
+  }
+
   function renderRundown(items, activeId, activeBlockId, queuedNextId, resolvedNextId, inProgram, isPlaying, isPaused) {
+    const filterText = (els.filterInput.value || "").trim().toLowerCase();
+    const anyFilter = Boolean(filterText || filterUnplayedOnly);
+    els.unplayedFilterBtn.classList.toggle("btn-active", filterUnplayedOnly);
+    els.clearFiltersBtn.classList.toggle("hidden", !anyFilter);
+
     if (!items.length) {
+      lastStructureKey = "";
+      rowDomMap.clear();
+      clearAllArmedPgm();
+      els.filterCountPill.classList.add("hidden");
       els.rundownList.innerHTML = '<div class="empty-state">Playlist vazia nesta fonte StreamMedia.</div>';
       return;
     }
 
-    const frag = document.createDocumentFragment();
+    const itemMatchesFilter = (it) => {
+      if (filterUnplayedOnly && it.played) return false;
+      if (filterText) {
+        const t = (it.title || "").toLowerCase();
+        const n = (it.note || "").toLowerCase();
+        if (!t.includes(filterText) && !n.includes(filterText)) return false;
+      }
+      return true;
+    };
+
+    const visibleEntries = [];
     let playableNum = 0;
+    let totalPlayable = 0;
+    let matchedPlayable = 0;
     let hideInCollapsed = false;
 
-    items.forEach((item, idxPos) => {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
       const type = Number(item.itemType || 0);
       if (type === 2) {
-        const isCol = collapsedBlocks.has(item.id);
+        const isCol = !anyFilter && collapsedBlocks.has(item.id);
         hideInCollapsed = isCol;
         let blkCount = 0;
         let blkActivePos = 0;
         let blkDurMs = 0;
-        for (let k = idxPos + 1; k < items.length && Number(items[k].itemType || 0) !== 2; k++) {
+        let hasMatch = !anyFilter;
+        for (let k = i + 1; k < items.length && Number(items[k].itemType || 0) !== 2; k++) {
           blkCount++;
           if (activeId && items[k].id === activeId) blkActivePos = blkCount;
           const eff = Number(items[k].effectiveDurationMs || 0);
           if (eff > 0) blkDurMs += eff;
+          if (!hasMatch && itemMatchesFilter(items[k])) hasMatch = true;
         }
-        const isActBlk = Boolean(activeBlockId && item.id === activeBlockId && (isPlaying || isPaused));
+        if (anyFilter && !hasMatch) continue;
+        visibleEntries.push({
+          kind: "hdr",
+          item,
+          isCol,
+          blkCount,
+          blkActivePos,
+          blkDurMs
+        });
+        continue;
+      }
 
+      playableNum++;
+      totalPlayable++;
+      if (hideInCollapsed) continue;
+      if (anyFilter && !itemMatchesFilter(item)) continue;
+      matchedPlayable++;
+      visibleEntries.push({
+        kind: "item",
+        item,
+        playableNum
+      });
+    }
+
+    if (anyFilter) {
+      els.filterCountPill.textContent = matchedPlayable + "/" + totalPlayable;
+      els.filterCountPill.classList.remove("hidden");
+    } else {
+      els.filterCountPill.classList.add("hidden");
+    }
+
+    if (!visibleEntries.length) {
+      lastStructureKey = "";
+      rowDomMap.clear();
+      clearAllArmedPgm();
+      els.rundownList.innerHTML = "";
+      const emptyWrap = document.createElement("div");
+      emptyWrap.className = "empty-state";
+      const emptyMsg = document.createElement("div");
+      emptyMsg.textContent = "Nenhum item corresponde aos filtros ativos.";
+      emptyMsg.style.marginBottom = "10px";
+      const clrBtn = document.createElement("button");
+      clrBtn.type = "button";
+      clrBtn.className = "btn-primary";
+      clrBtn.textContent = "Limpar filtros";
+      clrBtn.addEventListener("click", clearAllFilters);
+      emptyWrap.appendChild(emptyMsg);
+      emptyWrap.appendChild(clrBtn);
+      els.rundownList.appendChild(emptyWrap);
+      return;
+    }
+
+    let structureKey = (anyFilter ? "F1" : "F0") + "|" + visibleEntries.length;
+    for (const ve of visibleEntries) {
+      const it = ve.item;
+      if (ve.kind === "hdr") {
+        structureKey += ";H:" + it.id + ":" + (ve.isCol ? "1" : "0") + ":" + (it.colorTag || 0) +
+          ":" + ve.blkCount + ":" + ve.blkDurMs + "|" + (it.title || "");
+      } else {
+        structureKey += ";I:" + it.id + ":" + ve.playableNum + ":" + (it.colorTag || 0) +
+          ":" + Number(it.itemType || 0) + ":" + Number(it.stillDurationMs || 0) +
+          ":" + Number(it.effectiveDurationMs || 0) + ":" + Number(it.speedPercent || 100) +
+          ":" + Number(it.crossfadeMs || 0) + ":" + (it.transitionType || "") +
+          ":" + (it.loop ? "1" : "0") + ":" + Number(it.templateEntryCount || 0) +
+          ":" + (expandedGcItemId === it.id ? "E1" : "E0") +
+          ":" + (expandedGcItemId === it.id && it.templateData ? JSON.stringify(it.templateData) : "") +
+          "|" + (it.title || "") + "|" + (it.note || "");
+      }
+    }
+
+    if (lastStructureKey && structureKey === lastStructureKey && rowDomMap.size === visibleEntries.length) {
+      let allMatch = true;
+      for (const ve of visibleEntries) {
+        const ref = rowDomMap.get(ve.item.id);
+        if (!ref || ref.kind !== ve.kind) { allMatch = false; break; }
+      }
+      if (allMatch) {
+        for (const ve of visibleEntries) {
+          const item = ve.item;
+          const ref = rowDomMap.get(item.id);
+          if (ve.kind === "hdr") {
+            const isActBlk = Boolean(activeBlockId && item.id === activeBlockId && (isPlaying || isPaused));
+            applyHeaderLiveState(ref, item, isActBlk, ve.blkCount, ve.blkActivePos, ve.blkDurMs);
+          } else {
+            const isActive = Boolean(activeId && item.id === activeId);
+            const isLiveRow = isActive && (isPlaying || isPaused);
+            const isQueuedNext = Boolean(queuedNextId && item.id === queuedNextId);
+            const isResolvedNext = Boolean(resolvedNextId && item.id === resolvedNextId);
+            applyRowLiveState(ref, item, isActive, isLiveRow, isQueuedNext, isResolvedNext, inProgram, isPlaying, isPaused);
+          }
+        }
+        return;
+      }
+    }
+
+    // Structural rebuild (first render, filter change, add/remove/reorder, collapse toggle)
+    lastStructureKey = structureKey;
+    rowDomMap.clear();
+    clearAllArmedPgm();
+    const frag = document.createDocumentFragment();
+
+    visibleEntries.forEach((ve) => {
+      const item = ve.item;
+      const type = Number(item.itemType || 0);
+      if (ve.kind === "hdr") {
+        const isActBlk = Boolean(activeBlockId && item.id === activeBlockId && (isPlaying || isPaused));
         const hdr = document.createElement("div");
-        hdr.className = "block-hdr" + (isActBlk ? " active-blk" : "");
+        hdr.className = "block-hdr";
         if (COLOR_HEX[item.colorTag]) hdr.style.borderLeftColor = COLOR_HEX[item.colorTag];
 
         const lbl = document.createElement("span");
         lbl.style.flex = "1";
-        lbl.textContent = (isCol ? "▸ " : "▾ ") + (item.title || "BLOCO");
+        lbl.textContent = (ve.isCol ? "▸ " : "▾ ") + (item.title || "BLOCO");
         hdr.appendChild(lbl);
 
-        const countText = (isActBlk && blkActivePos > 0) ? (blkActivePos + "/" + blkCount) : (blkCount > 0 ? String(blkCount) : "");
-        const metaText = countText && blkDurMs > 0 ? (countText + " · " + fmtMs(blkDurMs)) : (blkDurMs > 0 ? fmtMs(blkDurMs) : countText);
-        if (metaText) {
-          const metaEl = document.createElement("span");
-          metaEl.className = "block-hdr-meta";
-          metaEl.textContent = metaText;
-          hdr.appendChild(metaEl);
-        }
+        const metaEl = document.createElement("span");
+        metaEl.className = "block-hdr-meta hidden";
+        hdr.appendChild(metaEl);
 
         const bActs = document.createElement("div");
         bActs.className = "item-actions";
@@ -872,10 +1502,12 @@
         bPgm.title = "Tocar bloco no Program";
         bPgm.style.minHeight = "26px";
         bPgm.style.padding = "2px 8px";
-        bPgm.addEventListener("click", async (e) => {
+        bPgm.addEventListener("click", (e) => {
           e.stopPropagation();
-          await callVendor("PlayBlockToProgram", { blockId: item.id });
-          refreshState();
+          handlePgmAction(bPgm, async () => {
+            await callVendor("PlayBlockToProgram", { blockId: item.id });
+            refreshState();
+          });
         });
 
         bActs.appendChild(bPlay);
@@ -887,50 +1519,55 @@
           else collapsedBlocks.add(item.id);
           if (currentState) renderState(currentState);
         });
+
+        const hdrRefs = { kind: "hdr", el: hdr, metaEl, pgmBtn: bPgm };
+        applyHeaderLiveState(hdrRefs, item, isActBlk, ve.blkCount, ve.blkActivePos, ve.blkDurMs);
+        rowDomMap.set(item.id, hdrRefs);
         frag.appendChild(hdr);
         return;
       }
 
-      playableNum++;
-      if (hideInCollapsed) return;
-
-      const isActive = activeId && item.id === activeId;
+      const isActive = Boolean(activeId && item.id === activeId);
       const isLiveRow = isActive && (isPlaying || isPaused);
-      const isQueuedNext = queuedNextId && item.id === queuedNextId;
-      const isResolvedNext = resolvedNextId && item.id === resolvedNextId;
+      const isQueuedNext = Boolean(queuedNextId && item.id === queuedNextId);
+      const isResolvedNext = Boolean(resolvedNextId && item.id === resolvedNextId);
 
       const row = document.createElement("div");
       row.className = "item-row";
-      if (isLiveRow && inProgram) row.classList.add("active-pgm");
-      else if (isLiveRow) row.classList.add("active-prv");
-      if (item.played) row.classList.add("played");
       if (COLOR_HEX[item.colorTag]) row.style.borderLeftColor = COLOR_HEX[item.colorTag];
 
       const idx = document.createElement("div");
       idx.className = "item-idx";
-      idx.textContent = String(playableNum).padStart(2, "0");
+      idx.textContent = String(ve.playableNum).padStart(2, "0");
 
       const info = document.createElement("div");
       info.className = "item-info";
 
       const titleLine = document.createElement("div");
       titleLine.className = "item-title-line";
-      if (item.played) {
-        const chk = document.createElement("span");
-        chk.className = "chip-played";
-        chk.textContent = "✓";
-        titleLine.appendChild(chk);
+
+      const chkEl = document.createElement("span");
+      chkEl.className = "chip-played hidden";
+      chkEl.textContent = "✓";
+      titleLine.appendChild(chkEl);
+
+      const titleEl = document.createElement("span");
+      titleEl.className = "item-title";
+      titleLine.appendChild(titleEl);
+
+      const nextChipEl = document.createElement("span");
+      nextChipEl.className = "chip chip-next hidden";
+      nextChipEl.textContent = "NEXT";
+      titleLine.appendChild(nextChipEl);
+
+      const durText = formatItemDur(item);
+      if (durText) {
+        const durEl = document.createElement("span");
+        durEl.className = "item-dur";
+        durEl.textContent = durText;
+        titleLine.appendChild(durEl);
       }
-      const title = document.createElement("span");
-      title.className = "item-title";
-      title.textContent = (isLiveRow && inProgram ? "ON AIR · " : "") + (item.title || "Item");
-      titleLine.appendChild(title);
-      if (isResolvedNext) {
-        const nChip = document.createElement("span");
-        nChip.className = "chip chip-next";
-        nChip.textContent = "NEXT";
-        titleLine.appendChild(nChip);
-      }
+
       info.appendChild(titleLine);
 
       const meta = document.createElement("div");
@@ -964,18 +1601,31 @@
         lChip.textContent = "LOOP";
         meta.appendChild(lChip);
       }
+      if (item.hasTemplateEntries) {
+        const gcChip = document.createElement("span");
+        gcChip.className = "chip chip-gc";
+        gcChip.textContent = "GC " + Number(item.templateEntryCount || 0) + (expandedGcItemId === item.id ? " ▾" : " ▸");
+        gcChip.title = "Expandir/recolher botões de GC desta mídia";
+        gcChip.addEventListener("click", (e) => {
+          e.stopPropagation();
+          expandedGcItemId = (expandedGcItemId === item.id) ? "" : item.id;
+          if (currentState) renderState(currentState);
+        });
+        meta.appendChild(gcChip);
+      }
       if (meta.childNodes.length) info.appendChild(meta);
 
       const actions = document.createElement("div");
       actions.className = "item-actions";
 
+      const liveState = { isActive, isPlaying, isPaused, isQueuedNext, played: Boolean(item.played) };
+
       const playBtn = document.createElement("button");
       playBtn.type = "button";
-      playBtn.textContent = (isActive && isPlaying) ? "⏸" : "▶";
       playBtn.title = "Prévia / Play-Pause";
       playBtn.addEventListener("click", async () => {
-        if (isActive && isPlaying) await callVendor("Pause");
-        else if (isActive && isPaused) await callVendor("Play");
+        if (liveState.isActive && liveState.isPlaying) await callVendor("Pause");
+        else if (liveState.isActive && liveState.isPaused) await callVendor("Play");
         else await callVendor("PlayPlaylistItem", { itemId: item.id });
         refreshState();
       });
@@ -985,28 +1635,28 @@
       pgmBtn.className = "btn-pgm";
       pgmBtn.textContent = "PGM";
       pgmBtn.title = "Tocar no Program";
-      pgmBtn.addEventListener("click", async () => {
-        await callVendor("PlayItemToProgram", { itemId: item.id });
-        refreshState();
+      pgmBtn.addEventListener("click", () => {
+        handlePgmAction(pgmBtn, async () => {
+          await callVendor("PlayItemToProgram", { itemId: item.id });
+          refreshState();
+        });
       });
 
       const nxtBtn = document.createElement("button");
       nxtBtn.type = "button";
       nxtBtn.textContent = "NEXT";
-      if (isQueuedNext) nxtBtn.classList.add("btn-active");
       nxtBtn.title = "Definir como próximo (Play Next)";
       nxtBtn.addEventListener("click", async () => {
-        await callVendor("SetNextItem", { itemId: isQueuedNext ? "" : item.id });
+        await callVendor("SetNextItem", { itemId: liveState.isQueuedNext ? "" : item.id });
         refreshState();
       });
 
       const chkBtn = document.createElement("button");
       chkBtn.type = "button";
       chkBtn.textContent = "✓";
-      if (item.played) chkBtn.classList.add("btn-active");
       chkBtn.title = "Alternar Já exibido";
       chkBtn.addEventListener("click", async () => {
-        await callVendor("SetItemPlayed", { itemId: item.id, played: !item.played });
+        await callVendor("SetItemPlayed", { itemId: item.id, played: !liveState.played });
         refreshState();
       });
 
@@ -1018,6 +1668,28 @@
       row.appendChild(idx);
       row.appendChild(info);
       row.appendChild(actions);
+
+      if (item.hasTemplateEntries && expandedGcItemId === item.id) {
+        const gcDrawer = document.createElement("div");
+        gcDrawer.className = "gc-panel gc-item-drawer";
+        buildGcControlsDom(gcDrawer, item, isActive, currentState && currentState.overlay);
+        row.appendChild(gcDrawer);
+      }
+
+      const rowRefs = {
+        kind: "item",
+        el: row,
+        chkEl,
+        titleEl,
+        nextChipEl,
+        playBtn,
+        pgmBtn,
+        nxtBtn,
+        chkBtn,
+        live: liveState
+      };
+      applyRowLiveState(rowRefs, item, isActive, isLiveRow, isQueuedNext, isResolvedNext, inProgram, isPlaying, isPaused);
+      rowDomMap.set(item.id, rowRefs);
       frag.appendChild(row);
     });
 
@@ -1026,7 +1698,9 @@
   }
 
   function connect() {
-    if (connected) { disconnect(); return; }
+    userInitiatedDisconnect = false;
+    clearReconnectTimers();
+
     const host = (els.hostInput.value || "localhost").trim();
     const port = Number(els.portInput.value || 4455);
     const password = els.passInput.value || "";
@@ -1048,7 +1722,8 @@
       return;
     }
 
-    ws.onmessage = async (ev) => {
+    const sock = ws;
+    sock.onmessage = async (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
 
@@ -1059,14 +1734,19 @@
           const secret = await sha256Base64(password + salt);
           identify.authentication = await sha256Base64(secret + challenge);
         }
-        ws.send(JSON.stringify({ op: 1, d: identify }));
+        sock.send(JSON.stringify({ op: 1, d: identify }));
       } else if (msg.op === 2) {
         connected = true;
+        hasAuthenticatedOnce = true;
+        reconnectAttempt = 0;
+        clearReconnectTimers();
         els.statusDot.className = "status-dot connected";
         els.connectBtn.textContent = "Desconectar";
         els.connectCard.classList.add("hidden");
         els.deckArea.classList.remove("hidden");
+        if (wakeLockDesired) acquireWakeLock();
         await discoverSources();
+        await refreshOverlayTemplates();
         if (pollTimer) clearInterval(pollTimer);
         pollTimer = setInterval(refreshState, 500);
       } else if (msg.op === 7) {
@@ -1088,25 +1768,74 @@
       }
     };
 
-    ws.onerror = () => {
+    sock.onerror = () => {
+      if (ws !== sock) return;
       els.statusDot.className = "status-dot error";
-      setError("Não foi possível conectar em " + url + ". Verifique se o Servidor obs-websocket 5.x está ativo no OBS.");
-      els.connectBtn.textContent = "Conectar";
+      if (!hasAuthenticatedOnce || userInitiatedDisconnect) {
+        setError("Não foi possível conectar em " + url + ". Verifique se o Servidor obs-websocket 5.x está ativo no OBS.");
+      }
     };
 
-    ws.onclose = (ev) => {
+    sock.onclose = (ev) => {
+      if (ws !== sock) return;
+      ws = null;
       const wasConnected = connected;
-      disconnect();
-      if (!wasConnected && ev.code === 4009) {
+      if (ev.code === 4009) {
+        hasAuthenticatedOnce = false;
+        disconnect(true);
         setError("Falha de autenticação: verifique a senha do obs-websocket.");
+        return;
       }
+      if (userInitiatedDisconnect || (!wasConnected && !hasAuthenticatedOnce)) {
+        disconnect(true);
+        return;
+      }
+      disconnect(false);
+      scheduleReconnect();
     };
   }
 
-  els.connectBtn.addEventListener("click", connect);
+  els.connectBtn.addEventListener("click", () => {
+    if (connected) disconnect(true);
+    else connect();
+  });
   els.toggleConnectBtn.addEventListener("click", () => els.connectCard.classList.toggle("hidden"));
+  els.reconnectNowBtn.addEventListener("click", () => {
+    reconnectAttempt = Math.max(0, reconnectAttempt - 1);
+    connect();
+  });
+  els.cancelReconnectBtn.addEventListener("click", () => {
+    hasAuthenticatedOnce = false;
+    disconnect(true);
+  });
   els.sourceSelect.addEventListener("change", () => { selectedUuid = els.sourceSelect.value; refreshState(); });
   els.refreshBtn.addEventListener("click", () => discoverSources());
+
+  els.filterInput.addEventListener("input", () => {
+    if (currentState) renderState(currentState);
+  });
+  els.unplayedFilterBtn.addEventListener("click", () => {
+    filterUnplayedOnly = !filterUnplayedOnly;
+    if (currentState) renderState(currentState);
+  });
+  els.clearFiltersBtn.addEventListener("click", clearAllFilters);
+
+  els.pgmLockBtn.addEventListener("click", () => {
+    pgmLockEnabled = !pgmLockEnabled;
+    clearAllArmedPgm();
+    syncPgmLockBtn();
+    try { localStorage.setItem("sm_remote_pgm_lock", pgmLockEnabled ? "1" : "0"); } catch {}
+  });
+
+  els.wakeLockBtn.addEventListener("click", async () => {
+    wakeLockDesired = !wakeLockDesired;
+    try { localStorage.setItem("sm_remote_wakelock", wakeLockDesired ? "1" : "0"); } catch {}
+    if (wakeLockDesired) await acquireWakeLock();
+    else await releaseWakeLock();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && wakeLockDesired) acquireWakeLock();
+  });
 
   els.prevBtn.addEventListener("click", async () => { await callVendor("PreviousPlaylistItem"); refreshState(); });
   els.playPauseBtn.addEventListener("click", async () => {
@@ -1117,7 +1846,12 @@
   els.stopBtn.addEventListener("click", async () => { await callVendor("Stop"); refreshState(); });
   els.restartBtn.addEventListener("click", async () => { await callVendor("Restart"); refreshState(); });
   els.nextBtn.addEventListener("click", async () => { await callVendor("NextPlaylistItem"); refreshState(); });
-  els.sendPgmBtn.addEventListener("click", async () => { await callVendor("SendToProgram"); refreshState(); });
+  els.sendPgmBtn.addEventListener("click", () => {
+    handlePgmAction(els.sendPgmBtn, async () => {
+      await callVendor("SendToProgram");
+      refreshState();
+    });
+  });
   els.overlayBtn.addEventListener("click", async () => {
     const vis = !(currentState && currentState.overlay && currentState.overlay.visible);
     await callVendor("SetOverlayVisible", { visible: vis });
