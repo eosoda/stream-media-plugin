@@ -80,6 +80,9 @@ int main()
 
 	SM_CHECK(engine.set_file(temp_path));
 	engine.set_media_dimensions_for_test(1920, 1080, 60000);
+	// Non-disruptive default: autoplay is false, so set_file stays STOPPED until play()
+	SM_CHECK(engine.get_status().state == sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
+	SM_CHECK(engine.play());
 	SM_CHECK(engine.get_status().state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
 	SM_CHECK(engine.get_status().duration_ms == 60000);
 
@@ -206,11 +209,22 @@ int main()
 
 		// Duplicate file detection (normalizing slashes and Windows case-insensitivity)
 		SM_CHECK(sm_playlist_contains_file(list3, "D:\\Media\\Terceiro.mp4"));
-		SM_CHECK(sm_playlist_contains_file(list3, "D:/Media/Terceiro.mp4"));
 #if defined(_WIN32)
+		SM_CHECK(sm_playlist_contains_file(list3, "D:/Media/Terceiro.mp4"));
 		SM_CHECK(sm_playlist_contains_file(list3, "d:/media/terceiro.mp4"));
 #endif
 		SM_CHECK(!sm_playlist_contains_file(list3, "D:\\Media\\Quarto.mp4"));
+
+		// Unicode \uXXXX and UTF-16 surrogate pair decoding in playlist JSON
+		{
+			const std::string esc_json =
+				"[{\"id\":\"u1\",\"title\":\"Mat\\u00e9ria \\uD83C\\uDFAC\",\"file_path\":\"/tmp/v\\u00eddeo.mp4\"}]";
+			std::vector<sm_playlist_item_t> parsed_u;
+			SM_CHECK(sm_playlist_deserialize_json(esc_json, &parsed_u));
+			SM_CHECK(parsed_u.size() == 1);
+			SM_CHECK(parsed_u[0].title == "Mat\xC3\xA9ria \xF0\x9F\x8E\xAC");
+			SM_CHECK(parsed_u[0].file_path == "/tmp/v\xC3\xAD" "deo.mp4");
+		}
 	}
 
 	// 5. Trim In / Out evaluation & trim-aware looping
@@ -256,6 +270,7 @@ int main()
 
 		SM_CHECK(lc.set_file(lifecycle_file.string()));
 		lc.set_media_dimensions_for_test(1920, 1080, 30000);
+		SM_CHECK(lc.play());
 		SM_CHECK(lc.get_status().state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
 
 		// 6a. Cutting away from Program stops immediately (even if scene stays in Preview)
@@ -465,6 +480,7 @@ int main()
 		sm_video_engine_t sl_eng;
 		SM_CHECK(sl_eng.set_file(sl_file.string()));
 		sl_eng.set_media_dimensions_for_test(1920, 1080, 20000);
+		SM_CHECK(sl_eng.play());
 		SM_CHECK(sl_eng.get_status().state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
 
 		// PAUSE policy pauses playback without stopping
@@ -670,6 +686,36 @@ int main()
 
 		// Register custom templates bundled in pkg_dir/templates
 		SM_CHECK(sm_playlist_register_package_templates(pkg_res.manifest_path) >= 0);
+
+		// Path traversal rejection in sm_playlist_import_from_file
+		{
+			const auto trav_manifest = pkg_dir / "traversal.json";
+			std::vector<sm_playlist_item_t> bad_items;
+			sm_playlist_item_t esc_item = sm_playlist_make_item_from_path("../../outside_secret.mp4");
+			esc_item.overlay_local_file = "../../../outside_overlay.html";
+			bad_items.push_back(esc_item);
+
+			sm_playlist_item_t root_rel = sm_playlist_make_item_from_path("/etc/passwd.mp4");
+			root_rel.overlay_local_file = "\\Windows\\win.ini";
+			bad_items.push_back(root_rel);
+
+			sm_playlist_item_t ok_rel = sm_playlist_make_item_from_path("media/preload_a.mp4");
+			ok_rel.overlay_local_file = "templates/custom_gc_pkg.html";
+			bad_items.push_back(ok_rel);
+
+			SM_CHECK(sm_playlist_export_to_file(trav_manifest.string(), bad_items));
+			std::vector<sm_playlist_item_t> loaded_trav;
+			SM_CHECK(sm_playlist_import_from_file(trav_manifest.string(), &loaded_trav));
+			SM_CHECK(loaded_trav.size() == 3);
+			// Escaping relative paths must be cleared
+			SM_CHECK(loaded_trav[0].file_path.empty());
+			SM_CHECK(loaded_trav[0].overlay_local_file.empty());
+			// Root-relative Windows path must be cleared
+			SM_CHECK(loaded_trav[1].overlay_local_file.empty());
+			// Valid relative paths inside pkg_dir must still resolve cleanly
+			SM_CHECK(std::filesystem::exists(sm_path_from_utf8(loaded_trav[2].file_path)));
+			SM_CHECK(std::filesystem::exists(sm_path_from_utf8(loaded_trav[2].overlay_local_file)));
+		}
 
 		std::filesystem::remove_all(pkg_dir, pkg_ec);
 		std::filesystem::remove_all(v1.parent_path(), pkg_ec);

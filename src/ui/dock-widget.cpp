@@ -657,6 +657,11 @@ sm_drop_dock_widget_t::~sm_drop_dock_widget_t()
 
 void sm_drop_dock_widget_t::shutdown_preview()
 {
+	shutting_down_ = true;
+	if (poll_timer_)
+		poll_timer_->stop();
+	if (toast_timer_)
+		toast_timer_->stop();
 	for (auto &kv : watch_monitors_) {
 		if (kv.second)
 			kv.second->stop();
@@ -1232,6 +1237,8 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 
 void sm_drop_dock_widget_t::refresh_scene_playlist()
 {
+	if (shutting_down_)
+		return;
 	deferred_refresh_pending_ = false;
 	const std::string prev_scene = last_scene_name_;
 	const std::string prev_source = last_source_uuid_;
@@ -1505,7 +1512,7 @@ void sm_drop_dock_widget_t::refresh_scene_playlist()
 		structure_key += appear.expand_hide_compact_meta ? '1' : '0';
 		structure_key += appear.expand_show_overlay_controls ? '1' : '0';
 		structure_key += "|OV:" + std::to_string(static_cast<int>(snap.base_browser.overlay_mode)) + ":" +
-				 snap.base_browser.template_id + ":" + snap.active_item_id;
+				 snap.base_browser.template_id;
 		for (const auto &ve : visible) {
 			const auto &it = snap.playlist[ve.playlist_index];
 			structure_key += ";";
@@ -1603,7 +1610,8 @@ void sm_drop_dock_widget_t::refresh_scene_playlist()
 						const bool is_queued = (!snap.queued_next_item_id.empty() &&
 									item.id == snap.queued_next_item_id);
 						row->apply_incremental_update(item, ve.playable_number, ve.occ_info,
-									      row_tally, is_active && active_is_playing,
+									      row_tally, is_active,
+									      is_active && active_is_playing,
 									      is_next, is_queued, is_sel, is_exp, ve.probe);
 						if (row_tally != sm_row_tally_state_t::SM_ROW_TALLY_IDLE)
 							row->set_progress_permille(active_permille, active_accent);
@@ -4283,14 +4291,18 @@ void sm_drop_dock_widget_t::update_player_from_snapshot(const sm_scene_dock_snap
 
 	if (overlay_vis_btn_) {
 		bool is_lit = snap.overlay.visible;
-		sm_playlist_item_t act_it;
-		if (find_playlist_item(snap.active_item_id, act_it)) {
-			const bool is_tpl =
-				(act_it.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_TEMPLATE ||
-				 (act_it.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_INHERIT &&
-				  snap.base_browser.overlay_mode == sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE));
-			if (is_tpl)
-				is_lit = sm_template_data_has_visible_slot(act_it.overlay_template_data);
+		if (!snap.active_item_id.empty()) {
+			for (const auto &act_it : snap.playlist) {
+				if (act_it.id != snap.active_item_id)
+					continue;
+				const bool is_tpl =
+					(act_it.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_TEMPLATE ||
+					 (act_it.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_INHERIT &&
+					  snap.base_browser.overlay_mode == sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE));
+				if (is_tpl)
+					is_lit = sm_template_data_has_visible_slot(act_it.overlay_template_data);
+				break;
+			}
 		}
 		overlay_vis_btn_->setChecked(is_lit);
 	}
@@ -4315,6 +4327,8 @@ void sm_drop_dock_widget_t::update_player_from_snapshot(const sm_scene_dock_snap
 
 void sm_drop_dock_widget_t::poll_playback_ui()
 {
+	if (shutting_down_)
+		return;
 	if (++watch_bg_poll_counter_ >= 20) {
 		watch_bg_poll_counter_ = 0;
 		sync_all_background_watch_folders();

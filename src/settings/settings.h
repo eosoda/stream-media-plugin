@@ -125,12 +125,12 @@ struct sm_video_settings_t {
 	int64_t still_duration_ms = 0; // 0 = manual/infinite for SM_ITEM_IMAGE
 	int speed_percent = 100;       // 50..200 for SM_ITEM_VIDEO
 	sm_transition_type_t transition_type = sm_transition_type_t::SM_TRANSITION_CROSSFADE;
-	bool autoplay = true;
+	bool autoplay = false;
 	bool loop = false;
 	double volume_percent = 100.0;
 	sm_scale_mode_t scale_mode = sm_scale_mode_t::SM_SCALE_FIT;
 	sm_end_behavior_t end_behavior = sm_end_behavior_t::SM_END_FREEZE_LAST_FRAME;
-	bool restart_on_activate = true;
+	bool restart_on_activate = false;
 	int64_t trim_in_ms = 0;
 	int64_t trim_out_ms = 0;
 	int crossfade_ms = 0;
@@ -487,6 +487,7 @@ bool sm_playlist_move_items_to_block(std::vector<sm_playlist_item_t> *playlist, 
 
 sm_global_config_t sm_global_config_get();
 void sm_global_config_set(const sm_global_config_t &config);
+bool sm_global_audio_forward_browser_fast();
 bool sm_global_config_load_from_file(const std::string &path);
 bool sm_global_config_save_to_file(const std::string &path);
 

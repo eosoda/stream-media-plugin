@@ -359,9 +359,11 @@ int main()
 		sm_probe_disk_cache_clear(dir_utf8);
 
 		const std::string h1 = sm_probe_disk_cache_hash("C:/Videos/Show.MP4");
-		const std::string h2 = sm_probe_disk_cache_hash("c:\\videos\\show.mp4");
 		SM_CHECK(h1.size() == 16);
+#if defined(_WIN32)
+		const std::string h2 = sm_probe_disk_cache_hash("c:\\videos\\show.mp4");
 		SM_CHECK(h1 == h2);
+#endif
 
 		sm_probe_disk_meta_t w1{123456, 1700000100, 42000, 100};
 		sm_probe_disk_meta_t w2{222222, 1700000200, 15000, 200};
@@ -436,16 +438,45 @@ int main()
 		ready = tracker.evaluate_snapshot({{"C:\\Watch\\new_clip.mp4", 2000}}, 4000, 1500);
 		SM_CHECK(ready.empty());
 
+		// Pre-allocated file (constant size, changing mtime_ms) must NOT be emitted until mtime stabilizes too
+		ready = tracker.evaluate_samples({sm_watch_file_sample_t{"C:\\Watch\\prealloc.mp4", 50000, 100}}, 6000,
+						 1500);
+		SM_CHECK(ready.empty());
+		ready = tracker.evaluate_samples({sm_watch_file_sample_t{"C:\\Watch\\prealloc.mp4", 50000, 200}}, 7600,
+						 1500);
+		SM_CHECK(ready.empty()); // mtime changed -> timer reset
+		ready = tracker.evaluate_samples({sm_watch_file_sample_t{"C:\\Watch\\prealloc.mp4", 50000, 200}}, 9100,
+						 1500);
+		SM_CHECK(ready.size() == 1);
+		SM_CHECK(ready[0] == "C:\\Watch\\prealloc.mp4");
+
+		// Deleted from both disk and playlist -> forget_absent_paths allows re-import on re-export
+		tracker.forget_absent_paths({}, {});
+		ready = tracker.evaluate_samples({sm_watch_file_sample_t{"C:\\Watch\\new_clip.mp4", 2000, 300}}, 10000,
+						 1500);
+		SM_CHECK(ready.empty());
+		ready = tracker.evaluate_samples({sm_watch_file_sample_t{"C:\\Watch\\new_clip.mp4", 2000, 300}}, 11500,
+						 1500);
+		SM_CHECK(ready.size() == 1);
+		SM_CHECK(ready[0] == "C:\\Watch\\new_clip.mp4");
+
 		// Zero-byte file is ignored until non-empty
 		ready = tracker.evaluate_snapshot({{"C:\\Watch\\empty.mp4", 0}}, 5000, 1500);
 		SM_CHECK(ready.empty());
 		SM_CHECK(!tracker.has_pending());
 
 		// Direct-child folder check
+#if defined(_WIN32)
 		SM_CHECK(sm_watch_path_is_inside_folder("C:\\Watch\\clip.mp4", "C:\\Watch"));
 		SM_CHECK(sm_watch_path_is_inside_folder("c:/watch/clip.mp4", "C:\\Watch\\"));
 		SM_CHECK(!sm_watch_path_is_inside_folder("C:\\Watch\\Sub\\clip.mp4", "C:\\Watch"));
 		SM_CHECK(!sm_watch_path_is_inside_folder("C:\\Other\\clip.mp4", "C:\\Watch"));
+#else
+		SM_CHECK(sm_watch_path_is_inside_folder("/watch/clip.mp4", "/watch"));
+		SM_CHECK(sm_watch_path_is_inside_folder("/watch/clip.mp4", "/watch/"));
+		SM_CHECK(!sm_watch_path_is_inside_folder("/watch/sub/clip.mp4", "/watch"));
+		SM_CHECK(!sm_watch_path_is_inside_folder("/other/clip.mp4", "/watch"));
+#endif
 	}
 
 	// 17. v1.4.0: Global config dock_mode, dock_tabs, block_templates JSON round-trip & legacy migration

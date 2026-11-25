@@ -141,7 +141,8 @@
 <script>
 (() => {
   const params = new URLSearchParams(window.location.search);
-  const holdSec = Math.max(0, Number(params.get("duration") ?? 6));
+  const rawHold = params.has("duration") ? Number(params.get("duration")) : 6;
+  const holdSec = Number.isFinite(rawHold) ? Math.max(0, rawHold) : 6;
   if ((params.get("align") || "").toLowerCase() === "right") {
     document.getElementById("stage").classList.add("align-right");
   }

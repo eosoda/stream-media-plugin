@@ -83,7 +83,7 @@ try {
         if (Test-Path $dllPath) {
             Write-Host "`n[OK] Plugin compilado com sucesso: $dllPath"
         } else {
-            Write-Warning "Instalacao concluida, mas DLL esperada nao encontrada em: $dllPath"
+            throw "Instalacao concluida, mas DLL esperada nao encontrada em: $dllPath"
         }
     }
 

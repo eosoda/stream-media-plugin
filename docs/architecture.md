@@ -122,7 +122,7 @@ Frontend / Global Singletons
 |---|---|---|
 | **OBS UI Thread** (`OBS_TASK_UI`) | Dock Qt, diálogos, eventos do frontend, hotkeys despachadas via `obs_queue_task`, criação/remoção de fontes em cena, avanço sequencial | Todas as mutações de cena, UI Qt e `obs_frontend_*` devem rodar nesta thread. |
 | **OBS Video Thread** | `video_tick`, `video_render`, `gs_effect_*`, renderização de textura GPU | Nunca bloquear com diálogos Qt nem criar cenas; acesso ao estado sob `state_mutex_` curto. |
-| **OBS Audio Thread** | `audio_render` (`sm_audio_manager_t`) | Sem alocações bloqueantes ou chamadas Qt; pico VU atualizado via `std::atomic<float>`. |
+| **OBS Audio Thread** | Callbacks de captura de áudio dos filhos (`obs_source_output_audio`) + anti-pop lock-free (`sm_video_engine_t`, `sm_browser_layer_t`) | Sem alocações bloqueantes, mutexes de config ou chamadas Qt; pico VU e flag `audio_forward_browser` via `std::atomic`. |
 | **Media / WebSocket Threads** | Sinais do `ffmpeg_source`, callbacks do `obs-websocket` | Callbacks de fim de vídeo agendam transições/próximo item na UI thread usando `std::weak_ptr<std::atomic_bool> alive_` para evitar use-after-free se a fonte for destruída. |
 
 ---

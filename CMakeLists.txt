@@ -161,19 +161,23 @@ if(SM_BUILD_TESTS OR SM_STANDALONE_TESTS)
     )
   endif()
 
+  add_library(sm-core-tests STATIC ${SM_CORE_SOURCES})
+  target_compile_features(sm-core-tests PUBLIC cxx_std_20)
+  target_include_directories(sm-core-tests PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  target_compile_definitions(sm-core-tests PUBLIC
+    SM_STANDALONE_TESTS=1
+    SM_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    $<$<BOOL:${SM_ENABLE_CUE_PREVIEW}>:SM_ENABLE_CUE_PREVIEW=1>
+  )
+  if(MSVC)
+    target_compile_options(sm-core-tests PUBLIC /W4 /WX /utf-8)
+  else()
+    target_compile_options(sm-core-tests PUBLIC -Wall -Wextra -Wpedantic -Werror)
+  endif()
+
   function(sm_add_unit_test test_target test_source)
-    add_executable(${test_target} ${test_source} ${SM_CORE_SOURCES})
-    target_compile_features(${test_target} PRIVATE cxx_std_20)
-    target_include_directories(${test_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-    target_compile_definitions(${test_target} PRIVATE
-      SM_STANDALONE_TESTS=1
-      $<$<BOOL:${SM_ENABLE_CUE_PREVIEW}>:SM_ENABLE_CUE_PREVIEW=1>
-    )
-    if(MSVC)
-      target_compile_options(${test_target} PRIVATE /W4 /utf-8)
-    else()
-      target_compile_options(${test_target} PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
+    add_executable(${test_target} ${test_source})
+    target_link_libraries(${test_target} PRIVATE sm-core-tests)
     add_test(NAME ${test_target} COMMAND ${test_target})
   endfunction()
 

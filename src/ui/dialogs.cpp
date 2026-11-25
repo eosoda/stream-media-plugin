@@ -3179,7 +3179,7 @@ sm_global_settings_dialog_t::sm_global_settings_dialog_t(bool preview_hook_activ
 			     static_cast<int>(sm_drop_mode_t::SM_DROP_MODE_PRESERVE_OBS));
 	mode_combo_->addItem(QString::fromUtf8(obs_module_text("DropModeAsk")),
 			     static_cast<int>(sm_drop_mode_t::SM_DROP_MODE_ASK));
-	dnd_form->addRow(QString::fromUtf8(obs_module_text("DockModeLabel")), mode_combo_);
+	dnd_form->addRow(QString::fromUtf8(obs_module_text("DropPreviewModeLabel")), mode_combo_);
 
 	preview_action_combo_ = new QComboBox(dnd_group);
 	preview_action_combo_->addItem(QString::fromUtf8(obs_module_text("DockPreviewActionAddAndPlay")),

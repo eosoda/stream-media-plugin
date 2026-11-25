@@ -1,12 +1,35 @@
-name: Build Windows (x64)
+name: Build & Test
 
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
+  standalone-tests-linux:
+    name: Standalone Tests + ASan/UBSan (Ubuntu)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure & Build Standalone Tests (ASan + UBSan)
+        run: |
+          cmake --preset standalone-tests \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build --preset standalone-tests --parallel
+
+      - name: Run CTest (Linux)
+        run: ctest --test-dir build_tests --output-on-failure
+
   build-windows:
     name: Build, Test & Package (Windows x64)
     runs-on: windows-2022
@@ -14,6 +37,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify Locale Parity & Uniqueness
+        shell: pwsh
+        run: .\scripts\Check-LocaleParity.ps1
 
       - name: Cache OBS dependencies (.deps)
         uses: actions/cache@v4
@@ -37,6 +64,14 @@ jobs:
         run: |
           .\build-windows.ps1 -Mode all -Configuration RelWithDebInfo
 
+      - name: Generate SHA-256 Checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem release\stream-media-plugin-*.exe, release\stream-media-plugin-*.zip |
+            Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)" } |
+            Set-Content -Path release\SHA256SUMS.txt -Encoding ASCII
+
       - name: Upload Windows Installer & Plugin Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -44,5 +79,6 @@ jobs:
           path: |
             release/stream-media-plugin-*-windows-x64-installer.exe
             release/stream-media-plugin-*-windows-x64.zip
+            release/SHA256SUMS.txt
             release/RelWithDebInfo/stream-media-plugin/**
           if-no-files-found: error

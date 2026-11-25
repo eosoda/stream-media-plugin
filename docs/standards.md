@@ -45,7 +45,7 @@ Este guia consolida as convenções obrigatórias, armadilhas conhecidas do OBS 
 2. **Escape de `&` em `QGroupBox` e botões**:
    - O Qt interpreta `&` simples como mnemônico de teclado. Em `data/locale/*.ini`, usar `&&` em títulos de `QGroupBox` (ex.: `DropMode="Drag && Drop settings"`).
 3. **Sem `Q_OBJECT` em headers**:
-   - Manter widgets Qt (`sm_playlist_item_dialog_t`, `sm_playlist_row_widget_t`, `sm_preview_event_filter_t`, `sm_drop_dock_widget_t`) confinados em `src/dragdrop/drop-handler.cpp` usando conexões por lambda para manter o `AUTOMOC` simples e compatível com `SM_STANDALONE_TESTS`.
+   - Manter widgets Qt (`sm_playlist_item_dialog_t`, `sm_playlist_row_widget_t`, `sm_preview_event_filter_t`, `sm_drop_dock_widget_t`, `sm_cue_preview_panel_t`) confinados em `.cpp` (`src/ui/`, `src/dragdrop/`, `src/preview/`) usando conexões por lambda para manter o `AUTOMOC` simples e compatível com `SM_STANDALONE_TESTS`.
 4. **Traduções sincronizadas**:
    - Toda nova chave de interface deve ser adicionada simultaneamente em `data/locale/pt-BR.ini` e `data/locale/en-US.ini`.
 
@@ -68,7 +68,7 @@ Este guia consolida as convenções obrigatórias, armadilhas conhecidas do OBS 
 Antes de finalizar uma alteração ou abrir PR, verificar todos os itens abaixo:
 
 - [ ] Nenhuma modificação em arquivos internos ou binários do OBS Studio.
-- [ ] `sm_register_source()` mantém `OBS_SOURCE_COMPOSITE | OBS_SOURCE_DO_NOT_DUPLICATE` e **não** inclui `OBS_SOURCE_AUDIO`.
+- [ ] `sm_register_source()` mantém `OBS_SOURCE_AUDIO | OBS_SOURCE_DO_NOT_DUPLICATE` e **não** inclui `OBS_SOURCE_COMPOSITE`.
 - [ ] Alterações de cena/UI respeitam Modo Estúdio (`obs_frontend_get_current_preview_scene()` vs transição explícita ao Program).
 - [ ] Adicionar/configurar um vídeo não interrompe um vídeo em reprodução.
 - [ ] Novos botões/labels têm chaves em `data/locale/pt-BR.ini` e `data/locale/en-US.ini`, e botões compactos usam `make_dock_icon()` + `min-width: 0px`.

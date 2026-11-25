@@ -58,7 +58,8 @@ struct sm_probe_job_t {
 
 std::string build_cache_key(const std::string &file_path, int64_t trim_in_ms)
 {
-	return sm_playlist_normalize_path_key(file_path) + "|" + std::to_string(std::max<int64_t>(0, trim_in_ms));
+	(void)trim_in_ms;
+	return sm_playlist_normalize_path_key(file_path);
 }
 
 int64_t current_unix_seconds()
@@ -135,6 +136,8 @@ QImage hbitmap_to_qimage(HBITMAP hbmp)
 	bmi.bmiHeader.biCompression = BI_RGB;
 
 	QImage img(w, h, QImage::Format_ARGB32);
+	if (img.isNull())
+		return {};
 	img.fill(Qt::black);
 
 	HDC hdc = GetDC(nullptr);
@@ -454,7 +457,8 @@ size_t sm_probe_disk_cache_prune(const std::string &cache_dir_utf8, size_t max_e
 	for (const auto &it : std::filesystem::directory_iterator(dir_path, ec)) {
 		if (ec)
 			break;
-		if (!it.is_regular_file(ec) || ec)
+		std::error_code entry_ec;
+		if (!it.is_regular_file(entry_ec) || entry_ec)
 			continue;
 		const std::filesystem::path p = it.path();
 		if (p.extension() != ".meta")
@@ -479,8 +483,9 @@ size_t sm_probe_disk_cache_prune(const std::string &cache_dir_utf8, size_t max_e
 	const size_t to_remove = entries.size() - max_entries;
 	size_t removed = 0;
 	for (size_t i = 0; i < to_remove; ++i) {
-		std::filesystem::remove(dir_path / (entries[i].stem + ".meta"), ec);
-		std::filesystem::remove(dir_path / (entries[i].stem + ".png"), ec);
+		std::error_code rm_ec;
+		std::filesystem::remove(dir_path / (entries[i].stem + ".meta"), rm_ec);
+		std::filesystem::remove(dir_path / (entries[i].stem + ".png"), rm_ec);
 		++removed;
 	}
 	return removed;
@@ -498,13 +503,16 @@ void sm_probe_disk_cache_clear(const std::string &cache_dir_utf8)
 		if (ec)
 			break;
 		const std::filesystem::path ext = it.path().extension();
-		if (ext == ".meta" || ext == ".png")
-			std::filesystem::remove(it.path(), ec);
+		if (ext == ".meta" || ext == ".png") {
+			std::error_code rm_ec;
+			std::filesystem::remove(it.path(), rm_ec);
+		}
 	}
 }
 
 struct sm_media_probe_cache_t::impl_t {
 	mutable std::mutex mutex;
+	std::mutex disk_mutex;
 	std::condition_variable cv;
 	std::unordered_map<std::string, sm_media_probe_result_t> cache;
 	std::unordered_map<std::string, int64_t> duration_by_path;
@@ -513,6 +521,7 @@ struct sm_media_probe_cache_t::impl_t {
 	std::deque<sm_probe_job_t> queue;
 	std::string disk_cache_dir;
 	uint32_t disk_writes_since_prune = 0;
+	uint64_t invalidation_epoch = 0;
 	std::atomic<uint64_t> revision{0};
 	bool stop_requested = false;
 	bool worker_started = false;
@@ -534,6 +543,7 @@ struct sm_media_probe_cache_t::impl_t {
 		for (;;) {
 			sm_probe_job_t job;
 			std::string cache_dir_copy;
+			uint64_t job_epoch = 0;
 			{
 				std::unique_lock<std::mutex> lock(mutex);
 				cv.wait(lock, [this]() { return stop_requested || !queue.empty(); });
@@ -542,17 +552,21 @@ struct sm_media_probe_cache_t::impl_t {
 				job = std::move(queue.front());
 				queue.pop_front();
 				cache_dir_copy = disk_cache_dir;
+				job_epoch = invalidation_epoch;
 			}
 
-			sm_media_probe_result_t result = probe_media_file(
-				job.file_path, job.trim_in_ms, job.need_thumbnail, cache_dir_copy,
-				disk_writes_since_prune);
+			sm_media_probe_result_t result;
+			{
+				std::lock_guard<std::mutex> dlock(disk_mutex);
+				result = probe_media_file(job.file_path, job.trim_in_ms, job.need_thumbnail,
+							  cache_dir_copy, disk_writes_since_prune);
+			}
 			const std::string norm_path = sm_playlist_normalize_path_key(job.file_path);
 
 			{
 				std::lock_guard<std::mutex> lock(mutex);
 				queued_keys.erase(job.cache_key);
-				if (!stop_requested) {
+				if (!stop_requested && job_epoch == invalidation_epoch) {
 					bool changed = true;
 					auto existing = cache.find(job.cache_key);
 					if (existing != cache.end()) {
@@ -569,7 +583,10 @@ struct sm_media_probe_cache_t::impl_t {
 						const bool thumb_changed = false;
 #endif
 						changed = (prev.state != result.state ||
-							   prev.duration_ms != result.duration_ms || thumb_changed);
+							   prev.duration_ms != result.duration_ms ||
+							   prev.video_width != result.video_width ||
+							   prev.video_height != result.video_height ||
+							   prev.fps_x100 != result.fps_x100 || thumb_changed);
 					}
 					cache[job.cache_key] = std::move(result);
 					state_by_path[norm_path] = cache[job.cache_key].state;
@@ -682,6 +699,7 @@ void sm_media_probe_cache_t::invalidate_all()
 	std::string cache_dir_copy;
 	{
 		std::lock_guard<std::mutex> lock(impl_->mutex);
+		++impl_->invalidation_epoch;
 		impl_->cache.clear();
 		impl_->duration_by_path.clear();
 		impl_->state_by_path.clear();
@@ -690,8 +708,10 @@ void sm_media_probe_cache_t::invalidate_all()
 		cache_dir_copy = impl_->disk_cache_dir;
 		impl_->revision.fetch_add(1, std::memory_order_relaxed);
 	}
-	if (!cache_dir_copy.empty())
+	if (!cache_dir_copy.empty()) {
+		std::lock_guard<std::mutex> dlock(impl_->disk_mutex);
 		sm_probe_disk_cache_clear(cache_dir_copy);
+	}
 }
 
 void sm_media_probe_cache_t::shutdown()

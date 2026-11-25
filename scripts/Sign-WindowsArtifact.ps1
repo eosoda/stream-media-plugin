@@ -38,9 +38,25 @@ try {
     [System.IO.File]::WriteAllBytes($tempPfx, $bytes)
 
     Write-Host "[Sign] Assinando '$Path'..."
-    & $signtool sign /f $tempPfx /p $certPassword /fd SHA256 /tr 'http://timestamp.digicert.com' /td SHA256 $Path
-    if ($LASTEXITCODE -ne 0) {
-        throw "signtool falhou com codigo $LASTEXITCODE para '$Path'."
+    $tsaServers = @(
+        'https://timestamp.digicert.com',
+        'https://timestamp.sectigo.com'
+    )
+    $signed = $false
+    foreach ($tsa in $tsaServers) {
+        for ($attempt = 1; $attempt -le 2; $attempt++) {
+            & $signtool sign /f $tempPfx /p $certPassword /fd SHA256 /tr $tsa /td SHA256 $Path
+            if ($LASTEXITCODE -eq 0) {
+                $signed = $true
+                break
+            }
+            Write-Warning "[Sign] Tentativa $attempt com TSA '$tsa' falhou (codigo $LASTEXITCODE); aguardando retry..."
+            Start-Sleep -Seconds 2
+        }
+        if ($signed) { break }
+    }
+    if (-not $signed) {
+        throw "signtool falhou em todos os servidores TSA para '$Path'."
     }
     Write-Host "[Sign] Assinado com sucesso: '$Path'"
 } finally {

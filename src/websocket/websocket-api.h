@@ -10,10 +10,12 @@ Copyright (C) 2026 StreamMedia Contributors
 #include "settings/settings.h"
 #include "video/video-engine.h"
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -290,8 +292,9 @@ public:
 private:
 	sm_ws_target_t *resolve_target_locked(const sm_ws_request_t &req) const;
 
-	mutable std::mutex mutex_;
+	mutable std::shared_mutex instances_mutex_;
 	std::unordered_map<std::string, sm_ws_target_t *> instances_;
+	mutable std::mutex sink_mutex_;
 	std::function<void(const sm_ws_event_t &)> event_sink_;
 };
 

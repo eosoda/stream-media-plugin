@@ -586,10 +586,10 @@
 
   function handleTemplateEvent(detail) {
     if (!detail || typeof detail !== "object") return;
-    if (typeof detail.revision === "number" && detail.revision === lastRevision) {
-      return;
-    }
     if (typeof detail.revision === "number") {
+      if (detail.revision > 1 && detail.revision <= lastRevision) {
+        return;
+      }
       lastRevision = detail.revision;
     }
 

@@ -307,6 +307,29 @@ obs_source_t *sm_video_engine_t::fading_child_source() const
 	return nullptr;
 }
 
+sm_video_render_snapshot_t sm_video_engine_t::capture_render_snapshot() const
+{
+	std::lock_guard<std::recursive_mutex> lock(mutex_);
+	sm_video_render_snapshot_t snap;
+	obs_source_t *active_src = slot_source_locked(active_slot_);
+	if (active_src) {
+		snap.video_child = obs_source_get_ref(active_src);
+		snap.video_width = obs_source_get_width(active_src);
+		snap.video_height = obs_source_get_height(active_src);
+	}
+	obs_source_t *fading_src = slot_source_locked(fading_slot_);
+	if (fading_src && transition_alpha_ < 1.0f) {
+		snap.fading_child = obs_source_get_ref(fading_src);
+		snap.fading_width = obs_source_get_width(fading_src);
+		snap.fading_height = obs_source_get_height(fading_src);
+	}
+	snap.fading_scale_mode = fading_scale_mode_;
+	snap.transition_alpha = transition_alpha_;
+	snap.transition_type = active_transition_type_;
+	snap.state = query_obs_state_locked();
+	return snap;
+}
+
 void sm_video_engine_t::enum_child_sources(obs_source_t *owner, obs_source_enum_proc_t callback, void *param) const
 {
 	obs_source_t *refs[4]{nullptr, nullptr, nullptr, nullptr};
@@ -344,12 +367,18 @@ bool sm_video_engine_t::on_owner_activate(bool active)
 			return false;
 		const bool was_active = owner_active_;
 		owner_active_ = active;
-		children[0] = slots_[0];
-		children[1] = slots_[1];
-		children[2] = image_slots_[0];
-		children[3] = image_slots_[1];
-		active_video_child = slot_is_image_[active_slot_] ? nullptr : slots_[active_slot_];
-		owner = owner_;
+		if (slots_[0])
+			children[0] = obs_source_get_ref(slots_[0]);
+		if (slots_[1])
+			children[1] = obs_source_get_ref(slots_[1]);
+		if (image_slots_[0])
+			children[2] = obs_source_get_ref(image_slots_[0]);
+		if (image_slots_[1])
+			children[3] = obs_source_get_ref(image_slots_[1]);
+		if (!slot_is_image_[active_slot_] && slots_[active_slot_])
+			active_video_child = obs_source_get_ref(slots_[active_slot_]);
+		if (owner_)
+			owner = obs_source_get_ref(owner_);
 		restart_on_act = settings_.restart_on_activate;
 		autoplay = settings_.autoplay;
 		if (active && restart_on_act) {
@@ -390,6 +419,13 @@ bool sm_video_engine_t::on_owner_activate(bool active)
 		}
 		if (active && active_video_child && restart_on_act && autoplay)
 			obs_source_media_restart(active_video_child);
+		obs_source_release(owner);
+	}
+	if (active_video_child)
+		obs_source_release(active_video_child);
+	for (obs_source_t *c : children) {
+		if (c)
+			obs_source_release(c);
 	}
 	if (should_auto_stop) {
 		stop();
@@ -413,10 +449,14 @@ bool sm_video_engine_t::on_owner_show(bool showing)
 			return false;
 		const bool was_showing = owner_showing_;
 		owner_showing_ = showing;
-		children[0] = slots_[0];
-		children[1] = slots_[1];
-		children[2] = image_slots_[0];
-		children[3] = image_slots_[1];
+		if (slots_[0])
+			children[0] = obs_source_get_ref(slots_[0]);
+		if (slots_[1])
+			children[1] = obs_source_get_ref(slots_[1]);
+		if (image_slots_[0])
+			children[2] = obs_source_get_ref(image_slots_[0]);
+		if (image_slots_[1])
+			children[3] = obs_source_get_ref(image_slots_[1]);
 		if (was_showing && !showing) {
 			sm_scene_leave_action_t eff = scene_leave_action_;
 			if (eff == sm_scene_leave_action_t::SM_SCENE_LEAVE_INHERIT_GLOBAL) {
@@ -442,6 +482,7 @@ bool sm_video_engine_t::on_owner_show(bool showing)
 			obs_source_inc_showing(c);
 		else
 			obs_source_dec_showing(c);
+		obs_source_release(c);
 	}
 	if (should_auto_stop) {
 		stop();
@@ -528,8 +569,9 @@ void sm_video_engine_t::commit_pending_slot_locked()
 	if (!slot_is_image_[active_slot_] && seek_target > 0 && slots_[active_slot_]) {
 		obs_source_media_set_time(slots_[active_slot_], seek_target);
 		trim_initial_seek_done_ = true;
-		pending_start_seek_ms_ = -1;
 	}
+	pending_start_seek_ms_ = -1;
+	trim_ended_ = false;
 	if (slot_is_image_[active_slot_]) {
 		still_elapsed_ms_ = 0.0;
 		position_ms_ = 0;
@@ -555,6 +597,8 @@ void sm_video_engine_t::commit_pending_slot_locked()
 
 sm_playback_state_t sm_video_engine_t::query_obs_state_locked() const
 {
+	if (trim_ended_)
+		return sm_playback_state_t::SM_MEDIA_STATE_ENDED;
 	if (slot_is_image_[active_slot_])
 		return state_;
 	obs_source_t *c = slots_[active_slot_];
@@ -586,33 +630,37 @@ void sm_video_engine_t::on_obs_media_started(void *data, calldata_t *)
 	if (!ctx || !ctx->engine)
 		return;
 	auto *self = ctx->engine;
-	std::lock_guard<std::recursive_mutex> lock(self->mutex_);
-	if (ctx->slot == self->preloaded_slot_ && !self->preloaded_is_image_) {
-		if (self->slots_[ctx->slot]) {
-			if (self->preloaded_trim_in_ms_ > 0)
-				obs_source_media_set_time(self->slots_[ctx->slot], self->preloaded_trim_in_ms_);
-			obs_source_media_play_pause(self->slots_[ctx->slot], true);
+	state_change_dispatch_t sc;
+	{
+		std::lock_guard<std::recursive_mutex> lock(self->mutex_);
+		if (ctx->slot == self->preloaded_slot_ && !self->preloaded_is_image_) {
+			if (self->slots_[ctx->slot]) {
+				if (self->preloaded_trim_in_ms_ > 0)
+					obs_source_media_set_time(self->slots_[ctx->slot], self->preloaded_trim_in_ms_);
+				obs_source_media_play_pause(self->slots_[ctx->slot], true);
+			}
+			return;
 		}
-		return;
-	}
-	if (ctx->slot == self->pending_slot_ && !self->slot_is_image_[ctx->slot]) {
-		if (self->slots_[ctx->slot] && obs_source_get_width(self->slots_[ctx->slot]) > 0)
-			self->commit_pending_slot_locked();
-		return;
-	}
-	if (ctx->slot != self->active_slot_ || self->slot_is_image_[self->active_slot_])
-		return;
-	self->manual_stop_pending_ = false;
-	self->restart_pending_ = false;
-	self->natural_end_fired_ = false;
-	const int64_t seek_target =
-		self->pending_start_seek_ms_ >= 0 ? self->pending_start_seek_ms_ : self->settings_.trim_in_ms;
-	if (seek_target > 0 && !self->trim_initial_seek_done_ && self->slots_[self->active_slot_]) {
-		obs_source_media_set_time(self->slots_[self->active_slot_], seek_target);
-		self->trim_initial_seek_done_ = true;
+		if (ctx->slot == self->pending_slot_ && !self->slot_is_image_[ctx->slot]) {
+			if (self->slots_[ctx->slot] && obs_source_get_width(self->slots_[ctx->slot]) > 0)
+				self->commit_pending_slot_locked();
+			return;
+		}
+		if (ctx->slot != self->active_slot_ || self->slot_is_image_[self->active_slot_])
+			return;
+		self->manual_stop_pending_ = false;
+		self->restart_pending_ = false;
+		self->natural_end_fired_ = false;
+		const int64_t seek_target =
+			self->pending_start_seek_ms_ >= 0 ? self->pending_start_seek_ms_ : self->settings_.trim_in_ms;
+		if (seek_target > 0 && !self->trim_initial_seek_done_ && self->slots_[self->active_slot_]) {
+			obs_source_media_set_time(self->slots_[self->active_slot_], seek_target);
+			self->trim_initial_seek_done_ = true;
+		}
 		self->pending_start_seek_ms_ = -1;
+		sc = self->prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
 	}
-	self->notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+	dispatch_state_change(sc);
 }
 
 void sm_video_engine_t::on_obs_media_play(void *data, calldata_t *)
@@ -621,12 +669,16 @@ void sm_video_engine_t::on_obs_media_play(void *data, calldata_t *)
 	if (!ctx || !ctx->engine)
 		return;
 	auto *self = ctx->engine;
-	std::lock_guard<std::recursive_mutex> lock(self->mutex_);
-	if (ctx->slot != self->active_slot_ || self->slot_is_image_[self->active_slot_])
-		return;
-	self->manual_stop_pending_ = false;
-	self->restart_pending_ = false;
-	self->notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+	state_change_dispatch_t sc;
+	{
+		std::lock_guard<std::recursive_mutex> lock(self->mutex_);
+		if (ctx->slot != self->active_slot_ || self->slot_is_image_[self->active_slot_])
+			return;
+		self->manual_stop_pending_ = false;
+		self->restart_pending_ = false;
+		sc = self->prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+	}
+	dispatch_state_change(sc);
 }
 
 void sm_video_engine_t::on_obs_media_pause(void *data, calldata_t *)
@@ -635,10 +687,14 @@ void sm_video_engine_t::on_obs_media_pause(void *data, calldata_t *)
 	if (!ctx || !ctx->engine)
 		return;
 	auto *self = ctx->engine;
-	std::lock_guard<std::recursive_mutex> lock(self->mutex_);
-	if (ctx->slot != self->active_slot_ || self->slot_is_image_[self->active_slot_])
-		return;
-	self->notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_PAUSED);
+	state_change_dispatch_t sc;
+	{
+		std::lock_guard<std::recursive_mutex> lock(self->mutex_);
+		if (ctx->slot != self->active_slot_ || self->slot_is_image_[self->active_slot_])
+			return;
+		sc = self->prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_PAUSED);
+	}
+	dispatch_state_change(sc);
 }
 
 void sm_video_engine_t::on_obs_media_restart(void *data, calldata_t *)
@@ -647,18 +703,22 @@ void sm_video_engine_t::on_obs_media_restart(void *data, calldata_t *)
 	if (!ctx || !ctx->engine)
 		return;
 	auto *self = ctx->engine;
-	std::lock_guard<std::recursive_mutex> lock(self->mutex_);
-	if (ctx->slot != self->active_slot_ || self->slot_is_image_[self->active_slot_])
-		return;
-	self->manual_stop_pending_ = false;
-	self->restart_pending_ = false;
-	self->natural_end_fired_ = false;
-	self->trim_initial_seek_done_ = false;
-	if (self->settings_.trim_in_ms > 0 && self->slots_[self->active_slot_]) {
-		obs_source_media_set_time(self->slots_[self->active_slot_], self->settings_.trim_in_ms);
-		self->trim_initial_seek_done_ = true;
+	state_change_dispatch_t sc;
+	{
+		std::lock_guard<std::recursive_mutex> lock(self->mutex_);
+		if (ctx->slot != self->active_slot_ || self->slot_is_image_[self->active_slot_])
+			return;
+		self->manual_stop_pending_ = false;
+		self->restart_pending_ = false;
+		self->natural_end_fired_ = false;
+		self->trim_initial_seek_done_ = false;
+		if (self->settings_.trim_in_ms > 0 && self->slots_[self->active_slot_]) {
+			obs_source_media_set_time(self->slots_[self->active_slot_], self->settings_.trim_in_ms);
+			self->trim_initial_seek_done_ = true;
+		}
+		sc = self->prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
 	}
-	self->notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+	dispatch_state_change(sc);
 }
 
 void sm_video_engine_t::on_obs_media_stopped(void *data, calldata_t *)
@@ -667,10 +727,14 @@ void sm_video_engine_t::on_obs_media_stopped(void *data, calldata_t *)
 	if (!ctx || !ctx->engine)
 		return;
 	auto *self = ctx->engine;
-	std::lock_guard<std::recursive_mutex> lock(self->mutex_);
-	if (ctx->slot != self->active_slot_ || self->slot_is_image_[self->active_slot_])
-		return;
-	self->notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
+	state_change_dispatch_t sc;
+	{
+		std::lock_guard<std::recursive_mutex> lock(self->mutex_);
+		if (ctx->slot != self->active_slot_ || self->slot_is_image_[self->active_slot_])
+			return;
+		sc = self->prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
+	}
+	dispatch_state_change(sc);
 }
 
 void sm_video_engine_t::on_obs_media_ended(void *data, calldata_t *)
@@ -951,9 +1015,14 @@ void sm_video_engine_t::tick(float seconds)
 						obs_source_media_set_time(active_src, trim.effective_start_ms);
 #endif
 				} else if (trim.should_end_at_out && !natural_end_fired_) {
+					trim_ended_ = true;
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-					if (active_src)
-						obs_source_media_play_pause(active_src, true);
+					if (active_src) {
+						if (settings_.end_behavior == sm_end_behavior_t::SM_END_CLEAR_SCREEN)
+							obs_source_media_stop(active_src);
+						else
+							obs_source_media_play_pause(active_src, true);
+					}
 #endif
 					trigger_natural_end = true;
 				}
@@ -971,6 +1040,8 @@ void sm_video_engine_t::apply_settings(const sm_video_settings_t &settings)
 	sm_scale_mode_t prev_scale = sm_scale_mode_t::SM_SCALE_FIT;
 	bool file_changed = false;
 	sm_video_validation_t validation{true, ""};
+	state_change_dispatch_t sc;
+	std::function<void(const std::string &)> err_cb;
 
 	{
 		std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -993,6 +1064,7 @@ void sm_video_engine_t::apply_settings(const sm_video_settings_t &settings)
 			manual_stop_pending_ = false;
 			restart_pending_ = false;
 			natural_end_fired_ = false;
+			trim_ended_ = false;
 			trim_initial_seek_done_ = false;
 			still_elapsed_ms_ = 0.0;
 			position_ms_ = next_is_image ? 0 : settings_.trim_in_ms;
@@ -1003,13 +1075,14 @@ void sm_video_engine_t::apply_settings(const sm_video_settings_t &settings)
 				validation = sm_video_validate_media_file(settings_.file_path, check_disk_exists_);
 				if (!validation.valid) {
 					last_error_ = validation.error_message;
-					notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_ERROR,
-								    validation.error_message);
+					sc = prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_ERROR,
+									 validation.error_message);
+					err_cb = callbacks_.on_error;
 				} else {
 					last_error_.clear();
-					notify_state_changed_locked(settings_.autoplay
-									    ? sm_playback_state_t::SM_MEDIA_STATE_PLAYING
-									    : sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
+					sc = prepare_state_change_locked(
+						settings_.autoplay ? sm_playback_state_t::SM_MEDIA_STATE_PLAYING
+								   : sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
 				}
 			} else {
 				last_error_.clear();
@@ -1020,7 +1093,7 @@ void sm_video_engine_t::apply_settings(const sm_video_settings_t &settings)
 				height_ = 0;
 				slot_is_image_[active_slot_] = false;
 				active_is_image_atomic_.store(false, std::memory_order_relaxed);
-				notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_NONE);
+				sc = prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_NONE);
 			}
 		} else if (next_is_image) {
 			duration_ms_ = settings_.still_duration_ms;
@@ -1035,6 +1108,13 @@ void sm_video_engine_t::apply_settings(const sm_video_settings_t &settings)
 			settings_.autoplay && cur && next_target_src && obs_source_get_width(cur) > 0;
 
 		if (can_double_buffer) {
+			if (fading_slot_ == next_slot) {
+				// Rapid switch during an active crossfade: end previous fade before reusing next_slot
+				fading_slot_ = -1;
+				transition_alpha_ = 1.0f;
+				transition_duration_ms_ = 0;
+				transition_elapsed_ms_ = 0.0;
+			}
 			const bool hit_preload = (preloaded_slot_ == next_slot && preloaded_is_image_ == next_is_image &&
 						  preloaded_file_path_ == settings_.file_path &&
 						  (next_is_image || preloaded_speed_percent_ == settings_.speed_percent));
@@ -1141,8 +1221,9 @@ void sm_video_engine_t::apply_settings(const sm_video_settings_t &settings)
 #endif
 	}
 
-	if (file_changed && !validation.valid && callbacks_.on_error)
-		callbacks_.on_error(validation.error_message);
+	dispatch_state_change(sc);
+	if (file_changed && !validation.valid && err_cb)
+		err_cb(validation.error_message);
 }
 
 bool sm_video_engine_t::set_file(const std::string &file_path)
@@ -1234,185 +1315,239 @@ std::string sm_video_engine_t::preloaded_file_path() const
 
 bool sm_video_engine_t::play()
 {
-	std::lock_guard<std::recursive_mutex> lock(mutex_);
-	if (settings_.file_path.empty()) {
-		last_error_ = "Nenhum arquivo de mídia configurado.";
-		if (callbacks_.on_error)
-			callbacks_.on_error(last_error_);
-		return false;
-	}
-	const sm_video_validation_t validation = sm_video_validate_media_file(settings_.file_path, check_disk_exists_);
-	if (!validation.valid) {
-		last_error_ = validation.error_message;
-		notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_ERROR, last_error_);
-		if (callbacks_.on_error)
-			callbacks_.on_error(last_error_);
-		return false;
-	}
+	state_change_dispatch_t sc;
+	std::function<void(const std::string &)> err_cb;
+	std::string err_msg;
+	bool ok = true;
 
-	const bool is_img = (settings_.item_type == sm_item_type_t::SM_ITEM_IMAGE ||
-			     sm_is_supported_image_extension(settings_.file_path));
-	manual_stop_pending_ = false;
-	restart_pending_ = false;
-	natural_end_fired_ = false;
-	last_error_.clear();
-
-	if (is_img) {
-		slot_is_image_[active_slot_] = true;
-		active_is_image_atomic_.store(true, std::memory_order_relaxed);
-		duration_ms_ = std::max<int64_t>(0, settings_.still_duration_ms);
-		if (state_ == sm_playback_state_t::SM_MEDIA_STATE_STOPPED ||
-		    state_ == sm_playback_state_t::SM_MEDIA_STATE_ENDED ||
-		    state_ == sm_playback_state_t::SM_MEDIA_STATE_NONE) {
-			still_elapsed_ms_ = 0.0;
-			position_ms_ = 0;
-		}
-#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-		if (slots_[active_slot_])
-			obs_source_media_stop(slots_[active_slot_]);
-		if (image_slot_loaded_file_[active_slot_] != settings_.file_path)
-			sync_image_slot_settings_locked(active_slot_, settings_.file_path);
-#endif
-		notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
-		return true;
-	}
-
-#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	slot_is_image_[active_slot_] = false;
-	active_is_image_atomic_.store(false, std::memory_order_relaxed);
-	if (obs_source_t *c = slots_[active_slot_]) {
-		if (slot_loaded_file_[active_slot_] != settings_.file_path) {
-			sync_obs_slot_settings_locked(c, settings_);
-			trim_initial_seek_done_ = false;
-			if (settings_.trim_in_ms > 0) {
-				obs_source_media_set_time(c, settings_.trim_in_ms);
-				trim_initial_seek_done_ = true;
-			}
+	{
+		std::lock_guard<std::recursive_mutex> lock(mutex_);
+		if (settings_.file_path.empty()) {
+			last_error_ = "Nenhum arquivo de mídia configurado.";
+			err_cb = callbacks_.on_error;
+			err_msg = last_error_;
+			ok = false;
 		} else {
-			const sm_playback_state_t cur = query_obs_state_locked();
-			if (cur == sm_playback_state_t::SM_MEDIA_STATE_PAUSED)
-				obs_source_media_play_pause(c, false);
-			else if (cur == sm_playback_state_t::SM_MEDIA_STATE_STOPPED ||
-				 cur == sm_playback_state_t::SM_MEDIA_STATE_ENDED ||
-				 cur == sm_playback_state_t::SM_MEDIA_STATE_NONE) {
-				trim_initial_seek_done_ = false;
-				obs_source_media_restart(c);
-				if (settings_.trim_in_ms > 0) {
-					obs_source_media_set_time(c, settings_.trim_in_ms);
-					trim_initial_seek_done_ = true;
-				}
+			const sm_video_validation_t validation =
+				sm_video_validate_media_file(settings_.file_path, check_disk_exists_);
+			if (!validation.valid) {
+				last_error_ = validation.error_message;
+				sc = prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_ERROR,
+								 last_error_);
+				err_cb = callbacks_.on_error;
+				err_msg = last_error_;
+				ok = false;
 			} else {
-				obs_source_media_play_pause(c, false);
+				manual_stop_pending_ = false;
+				restart_pending_ = false;
+				natural_end_fired_ = false;
+				trim_ended_ = false;
+				last_error_.clear();
+
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+				// Preserve active_slot_ when double-buffer is loading the next item in pending_slot_
+				if (pending_slot_ >= 0) {
+					sc = prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+				} else
+#endif
+				{
+					const bool is_img = (settings_.item_type == sm_item_type_t::SM_ITEM_IMAGE ||
+							     sm_is_supported_image_extension(settings_.file_path));
+					if (is_img) {
+						slot_is_image_[active_slot_] = true;
+						active_is_image_atomic_.store(true, std::memory_order_relaxed);
+						duration_ms_ = std::max<int64_t>(0, settings_.still_duration_ms);
+						if (state_ == sm_playback_state_t::SM_MEDIA_STATE_STOPPED ||
+						    state_ == sm_playback_state_t::SM_MEDIA_STATE_ENDED ||
+						    state_ == sm_playback_state_t::SM_MEDIA_STATE_NONE) {
+							still_elapsed_ms_ = 0.0;
+							position_ms_ = 0;
+						}
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+						if (slots_[active_slot_])
+							obs_source_media_stop(slots_[active_slot_]);
+						if (image_slot_loaded_file_[active_slot_] != settings_.file_path)
+							sync_image_slot_settings_locked(active_slot_,
+											settings_.file_path);
+#endif
+						sc = prepare_state_change_locked(
+							sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+					} else {
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+						slot_is_image_[active_slot_] = false;
+						active_is_image_atomic_.store(false, std::memory_order_relaxed);
+						if (obs_source_t *c = slots_[active_slot_]) {
+							if (slot_loaded_file_[active_slot_] != settings_.file_path) {
+								sync_obs_slot_settings_locked(c, settings_);
+								trim_initial_seek_done_ = false;
+								if (settings_.trim_in_ms > 0) {
+									obs_source_media_set_time(c,
+												  settings_.trim_in_ms);
+									trim_initial_seek_done_ = true;
+								}
+							} else {
+								const sm_playback_state_t cur =
+									query_obs_state_locked();
+								if (cur == sm_playback_state_t::SM_MEDIA_STATE_PAUSED)
+									obs_source_media_play_pause(c, false);
+								else if (cur == sm_playback_state_t::
+											SM_MEDIA_STATE_STOPPED ||
+									 cur == sm_playback_state_t::
+											SM_MEDIA_STATE_ENDED ||
+									 cur == sm_playback_state_t::
+											SM_MEDIA_STATE_NONE) {
+									trim_initial_seek_done_ = false;
+									obs_source_media_restart(c);
+									if (settings_.trim_in_ms > 0) {
+										obs_source_media_set_time(
+											c, settings_.trim_in_ms);
+										trim_initial_seek_done_ = true;
+									}
+								} else {
+									obs_source_media_play_pause(c, false);
+								}
+							}
+						}
+#endif
+						sc = prepare_state_change_locked(
+							sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+					}
+				}
 			}
 		}
 	}
-#endif
-	notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
-	return true;
+
+	dispatch_state_change(sc);
+	if (!ok && err_cb)
+		err_cb(err_msg);
+	return ok;
 }
 
 bool sm_video_engine_t::pause()
 {
-	std::lock_guard<std::recursive_mutex> lock(mutex_);
-	if (settings_.file_path.empty())
-		return false;
-	manual_stop_pending_ = false;
+	state_change_dispatch_t sc;
+	{
+		std::lock_guard<std::recursive_mutex> lock(mutex_);
+		if (settings_.file_path.empty())
+			return false;
+		manual_stop_pending_ = false;
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	if (!slot_is_image_[active_slot_]) {
-		if (obs_source_t *c = slots_[active_slot_])
-			obs_source_media_play_pause(c, true);
-	}
+		if (!slot_is_image_[active_slot_]) {
+			if (obs_source_t *c = slots_[active_slot_])
+				obs_source_media_play_pause(c, true);
+		}
 #endif
-	notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_PAUSED);
+		sc = prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_PAUSED);
+	}
+	dispatch_state_change(sc);
 	return true;
 }
 
 bool sm_video_engine_t::stop()
 {
-	std::lock_guard<std::recursive_mutex> lock(mutex_);
-	if (settings_.file_path.empty())
-		return false;
-	manual_stop_pending_ = true;
-	restart_pending_ = false;
-	trim_initial_seek_done_ = false;
-	still_elapsed_ms_ = 0.0;
-	position_ms_ = slot_is_image_[active_slot_] ? 0 : settings_.trim_in_ms;
-	fading_slot_ = -1;
-	pending_slot_ = -1;
-	preloaded_slot_ = -1;
-	preloaded_is_image_ = false;
-	preloaded_file_path_.clear();
-	transition_alpha_ = 1.0f;
+	state_change_dispatch_t sc;
+	{
+		std::lock_guard<std::recursive_mutex> lock(mutex_);
+		if (settings_.file_path.empty())
+			return false;
+		manual_stop_pending_ = true;
+		restart_pending_ = false;
+		trim_ended_ = false;
+		trim_initial_seek_done_ = false;
+		still_elapsed_ms_ = 0.0;
+		position_ms_ = slot_is_image_[active_slot_] ? 0 : settings_.trim_in_ms;
+		fading_slot_ = -1;
+		pending_slot_ = -1;
+		preloaded_slot_ = -1;
+		preloaded_is_image_ = false;
+		preloaded_file_path_.clear();
+		transition_alpha_ = 1.0f;
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	for (obs_source_t *c : slots_) {
-		if (c)
-			obs_source_media_stop(c);
-	}
+		for (obs_source_t *c : slots_) {
+			if (c)
+				obs_source_media_stop(c);
+		}
 #endif
-	notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
+		sc = prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
+	}
+	dispatch_state_change(sc);
 	return true;
 }
 
 bool sm_video_engine_t::restart()
 {
-	std::lock_guard<std::recursive_mutex> lock(mutex_);
-	if (settings_.file_path.empty())
-		return false;
-	const sm_video_validation_t validation = sm_video_validate_media_file(settings_.file_path, check_disk_exists_);
-	if (!validation.valid) {
-		last_error_ = validation.error_message;
-		notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_ERROR, last_error_);
-		if (callbacks_.on_error)
-			callbacks_.on_error(last_error_);
-		return false;
-	}
-	const bool is_img = (settings_.item_type == sm_item_type_t::SM_ITEM_IMAGE ||
-			     sm_is_supported_image_extension(settings_.file_path));
-	manual_stop_pending_ = false;
-	restart_pending_ = true;
-	natural_end_fired_ = false;
-	trim_initial_seek_done_ = false;
-	still_elapsed_ms_ = 0.0;
-	position_ms_ = is_img ? 0 : settings_.trim_in_ms;
-	last_error_.clear();
+	state_change_dispatch_t sc;
+	std::function<void(const std::string &)> err_cb;
+	std::string err_msg;
+	bool ok = true;
 
-	if (is_img) {
-		slot_is_image_[active_slot_] = true;
-		active_is_image_atomic_.store(true, std::memory_order_relaxed);
-		duration_ms_ = std::max<int64_t>(0, settings_.still_duration_ms);
-#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-		if (slots_[active_slot_])
-			obs_source_media_stop(slots_[active_slot_]);
-		if (image_slot_loaded_file_[active_slot_] != settings_.file_path)
-			sync_image_slot_settings_locked(active_slot_, settings_.file_path);
-#endif
-		notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
-		restart_pending_ = false;
-		return true;
-	}
-
-#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	slot_is_image_[active_slot_] = false;
-	active_is_image_atomic_.store(false, std::memory_order_relaxed);
-	if (obs_source_t *c = slots_[active_slot_]) {
-		if (slot_loaded_file_[active_slot_] != settings_.file_path) {
-			sync_obs_slot_settings_locked(c, settings_);
+	{
+		std::lock_guard<std::recursive_mutex> lock(mutex_);
+		if (settings_.file_path.empty())
+			return false;
+		const sm_video_validation_t validation =
+			sm_video_validate_media_file(settings_.file_path, check_disk_exists_);
+		if (!validation.valid) {
+			last_error_ = validation.error_message;
+			sc = prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_ERROR, last_error_);
+			err_cb = callbacks_.on_error;
+			err_msg = last_error_;
+			ok = false;
 		} else {
-			obs_source_media_restart(c);
-		}
-		const int64_t seek_target =
-			pending_start_seek_ms_ >= 0 ? pending_start_seek_ms_ : settings_.trim_in_ms;
-		if (seek_target > 0) {
-			obs_source_media_set_time(c, seek_target);
-			position_ms_ = seek_target;
-			trim_initial_seek_done_ = true;
-			pending_start_seek_ms_ = -1;
+			const bool is_img = (settings_.item_type == sm_item_type_t::SM_ITEM_IMAGE ||
+					     sm_is_supported_image_extension(settings_.file_path));
+			manual_stop_pending_ = false;
+			restart_pending_ = true;
+			natural_end_fired_ = false;
+			trim_ended_ = false;
+			trim_initial_seek_done_ = false;
+			still_elapsed_ms_ = 0.0;
+			position_ms_ = is_img ? 0 : settings_.trim_in_ms;
+			last_error_.clear();
+
+			if (is_img) {
+				slot_is_image_[active_slot_] = true;
+				active_is_image_atomic_.store(true, std::memory_order_relaxed);
+				duration_ms_ = std::max<int64_t>(0, settings_.still_duration_ms);
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+				if (slots_[active_slot_])
+					obs_source_media_stop(slots_[active_slot_]);
+				if (image_slot_loaded_file_[active_slot_] != settings_.file_path)
+					sync_image_slot_settings_locked(active_slot_, settings_.file_path);
+#endif
+				sc = prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+				restart_pending_ = false;
+			} else {
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+				slot_is_image_[active_slot_] = false;
+				active_is_image_atomic_.store(false, std::memory_order_relaxed);
+				if (obs_source_t *c = slots_[active_slot_]) {
+					if (slot_loaded_file_[active_slot_] != settings_.file_path) {
+						sync_obs_slot_settings_locked(c, settings_);
+					} else {
+						obs_source_media_restart(c);
+					}
+					const int64_t seek_target = pending_start_seek_ms_ >= 0
+										    ? pending_start_seek_ms_
+										    : settings_.trim_in_ms;
+					if (seek_target > 0) {
+						obs_source_media_set_time(c, seek_target);
+						position_ms_ = seek_target;
+						trim_initial_seek_done_ = true;
+					}
+					pending_start_seek_ms_ = -1;
+				}
+#endif
+				sc = prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+				restart_pending_ = false;
+			}
 		}
 	}
-#endif
-	notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
-	restart_pending_ = false;
-	return true;
+
+	dispatch_state_change(sc);
+	if (!ok && err_cb)
+		err_cb(err_msg);
+	return ok;
 }
 
 bool sm_video_engine_t::seek(int64_t position_ms)
@@ -1435,6 +1570,7 @@ bool sm_video_engine_t::seek(int64_t position_ms)
 		clamped = std::min(clamped, dur);
 
 	position_ms_ = clamped;
+	trim_ended_ = false;
 	if (slot_is_image_[active_slot_])
 		still_elapsed_ms_ = static_cast<double>(clamped);
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
@@ -1665,20 +1801,32 @@ void sm_video_engine_t::simulate_natural_end_for_test()
 	handle_media_ended_event();
 }
 
-void sm_video_engine_t::notify_state_changed_locked(sm_playback_state_t new_state, const std::string &err)
+sm_video_engine_t::state_change_dispatch_t sm_video_engine_t::prepare_state_change_locked(sm_playback_state_t new_state,
+											  const std::string &err)
 {
 	state_ = new_state;
 	if (!err.empty())
 		last_error_ = err;
 
+	state_change_dispatch_t d;
 	if (callbacks_.on_state_changed) {
-		const sm_video_status_t st = build_status_snapshot_locked();
-		callbacks_.on_state_changed(new_state, st);
+		d.cb = callbacks_.on_state_changed;
+		d.state = new_state;
+		d.snapshot = build_status_snapshot_locked();
+		d.pending = true;
 	}
+	return d;
+}
+
+void sm_video_engine_t::dispatch_state_change(const state_change_dispatch_t &d)
+{
+	if (d.pending && d.cb)
+		d.cb(d.state, d.snapshot);
 }
 
 void sm_video_engine_t::handle_media_ended_event()
 {
+	state_change_dispatch_t sc;
 	std::function<void(const sm_video_status_t &)> end_cb;
 	sm_video_status_t snapshot;
 	bool should_notify_end = false;
@@ -1700,15 +1848,15 @@ void sm_video_engine_t::handle_media_ended_event()
 			still_elapsed_ms_ = 0.0;
 			position_ms_ = slot_is_image_[active_slot_] ? 0 : settings_.trim_in_ms;
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-			if (!slot_is_image_[active_slot_]) {
-				restart_src = slots_[active_slot_];
+			if (!slot_is_image_[active_slot_] && slots_[active_slot_]) {
+				restart_src = obs_source_get_ref(slots_[active_slot_]);
 				restart_trim_in = settings_.trim_in_ms;
 			}
 #endif
-			notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+			sc = prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
 			should_restart_loop = true;
 		} else {
-			notify_state_changed_locked(sm_playback_state_t::SM_MEDIA_STATE_ENDED);
+			sc = prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_ENDED);
 
 			if (!manual_stop_pending_ && !restart_pending_ && !natural_end_fired_ &&
 			    state_ == sm_playback_state_t::SM_MEDIA_STATE_ENDED) {
@@ -1720,12 +1868,15 @@ void sm_video_engine_t::handle_media_ended_event()
 		}
 	}
 
+	dispatch_state_change(sc);
+
 	if (should_restart_loop) {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 		if (restart_src) {
 			obs_source_media_restart(restart_src);
 			if (restart_trim_in > 0)
 				obs_source_media_set_time(restart_src, restart_trim_in);
+			obs_source_release(restart_src);
 		}
 #endif
 		return;

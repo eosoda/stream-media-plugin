@@ -96,8 +96,8 @@ public:
 	void on_restarting();
 
 	// Evaluates whether streaming should be stopped on natural end and invokes stop_fn at most once.
-	// Never touches local recordings.
-	bool on_natural_video_end();
+	// Never touches local recordings. Pass force_option_enabled = true for block-level SM_BLOCK_END_STOP_STREAM.
+	bool on_natural_video_end(bool force_option_enabled = false);
 
 	bool has_triggered_for_current_playback() const;
 

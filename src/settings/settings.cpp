@@ -7,6 +7,7 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -125,17 +126,56 @@ bool parse_json_string_at(const std::string &s, size_t &pos, std::string *out)
 			case 't':
 				result.push_back('\t');
 				break;
-			case 'u':
-				if (pos + 4 <= s.size()) {
-					try {
-						const unsigned long code = std::stoul(s.substr(pos, 4), nullptr, 16);
-						if (code < 0x80)
-							result.push_back(static_cast<char>(code));
-					} catch (...) {
+			case 'u': {
+				auto parse_hex4 = [&](size_t at, uint32_t *out_cp) -> bool {
+					if (at + 4 > s.size())
+						return false;
+					uint32_t v = 0;
+					for (size_t k = 0; k < 4; ++k) {
+						const char hc = s[at + k];
+						uint32_t d = 0;
+						if (hc >= '0' && hc <= '9')
+							d = static_cast<uint32_t>(hc - '0');
+						else if (hc >= 'a' && hc <= 'f')
+							d = static_cast<uint32_t>(10 + (hc - 'a'));
+						else if (hc >= 'A' && hc <= 'F')
+							d = static_cast<uint32_t>(10 + (hc - 'A'));
+						else
+							return false;
+						v = (v << 4) | d;
 					}
-					pos += 4;
+					*out_cp = v;
+					return true;
+				};
+				uint32_t cp = 0;
+				if (!parse_hex4(pos, &cp))
+					return false;
+				pos += 4;
+				if (cp >= 0xD800u && cp <= 0xDBFFu) {
+					uint32_t lo = 0;
+					if (pos + 6 <= s.size() && s[pos] == '\\' && s[pos + 1] == 'u' &&
+					    parse_hex4(pos + 2, &lo) && lo >= 0xDC00u && lo <= 0xDFFFu) {
+						pos += 6;
+						cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+					}
+				}
+				if (cp < 0x80u) {
+					result.push_back(static_cast<char>(cp));
+				} else if (cp < 0x800u) {
+					result.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+					result.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+				} else if (cp < 0x10000u) {
+					result.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+					result.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+					result.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+				} else {
+					result.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+					result.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+					result.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+					result.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
 				}
 				break;
+			}
 			default:
 				result.push_back(esc);
 				break;
@@ -1111,15 +1151,43 @@ bool sm_playlist_deserialize_json(const std::string &json, std::vector<sm_playli
 	return false;
 }
 
+namespace {
+
+bool write_text_file_atomic(const std::filesystem::path &target, const std::string &content)
+{
+	std::error_code ec;
+	const std::filesystem::path tmp = std::filesystem::path(target.native() + std::filesystem::path(".tmp").native());
+	{
+		std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+		if (!out.is_open())
+			return false;
+		out.write(content.data(), static_cast<std::streamsize>(content.size()));
+		out.flush();
+		if (!out.good()) {
+			out.close();
+			std::filesystem::remove(tmp, ec);
+			return false;
+		}
+	}
+	std::filesystem::rename(tmp, target, ec);
+	if (ec) {
+		// Fallback on Windows when target exists and rename reports EEXIST/EACCES
+		ec.clear();
+		std::filesystem::copy_file(tmp, target, std::filesystem::copy_options::overwrite_existing, ec);
+		std::error_code rm_ec;
+		std::filesystem::remove(tmp, rm_ec);
+		return !ec;
+	}
+	return true;
+}
+
+} // namespace
+
 bool sm_playlist_export_to_file(const std::string &path, const std::vector<sm_playlist_item_t> &items)
 {
 	if (path.empty())
 		return false;
-	std::ofstream out(sm_path_from_utf8(path), std::ios::trunc);
-	if (!out.is_open())
-		return false;
-	out << sm_playlist_serialize_json(items);
-	return out.good();
+	return write_text_file_atomic(sm_path_from_utf8(path), sm_playlist_serialize_json(items));
 }
 
 bool sm_playlist_import_from_file(const std::string &path, std::vector<sm_playlist_item_t> *out_items)
@@ -1135,22 +1203,32 @@ bool sm_playlist_import_from_file(const std::string &path, std::vector<sm_playli
 	if (!sm_playlist_deserialize_json(ss.str(), out_items))
 		return false;
 
-	// Resolve relative paths (e.g. from Portable Package / Collect Files) against manifest folder
+	// Resolve relative paths (e.g. from Portable Package / Collect Files) against manifest folder,
+	// rejecting path traversal attempts that escape base_dir or use root/drive-relative prefixes.
 	const std::filesystem::path base_dir = manifest_path.parent_path();
 	if (!base_dir.empty()) {
+		const std::filesystem::path base_norm = base_dir.lexically_normal();
+		auto resolve_safe_relative = [&base_norm](std::string &raw_path) {
+			if (raw_path.empty())
+				return;
+			const std::filesystem::path fp = sm_path_from_utf8(raw_path);
+			if (!fp.is_relative())
+				return;
+			if (fp.has_root_directory() || fp.has_root_name()) {
+				raw_path.clear();
+				return;
+			}
+			const std::filesystem::path resolved = (base_norm / fp).lexically_normal();
+			const std::filesystem::path rel = resolved.lexically_relative(base_norm);
+			if (rel.empty() || *rel.begin() == "..") {
+				raw_path.clear();
+				return;
+			}
+			raw_path = sm_path_to_utf8(resolved);
+		};
 		for (auto &it : *out_items) {
-			if (!it.file_path.empty()) {
-				const std::filesystem::path fp = sm_path_from_utf8(it.file_path);
-				if (fp.is_relative()) {
-					it.file_path = sm_path_to_utf8((base_dir / fp).lexically_normal());
-				}
-			}
-			if (!it.overlay_local_file.empty()) {
-				const std::filesystem::path op = sm_path_from_utf8(it.overlay_local_file);
-				if (op.is_relative()) {
-					it.overlay_local_file = sm_path_to_utf8((base_dir / op).lexically_normal());
-				}
-			}
+			resolve_safe_relative(it.file_path);
+			resolve_safe_relative(it.overlay_local_file);
 		}
 	}
 	return true;
@@ -1303,7 +1381,10 @@ int sm_playlist_register_package_templates(const std::string &json_file_path_utf
 	sm_global_config_t cfg = sm_global_config_get();
 	int registered = 0;
 	for (const auto &entry : std::filesystem::directory_iterator(templates_dir, ec)) {
-		if (ec || !entry.is_regular_file())
+		if (ec)
+			break;
+		std::error_code entry_ec;
+		if (!entry.is_regular_file(entry_ec) || entry_ec)
 			continue;
 		std::string ext = sm_path_to_utf8(entry.path().extension());
 		std::transform(ext.begin(), ext.end(), ext.begin(),
@@ -1765,6 +1846,8 @@ std::vector<sm_playlist_item_t> sm_block_instantiate_from_template(const sm_bloc
 	return out;
 }
 
+std::atomic<bool> g_audio_forward_browser_fast{false};
+
 sm_global_config_t sm_global_config_get()
 {
 	std::lock_guard<std::mutex> lock(g_config_mutex);
@@ -1775,6 +1858,12 @@ void sm_global_config_set(const sm_global_config_t &config)
 {
 	std::lock_guard<std::mutex> lock(g_config_mutex);
 	g_global_config = config;
+	g_audio_forward_browser_fast.store(config.audio_forward_browser, std::memory_order_relaxed);
+}
+
+bool sm_global_audio_forward_browser_fast()
+{
+	return g_audio_forward_browser_fast.load(std::memory_order_relaxed);
 }
 
 namespace {
@@ -1889,6 +1978,7 @@ std::string sm_global_config_serialize_json(const sm_global_config_t &config)
 {
 	const auto &a = config.dock_appearance;
 	std::ostringstream oss;
+	oss.imbue(std::locale::classic());
 	oss << "{\n"
 	    << "  \"drop_mode\": " << static_cast<int>(config.drop_mode) << ",\n"
 	    << "  \"preview_drop_action\": " << static_cast<int>(config.preview_drop_action) << ",\n"
@@ -2086,12 +2176,12 @@ bool sm_global_config_load_from_file(const std::string &path)
 
 bool sm_global_config_save_to_file(const std::string &path)
 {
-	const sm_global_config_t cfg = sm_global_config_get();
-	std::ofstream file(sm_path_from_utf8(path), std::ios::trunc);
-	if (!file.is_open())
+	if (path.empty())
 		return false;
-	file << sm_global_config_serialize_json(cfg);
-	return file.good();
+	const sm_global_config_t cfg = sm_global_config_get();
+	static std::mutex save_mutex;
+	std::lock_guard<std::mutex> lock(save_mutex);
+	return write_text_file_atomic(sm_path_from_utf8(path), sm_global_config_serialize_json(cfg));
 }
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)

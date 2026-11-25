@@ -92,25 +92,56 @@ bool parse_json_string(const std::string &s, size_t &pos, std::string *out)
 			case 't':
 				res.push_back('\t');
 				break;
-			case 'u':
-				if (pos + 4 <= s.size()) {
-					try {
-						const unsigned long code = std::stoul(s.substr(pos, 4), nullptr, 16);
-						if (code < 0x80) {
-							res.push_back(static_cast<char>(code));
-						} else if (code < 0x800) {
-							res.push_back(static_cast<char>(0xC0 | (code >> 6)));
-							res.push_back(static_cast<char>(0x80 | (code & 0x3F)));
-						} else {
-							res.push_back(static_cast<char>(0xE0 | (code >> 12)));
-							res.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
-							res.push_back(static_cast<char>(0x80 | (code & 0x3F)));
-						}
-					} catch (...) {
+			case 'u': {
+				auto parse_hex4 = [&](size_t at, uint32_t *out_cp) -> bool {
+					if (at + 4 > s.size())
+						return false;
+					uint32_t v = 0;
+					for (size_t k = 0; k < 4; ++k) {
+						const char hc = s[at + k];
+						uint32_t d = 0;
+						if (hc >= '0' && hc <= '9')
+							d = static_cast<uint32_t>(hc - '0');
+						else if (hc >= 'a' && hc <= 'f')
+							d = static_cast<uint32_t>(10 + (hc - 'a'));
+						else if (hc >= 'A' && hc <= 'F')
+							d = static_cast<uint32_t>(10 + (hc - 'A'));
+						else
+							return false;
+						v = (v << 4) | d;
 					}
-					pos += 4;
+					*out_cp = v;
+					return true;
+				};
+				uint32_t cp = 0;
+				if (!parse_hex4(pos, &cp))
+					return false;
+				pos += 4;
+				if (cp >= 0xD800u && cp <= 0xDBFFu) {
+					uint32_t lo = 0;
+					if (pos + 6 <= s.size() && s[pos] == '\\' && s[pos + 1] == 'u' &&
+					    parse_hex4(pos + 2, &lo) && lo >= 0xDC00u && lo <= 0xDFFFu) {
+						pos += 6;
+						cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+					}
+				}
+				if (cp < 0x80u) {
+					res.push_back(static_cast<char>(cp));
+				} else if (cp < 0x800u) {
+					res.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+					res.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+				} else if (cp < 0x10000u) {
+					res.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+					res.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+					res.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+				} else {
+					res.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+					res.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+					res.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+					res.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
 				}
 				break;
+			}
 			default:
 				res.push_back(esc);
 				break;

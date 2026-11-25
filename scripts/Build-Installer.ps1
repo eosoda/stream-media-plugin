@@ -50,7 +50,7 @@ $compilerArguments = @(
 )
 if ($canSign) {
     $compilerArguments += '/DSignBuild=1'
-    $compilerArguments += "/Sstreammedia=powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$signScript`" -Path `$f"
+    $compilerArguments += "/Sstreammedia=powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$signScript`" -Path `$q`$f`$q"
 }
 $compilerArguments += $issPath
 

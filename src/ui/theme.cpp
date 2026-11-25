@@ -588,6 +588,7 @@ QIcon make_tally_dot_icon(const QColor &color, int size)
 	p.setBrush(color);
 	const qreal r = (static_cast<qreal>(size) - 2.0) * 0.5;
 	p.drawEllipse(QPointF(static_cast<qreal>(size) * 0.5, static_cast<qreal>(size) * 0.5), r, r);
+	p.end();
 	return QIcon(pm);
 }
 

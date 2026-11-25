@@ -20,24 +20,26 @@ sm_canvas_manager_t::sm_canvas_manager_t(uint32_t initial_w, uint32_t initial_h)
 
 sm_canvas_size_t sm_canvas_manager_t::current_size() const
 {
-	return size_;
+	return {width_.load(std::memory_order_relaxed), height_.load(std::memory_order_relaxed)};
 }
 
 bool sm_canvas_manager_t::set_size(uint32_t new_width, uint32_t new_height)
 {
 	if (new_width == 0 || new_height == 0)
 		return false;
-	if (size_.width == new_width && size_.height == new_height)
+	const uint32_t prev_w = width_.load(std::memory_order_relaxed);
+	const uint32_t prev_h = height_.load(std::memory_order_relaxed);
+	if (prev_w == new_width && prev_h == new_height)
 		return false;
-	size_.width = new_width;
-	size_.height = new_height;
+	width_.store(new_width, std::memory_order_relaxed);
+	height_.store(new_height, std::memory_order_relaxed);
 	return true;
 }
 
 bool sm_canvas_manager_t::sync_with_obs()
 {
-	uint32_t w = size_.width;
-	uint32_t h = size_.height;
+	uint32_t w = width_.load(std::memory_order_relaxed);
+	uint32_t h = height_.load(std::memory_order_relaxed);
 	if (!sm_canvas_query_obs_base(&w, &h))
 		return false;
 	return set_size(w, h);

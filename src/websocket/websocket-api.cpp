@@ -35,6 +35,7 @@ struct sm_obs_ws_callback_wrapper_t {
 std::mutex g_obs_ws_mutex;
 proc_handler_t *g_obs_ws_ph = nullptr;
 sm_obs_ws_vendor_t g_obs_ws_vendor = nullptr;
+std::atomic<bool> g_ws_shutting_down{false};
 
 proc_handler_t *obs_ws_get_ph()
 {
@@ -226,6 +227,13 @@ void write_overlay_status_to_obs_data(const sm_browser_status_t &st, obs_data_t 
 
 void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, void *priv_data)
 {
+	if (g_ws_shutting_down.load(std::memory_order_acquire)) {
+		if (response_data) {
+			obs_data_set_bool(response_data, "ok", false);
+			obs_data_set_string(response_data, "error", "StreamMedia is shutting down.");
+		}
+		return;
+	}
 	const char *cmd = static_cast<const char *>(priv_data);
 	sm_ws_request_t req;
 	req.command = cmd ? cmd : "";
@@ -653,7 +661,7 @@ void sm_websocket_router_t::register_instance(const std::string &uuid, sm_ws_tar
 {
 	if (uuid.empty() || !target)
 		return;
-	std::lock_guard<std::mutex> lock(mutex_);
+	std::unique_lock<std::shared_mutex> lock(instances_mutex_);
 	instances_[uuid] = target;
 }
 
@@ -661,13 +669,13 @@ void sm_websocket_router_t::unregister_instance(const std::string &uuid)
 {
 	if (uuid.empty())
 		return;
-	std::lock_guard<std::mutex> lock(mutex_);
+	std::unique_lock<std::shared_mutex> lock(instances_mutex_);
 	instances_.erase(uuid);
 }
 
 std::vector<std::string> sm_websocket_router_t::registered_uuids() const
 {
-	std::lock_guard<std::mutex> lock(mutex_);
+	std::shared_lock<std::shared_mutex> lock(instances_mutex_);
 	std::vector<std::string> out;
 	out.reserve(instances_.size());
 	for (const auto &kv : instances_)
@@ -705,19 +713,17 @@ sm_ws_response_t sm_websocket_router_t::dispatch(const sm_ws_request_t &req)
 	sm_ws_response_t res;
 	res.command = req.command;
 
+	// Hold shared lock across target invocation so unregister_instance() waits for in-flight requests to drain
+	std::shared_lock<std::shared_mutex> lock(instances_mutex_);
+
 	if (req.command == "ListInstances") {
-		std::vector<sm_ws_target_t *> targets;
-		{
-			std::lock_guard<std::mutex> lock(mutex_);
-			targets.reserve(instances_.size());
-			for (const auto &kv : instances_) {
-				if (kv.second)
-					targets.push_back(kv.second);
-			}
-		}
 		res.ok = true;
 		res.has_instances = true;
-		for (sm_ws_target_t *t : targets) {
+		res.instances.reserve(instances_.size());
+		for (const auto &kv : instances_) {
+			sm_ws_target_t *t = kv.second;
+			if (!t)
+				continue;
 			const sm_stream_media_state_t st = t->ws_get_full_state();
 			sm_ws_instance_info_t info;
 			info.uuid = t->uuid();
@@ -735,20 +741,16 @@ sm_ws_response_t sm_websocket_router_t::dispatch(const sm_ws_request_t &req)
 		return res;
 	}
 
-	sm_ws_target_t *target = nullptr;
-	{
-		std::lock_guard<std::mutex> lock(mutex_);
-		target = resolve_target_locked(req);
-		if (!target) {
-			if (req.uuid.empty() && req.source_name.empty() && instances_.size() > 1)
-				res.error = "Campo 'uuid' obrigatório quando há múltiplas fontes StreamMedia.";
-			else
-				res.error = "Instância StreamMedia não encontrada para o UUID informado.";
-			return res;
-		}
-		res.uuid = target->uuid();
-		res.source_name = target->source_name();
+	sm_ws_target_t *target = resolve_target_locked(req);
+	if (!target) {
+		if (req.uuid.empty() && req.source_name.empty() && instances_.size() > 1)
+			res.error = "Campo 'uuid' obrigatório quando há múltiplas fontes StreamMedia.";
+		else
+			res.error = "Instância StreamMedia não encontrada para o UUID informado.";
+		return res;
 	}
+	res.uuid = target->uuid();
+	res.source_name = target->source_name();
 
 	if (req.command == "Play") {
 		res.ok = target->ws_play();
@@ -915,7 +917,7 @@ void sm_websocket_router_t::emit_event(const sm_ws_event_t &evt)
 {
 	std::function<void(const sm_ws_event_t &)> sink;
 	{
-		std::lock_guard<std::mutex> lock(mutex_);
+		std::lock_guard<std::mutex> lock(sink_mutex_);
 		sink = event_sink_;
 	}
 	if (sink)
@@ -940,7 +942,7 @@ void sm_websocket_router_t::emit_event(const sm_ws_event_t &evt)
 
 void sm_websocket_router_t::set_event_sink(std::function<void(const sm_ws_event_t &)> sink)
 {
-	std::lock_guard<std::mutex> lock(mutex_);
+	std::lock_guard<std::mutex> lock(sink_mutex_);
 	event_sink_ = std::move(sink);
 }
 
@@ -948,6 +950,7 @@ bool sm_websocket_api_register()
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	std::lock_guard<std::mutex> lock(g_obs_ws_mutex);
+	g_ws_shutting_down.store(false, std::memory_order_release);
 	if (g_obs_ws_vendor)
 		return true;
 
@@ -972,6 +975,7 @@ bool sm_websocket_api_register()
 void sm_websocket_api_unregister()
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	g_ws_shutting_down.store(true, std::memory_order_release);
 	std::lock_guard<std::mutex> lock(g_obs_ws_mutex);
 	g_obs_ws_vendor = nullptr;
 	g_obs_ws_ph = nullptr;

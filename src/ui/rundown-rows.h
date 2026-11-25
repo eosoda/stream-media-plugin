@@ -77,8 +77,8 @@ public:
 	bool is_header() const override { return false; }
 
 	void apply_incremental_update(const sm_playlist_item_t &item, int row_number, sm_occurrence_info_t occ_info,
-				      sm_row_tally_state_t tally_state, bool is_playing, bool is_next,
-				      bool is_queued_next, bool is_selected, bool is_expanded,
+				      sm_row_tally_state_t tally_state, bool is_active_item, bool is_playing,
+				      bool is_next, bool is_queued_next, bool is_selected, bool is_expanded,
 				      const sm_media_probe_result_t &probe);
 	void set_live_state(sm_row_tally_state_t tally_state, bool is_playing, bool is_next, int permille,
 			    const QString &accent_color);

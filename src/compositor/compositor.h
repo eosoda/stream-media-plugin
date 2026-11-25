@@ -88,6 +88,7 @@ private:
 	gs_eparam_t *fade_param_a_ = nullptr;
 	gs_eparam_t *fade_param_b_ = nullptr;
 	gs_eparam_t *fade_param_val_ = nullptr;
+	bool fade_effect_failed_ = false;
 };
 #endif
 

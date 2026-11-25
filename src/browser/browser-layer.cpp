@@ -290,7 +290,7 @@ void sm_browser_layer_t::on_obs_browser_audio_capture(void *param, obs_source_t 
 	auto *self = static_cast<sm_browser_layer_t *>(param);
 	if (!self || !self->owner_ || !audio_data || audio_data->frames == 0 || muted)
 		return;
-	if (!sm_global_config_get().audio_forward_browser)
+	if (!sm_global_audio_forward_browser_fast())
 		return;
 
 	const struct audio_output_info *oai = audio_output_get_info(obs_get_audio());

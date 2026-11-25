@@ -365,7 +365,7 @@ begin
   Result := True;
   if CheckForMutexes('OBSStudio') then
   begin
-    MsgBox('Feche o OBS Studio antes de desinstalar o StreamMedia Engine.', mbError, MB_OK);
+    SuppressibleMsgBox('Feche o OBS Studio antes de desinstalar o StreamMedia Engine.', mbError, MB_OK, IDOK);
     Result := False;
   end;
 end;

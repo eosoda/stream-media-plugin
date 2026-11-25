@@ -558,8 +558,8 @@ sm_playlist_row_widget_t::sm_playlist_row_widget_t(
 
 void sm_playlist_row_widget_t::apply_incremental_update(const sm_playlist_item_t &item, int row_number,
 							sm_occurrence_info_t occ_info, sm_row_tally_state_t tally_state,
-							bool is_playing, bool is_next, bool is_queued_next,
-							bool is_selected, bool is_expanded,
+							bool is_active_item, bool is_playing, bool is_next,
+							bool is_queued_next, bool is_selected, bool is_expanded,
 							const sm_media_probe_result_t &probe)
 {
 	if (idx_lbl_)
@@ -611,6 +611,10 @@ void sm_playlist_row_widget_t::apply_incremental_update(const sm_playlist_item_t
 	is_expanded_ = is_expanded;
 
 	update_expanded_details(item, occ_info, is_queued_next_, probe);
+	if (overlay_is_active_item_ != is_active_item) {
+		overlay_is_active_item_ = is_active_item;
+		rebuild_overlay_controls(item);
+	}
 	if (expanded_changed)
 		update_expanded_visuals();
 
@@ -984,11 +988,16 @@ void sm_playlist_row_widget_t::rebuild_overlay_controls(const sm_playlist_item_t
 		return;
 
 	if (QLayout *old_l = overlay_controls_section_->layout()) {
-		while (QLayoutItem *it = old_l->takeAt(0)) {
-			if (QWidget *w = it->widget())
-				w->deleteLater();
-			delete it;
-		}
+		auto clear_layout_recursive = [](auto &&self, QLayout *lay) -> void {
+			while (QLayoutItem *it = lay->takeAt(0)) {
+				if (QLayout *child_lay = it->layout())
+					self(self, child_lay);
+				if (QWidget *w = it->widget())
+					w->deleteLater();
+				delete it;
+			}
+		};
+		clear_layout_recursive(clear_layout_recursive, old_l);
 		delete old_l;
 	}
 

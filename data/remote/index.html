@@ -304,6 +304,7 @@
   .block-hdr.active-blk .block-hdr-meta { color: #f6cf71; }
   .item-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     padding: 10px 12px;
@@ -517,9 +518,29 @@
     color: #bfdbfe;
   }
   .gc-item-drawer {
-    grid-column: 1 / -1;
+    flex: 1 0 100%;
     width: 100%;
   }
+  .remote-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    z-index: 9999;
+    max-width: min(92vw, 480px);
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: rgba(153, 27, 27, 0.96);
+    border: 1px solid rgba(248, 113, 113, 0.7);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 160ms ease;
+  }
+  .remote-toast.show { opacity: 1; }
   .chip-gc {
     background: rgba(37, 99, 235, 0.24);
     border-color: rgba(96, 165, 250, 0.45);
@@ -1062,7 +1083,26 @@
     });
   }
 
-  function callVendor(cmd, extra = {}) {
+  let remoteToastEl = null;
+  let remoteToastTimer = null;
+  let refreshInFlight = false;
+
+  function showRemoteToast(msg) {
+    if (!msg) return;
+    if (!remoteToastEl) {
+      remoteToastEl = document.createElement("div");
+      remoteToastEl.className = "remote-toast";
+      document.body.appendChild(remoteToastEl);
+    }
+    remoteToastEl.textContent = String(msg);
+    remoteToastEl.classList.add("show");
+    if (remoteToastTimer) clearTimeout(remoteToastTimer);
+    remoteToastTimer = setTimeout(() => {
+      if (remoteToastEl) remoteToastEl.classList.remove("show");
+    }, 3500);
+  }
+
+  function callVendor(cmd, extra = {}, opts = {}) {
     const data = Object.assign({}, extra);
     if (selectedUuid && !data.uuid) data.uuid = selectedUuid;
     if (selectedSourceName && !data.sourceName) data.sourceName = selectedSourceName;
@@ -1070,7 +1110,18 @@
       vendorName: "stream_media",
       requestType: cmd,
       requestData: data
-    }).then(r => (r && r.responseData) ? r.responseData : {});
+    }).then(r => {
+      const resp = (r && r.responseData) ? r.responseData : {};
+      if (!opts.silent && resp && resp.ok === false && resp.error) {
+        showRemoteToast(resp.error);
+      }
+      return resp;
+    }).catch(err => {
+      if (!opts.silent) {
+        showRemoteToast((err && err.message) ? err.message : ("Falha ao executar " + cmd));
+      }
+      return { ok: false, error: (err && err.message) ? err.message : "Request failed" };
+    });
   }
 
   function clearReconnectTimers() {
@@ -1201,17 +1252,18 @@
   }
 
   async function refreshState() {
-    if (!connected) return;
-    if (!selectedUuid && !selectedSourceName) {
-      const now = Date.now();
-      if (now - lastDiscoverRetryAt > 2000) {
-        lastDiscoverRetryAt = now;
-        await discoverSources();
-      }
-      return;
-    }
+    if (!connected || refreshInFlight) return;
+    refreshInFlight = true;
     try {
-      const st = await callVendor("GetStreamMediaState");
+      if (!selectedUuid && !selectedSourceName) {
+        const now = Date.now();
+        if (now - lastDiscoverRetryAt > 2000) {
+          lastDiscoverRetryAt = now;
+          await discoverSources();
+        }
+        return;
+      }
+      const st = await callVendor("GetStreamMediaState", {}, { silent: true });
       if (!st || st.ok === false) {
         const now = Date.now();
         if (now - lastDiscoverRetryAt > 1500) {
@@ -1228,7 +1280,9 @@
       }
       currentState = st;
       renderState(st);
-    } catch {}
+    } catch {} finally {
+      refreshInFlight = false;
+    }
   }
 
   function renderState(st) {
@@ -1410,7 +1464,7 @@
     const existingVals = (entry && entry.values) ? entry.values : {};
     const subfields = (slotDef && Array.isArray(slotDef.subfields) && slotDef.subfields.length)
       ? slotDef.subfields
-      : [{ key: "texto", label: slotLabel, type: "text", placeholder: "", default: "", required: true }];
+      : [{ key: "text", label: slotLabel, type: "text", placeholder: "", default: "", required: true }];
 
     subfields.forEach((sf) => {
       const wrap = document.createElement("div");
@@ -2121,6 +2175,11 @@
   function connect() {
     userInitiatedDisconnect = false;
     clearReconnectTimers();
+    if (ws) {
+      const prev = ws;
+      ws = null;
+      try { prev.onclose = null; prev.onerror = null; prev.close(); } catch {}
+    }
 
     const host = (els.hostInput.value || "localhost").trim();
     const port = Number(els.portInput.value || 4455);
@@ -2134,7 +2193,8 @@
     setError("");
     els.connectBtn.textContent = "Conectando...";
 
-    const url = "ws://" + host + ":" + port;
+    const scheme = (window.location && window.location.protocol === "https:") ? "wss://" : "ws://";
+    const url = scheme + host + ":" + port;
     try {
       ws = new WebSocket(url);
     } catch (e) {
@@ -2149,7 +2209,7 @@
       try { msg = JSON.parse(ev.data); } catch { return; }
 
       if (msg.op === 0) {
-        const identify = { rpcVersion: 1, eventSubscriptions: 525 };
+        const identify = { rpcVersion: 1, eventSubscriptions: 527 };
         if (msg.d && msg.d.authentication) {
           const { challenge, salt } = msg.d.authentication;
           const secret = await sha256Base64(password + salt);

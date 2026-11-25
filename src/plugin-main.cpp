@@ -8,6 +8,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <obs-module.h>
 #include <obs.h>
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -26,8 +27,8 @@ OBS_MODULE_USE_DEFAULT_LOCALE("stream-media-plugin", "en-US")
 namespace {
 
 sm::sm_drop_handler_t *g_drop_handler = nullptr;
-bool g_frontend_shutting_down = false;
-bool g_unload_started = false;
+std::atomic<bool> g_frontend_shutting_down{false};
+std::atomic<bool> g_unload_started{false};
 std::vector<obs_hotkey_id> g_hotkey_ids;
 
 enum sm_hotkey_action_t : intptr_t {

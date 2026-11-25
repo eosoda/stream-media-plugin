@@ -286,6 +286,7 @@ private:
 	std::unordered_map<std::string, std::string> watch_config_keys_;
 	int watch_bg_poll_counter_ = 0;
 	bool last_narrow_dock_ = false;
+	bool shutting_down_ = false;
 	QTimer *poll_timer_ = nullptr;
 
 	sm_undo_stack_t undo_stack_;

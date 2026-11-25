@@ -80,6 +80,69 @@ sm_video_validation_t sm_video_validate_media_file(const std::string &file_path,
 sm_trim_eval_t sm_video_evaluate_trim(int64_t position_ms, int64_t duration_ms, int64_t trim_in_ms,
 				      int64_t trim_out_ms, bool loop);
 
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+struct sm_video_render_snapshot_t {
+	obs_source_t *video_child = nullptr;
+	obs_source_t *fading_child = nullptr;
+	uint32_t video_width = 0;
+	uint32_t video_height = 0;
+	uint32_t fading_width = 0;
+	uint32_t fading_height = 0;
+	sm_scale_mode_t fading_scale_mode = sm_scale_mode_t::SM_SCALE_FIT;
+	float transition_alpha = 1.0f;
+	sm_transition_type_t transition_type = sm_transition_type_t::SM_TRANSITION_CROSSFADE;
+	sm_playback_state_t state = sm_playback_state_t::SM_MEDIA_STATE_NONE;
+
+	sm_video_render_snapshot_t() = default;
+	~sm_video_render_snapshot_t()
+	{
+		if (video_child)
+			obs_source_release(video_child);
+		if (fading_child)
+			obs_source_release(fading_child);
+	}
+	sm_video_render_snapshot_t(const sm_video_render_snapshot_t &) = delete;
+	sm_video_render_snapshot_t &operator=(const sm_video_render_snapshot_t &) = delete;
+	sm_video_render_snapshot_t(sm_video_render_snapshot_t &&other) noexcept
+		: video_child(other.video_child),
+		  fading_child(other.fading_child),
+		  video_width(other.video_width),
+		  video_height(other.video_height),
+		  fading_width(other.fading_width),
+		  fading_height(other.fading_height),
+		  fading_scale_mode(other.fading_scale_mode),
+		  transition_alpha(other.transition_alpha),
+		  transition_type(other.transition_type),
+		  state(other.state)
+	{
+		other.video_child = nullptr;
+		other.fading_child = nullptr;
+	}
+	sm_video_render_snapshot_t &operator=(sm_video_render_snapshot_t &&other) noexcept
+	{
+		if (this != &other) {
+			if (video_child)
+				obs_source_release(video_child);
+			if (fading_child)
+				obs_source_release(fading_child);
+			video_child = other.video_child;
+			fading_child = other.fading_child;
+			video_width = other.video_width;
+			video_height = other.video_height;
+			fading_width = other.fading_width;
+			fading_height = other.fading_height;
+			fading_scale_mode = other.fading_scale_mode;
+			transition_alpha = other.transition_alpha;
+			transition_type = other.transition_type;
+			state = other.state;
+			other.video_child = nullptr;
+			other.fading_child = nullptr;
+		}
+		return *this;
+	}
+};
+#endif
+
 class sm_video_engine_t {
 public:
 	sm_video_engine_t() = default;
@@ -96,6 +159,7 @@ public:
 	void shutdown();
 	obs_source_t *child_source() const;
 	obs_source_t *fading_child_source() const;
+	sm_video_render_snapshot_t capture_render_snapshot() const;
 	void enum_child_sources(obs_source_t *owner, obs_source_enum_proc_t callback, void *param) const;
 #endif
 
@@ -143,8 +207,16 @@ public:
 	void simulate_natural_end_for_test();
 
 private:
+	struct state_change_dispatch_t {
+		std::function<void(sm_playback_state_t, const sm_video_status_t &)> cb;
+		sm_playback_state_t state = sm_playback_state_t::SM_MEDIA_STATE_NONE;
+		sm_video_status_t snapshot;
+		bool pending = false;
+	};
+
 	sm_video_status_t build_status_snapshot_locked() const;
-	void notify_state_changed_locked(sm_playback_state_t new_state, const std::string &err = "");
+	state_change_dispatch_t prepare_state_change_locked(sm_playback_state_t new_state, const std::string &err = "");
+	static void dispatch_state_change(const state_change_dispatch_t &d);
 	void handle_media_ended_event();
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
@@ -189,6 +261,7 @@ private:
 	bool manual_stop_pending_ = false;
 	bool restart_pending_ = false;
 	bool natural_end_fired_ = false;
+	bool trim_ended_ = false;
 
 	// Double-buffer & GPU transition state (shared seamlessly across video & still slots)
 	int active_slot_ = 0;

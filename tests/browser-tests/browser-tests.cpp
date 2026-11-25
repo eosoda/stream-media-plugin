@@ -211,17 +211,26 @@ int main()
 	// 8. Built-in base template discovery & validation (data/templates/news-gc-lower-third.html)
 	{
 		namespace fs = std::filesystem;
-		fs::path probe = fs::current_path();
 		std::string found_dir;
-		for (int up = 0; up < 5; ++up) {
-			const fs::path cand = probe / "data" / "templates";
-			if (fs::exists(cand / "news-gc-lower-third.html")) {
+#if defined(SM_SOURCE_DIR)
+		{
+			const fs::path cand = fs::path(SM_SOURCE_DIR) / "data" / "templates";
+			if (fs::exists(cand / "news-gc-lower-third.html"))
 				found_dir = sm_path_to_utf8(cand);
-				break;
+		}
+#endif
+		if (found_dir.empty()) {
+			fs::path probe = fs::current_path();
+			for (int up = 0; up < 5; ++up) {
+				const fs::path cand = probe / "data" / "templates";
+				if (fs::exists(cand / "news-gc-lower-third.html")) {
+					found_dir = sm_path_to_utf8(cand);
+					break;
+				}
+				if (!probe.has_parent_path())
+					break;
+				probe = probe.parent_path();
 			}
-			if (!probe.has_parent_path())
-				break;
-			probe = probe.parent_path();
 		}
 		SM_CHECK(!found_dir.empty());
 		const auto builtins = sm_template_discover_builtins(found_dir);

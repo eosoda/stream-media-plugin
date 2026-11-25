@@ -196,15 +196,21 @@ void sm_compositor_t::release_graphics()
 		fade_param_b_ = nullptr;
 		fade_param_val_ = nullptr;
 	}
+	fade_effect_failed_ = false;
 	obs_leave_graphics();
 }
 
 void sm_compositor_t::ensure_crossfade_effect()
 {
-	if (fade_effect_)
+	if (fade_effect_ || fade_effect_failed_)
 		return;
 	char *errors = nullptr;
 	fade_effect_ = gs_effect_create(kCrossfadeEffectSource, "stream_media_crossfade", &errors);
+	if (!fade_effect_) {
+		fade_effect_failed_ = true;
+		blog(LOG_ERROR, "[StreamMedia] Failed to compile crossfade GPU shader: %s",
+		     errors ? errors : "(unknown error)");
+	}
 	if (errors)
 		bfree(errors);
 	if (fade_effect_) {

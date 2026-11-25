@@ -311,7 +311,7 @@ void sm_stream_automation_t::on_restarting()
 	triggered_for_playback_ = false;
 }
 
-bool sm_stream_automation_t::on_natural_video_end()
+bool sm_stream_automation_t::on_natural_video_end(bool force_option_enabled)
 {
 	std::function<void()> stop_fn;
 	std::function<void()> on_trig;
@@ -322,7 +322,7 @@ bool sm_stream_automation_t::on_natural_video_end()
 		const bool streaming_now = is_streaming_fn_ ? is_streaming_fn_() : default_is_streaming_active();
 
 		sm_automation_eval_t eval;
-		eval.option_enabled = stop_stream_on_video_end_;
+		eval.option_enabled = force_option_enabled || stop_stream_on_video_end_;
 		eval.natural_end_reached = true;
 		eval.is_paused = is_paused_;
 		eval.was_manually_stopped = was_manually_stopped_;

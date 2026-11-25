@@ -42,6 +42,44 @@ class sm_source_instance_t;
 std::mutex g_instance_map_mutex;
 std::unordered_map<std::string, sm_source_instance_t *> g_instance_map;
 
+struct sm_instance_lease_t {
+	sm_source_instance_t *ptr = nullptr;
+	obs_source_t *source_ref = nullptr;
+
+	sm_instance_lease_t() = default;
+	sm_instance_lease_t(sm_source_instance_t *p, obs_source_t *ref) : ptr(p), source_ref(ref) {}
+	~sm_instance_lease_t()
+	{
+		if (source_ref)
+			obs_source_release(source_ref);
+	}
+	sm_instance_lease_t(const sm_instance_lease_t &) = delete;
+	sm_instance_lease_t &operator=(const sm_instance_lease_t &) = delete;
+	sm_instance_lease_t(sm_instance_lease_t &&other) noexcept : ptr(other.ptr), source_ref(other.source_ref)
+	{
+		other.ptr = nullptr;
+		other.source_ref = nullptr;
+	}
+	sm_instance_lease_t &operator=(sm_instance_lease_t &&other) noexcept
+	{
+		if (this != &other) {
+			if (source_ref)
+				obs_source_release(source_ref);
+			ptr = other.ptr;
+			source_ref = other.source_ref;
+			other.ptr = nullptr;
+			other.source_ref = nullptr;
+		}
+		return *this;
+	}
+
+	explicit operator bool() const { return ptr != nullptr; }
+	bool operator==(std::nullptr_t) const { return ptr == nullptr; }
+	bool operator!=(std::nullptr_t) const { return ptr != nullptr; }
+	sm_source_instance_t *operator->() const { return ptr; }
+	sm_source_instance_t *get() const { return ptr; }
+};
+
 void schedule_dock_refresh()
 {
 	if (!g_refresh_drop_ui_cb)
@@ -57,6 +95,19 @@ void schedule_dock_refresh()
 				g_refresh_drop_ui_cb();
 		},
 		nullptr, false);
+}
+
+enum obs_monitoring_type to_obs_monitoring_type(sm_audio_monitoring_t mode)
+{
+	switch (mode) {
+	case sm_audio_monitoring_t::SM_AUDIO_MONITOR_ONLY:
+		return OBS_MONITORING_TYPE_MONITOR_ONLY;
+	case sm_audio_monitoring_t::SM_AUDIO_MONITOR_AND_OUTPUT:
+		return OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT;
+	case sm_audio_monitoring_t::SM_AUDIO_MONITOR_OFF:
+	default:
+		return OBS_MONITORING_TYPE_NONE;
+	}
 }
 
 enum obs_media_state to_obs_media_state(sm_playback_state_t st)
@@ -144,6 +195,7 @@ public:
 		settings_ = sm_settings_load_from_data(settings);
 		const bool had_playlist = !settings_.playlist.empty();
 		sm_settings_sanitize_for_startup(&settings_);
+		instance_uuid_ = settings_.instance_uuid;
 		base_browser_settings_ = settings_.browser;
 		canvas_.sync_with_obs();
 
@@ -153,18 +205,18 @@ public:
 					automation_.on_paused();
 				else if (new_state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING)
 					automation_.on_resumed();
-				sm_websocket_emit_media_state(settings_.instance_uuid, source_name(), new_state,
+				sm_websocket_emit_media_state(instance_uuid_, source_name(), new_state,
 							      status.file_path);
 				dispatch_browser_state_event(status);
 			},
 			[this](const sm_video_status_t &status) { handle_natural_video_end(status); },
 			[this](const std::string &err) {
-				sm_websocket_emit_error(settings_.instance_uuid, source_name(), err);
+				sm_websocket_emit_error(instance_uuid_, source_name(), err);
 			},
 		});
 
 		browser_.set_on_state_changed([this](const sm_browser_status_t &st) {
-			sm_websocket_emit_overlay_state(settings_.instance_uuid, source_name(), st);
+			sm_websocket_emit_overlay_state(instance_uuid_, source_name(), st);
 		});
 
 		video_.initialize(owner_);
@@ -177,25 +229,29 @@ public:
 
 		{
 			std::lock_guard<std::mutex> lock(g_instance_map_mutex);
-			g_instance_map[settings_.instance_uuid] = this;
+			g_instance_map[instance_uuid_] = this;
 		}
-		sm_websocket_router_t::instance().register_instance(settings_.instance_uuid, this);
+		sm_websocket_router_t::instance().register_instance(instance_uuid_, this);
 		schedule_dock_refresh();
 	}
 
 	~sm_source_instance_t() override
 	{
 		alive_->store(false);
-		sm_websocket_router_t::instance().unregister_instance(settings_.instance_uuid);
+		sm_websocket_router_t::instance().unregister_instance(instance_uuid_);
 		{
 			std::lock_guard<std::mutex> lock(g_instance_map_mutex);
-			g_instance_map.erase(settings_.instance_uuid);
+			g_instance_map.erase(instance_uuid_);
 		}
-		compositor_.release_graphics();
+		video_.set_callbacks({});
+		browser_.set_on_state_changed({});
 		video_.shutdown();
 		browser_.shutdown();
+		compositor_.release_graphics();
 		schedule_dock_refresh();
 	}
+
+	obs_source_t *owner_source() const { return owner_; }
 
 	void on_load(obs_data_t *settings)
 	{
@@ -416,7 +472,12 @@ public:
 					}
 				}
 				if (found_next) {
-					if (preloaded_item_id_ != next_item.id ||
+					std::string current_preloaded_id;
+					{
+						std::lock_guard<std::mutex> lock(state_mutex_);
+						current_preloaded_id = preloaded_item_id_;
+					}
+					if (current_preloaded_id != next_item.id ||
 					    video_.preloaded_file_path() != next_item.file_path) {
 						sm_video_settings_t nvs;
 						nvs.file_path = next_item.file_path;
@@ -431,50 +492,64 @@ public:
 						nvs.trim_in_ms = std::max<int64_t>(0, next_item.trim_in_ms);
 						nvs.trim_out_ms = std::max<int64_t>(0, next_item.trim_out_ms);
 						nvs.crossfade_ms = sm_clamp_crossfade_ms(next_item.crossfade_ms);
-						if (video_.preload_next(nvs))
+						if (video_.preload_next(nvs)) {
+							std::lock_guard<std::mutex> lock(state_mutex_);
 							preloaded_item_id_ = next_item.id;
+						}
 					}
-				} else if (!preloaded_item_id_.empty()) {
-					video_.clear_preloaded();
+				} else {
+					bool had_preloaded = false;
+					{
+						std::lock_guard<std::mutex> lock(state_mutex_);
+						had_preloaded = !preloaded_item_id_.empty();
+						preloaded_item_id_.clear();
+					}
+					if (had_preloaded)
+						video_.clear_preloaded();
+				}
+			} else if (!sm_global_config_get().preload_next_video || vst.looping ||
+				   trim.effective_remaining_ms > 6000) {
+				bool had_preloaded = false;
+				{
+					std::lock_guard<std::mutex> lock(state_mutex_);
+					had_preloaded = !preloaded_item_id_.empty();
 					preloaded_item_id_.clear();
 				}
-			} else if (!preloaded_item_id_.empty() &&
-				   (!sm_global_config_get().preload_next_video || vst.looping ||
-				    trim.effective_remaining_ms > 6000)) {
-				video_.clear_preloaded();
-				preloaded_item_id_.clear();
+				if (had_preloaded)
+					video_.clear_preloaded();
 			}
 		}
 	}
 
 	void video_render(gs_effect_t *)
 	{
-		const sm_video_status_t vst = video_.get_status();
-		obs_source_t *fading_child = video_.fading_child_source();
-		const float alpha = video_.transition_alpha();
+		// Capture a consistent refcounted video snapshot BEFORE acquiring state_mutex_
+		// to prevent AB-BA deadlocks with video_.mutex_ and torn crossfade geometry.
+		const sm_video_render_snapshot_t vsnap = video_.capture_render_snapshot();
+		obs_source_t *browser_child = browser_.child_source();
 
 		sm_composition_input_t input;
 		{
 			std::lock_guard<std::mutex> lock(state_mutex_);
 			input.canvas_width = canvas_.width();
 			input.canvas_height = canvas_.height();
-			input.has_video_source = (video_.child_source() != nullptr);
-			input.video_width = video_.video_width();
-			input.video_height = video_.video_height();
+			input.has_video_source = (vsnap.video_child != nullptr);
+			input.video_width = vsnap.video_width;
+			input.video_height = vsnap.video_height;
 			input.scale_mode = settings_.video.scale_mode;
 			input.clear_video_on_end =
 				(settings_.video.end_behavior == sm_end_behavior_t::SM_END_CLEAR_SCREEN);
-			input.video_ended_or_stopped = (vst.state == sm_playback_state_t::SM_MEDIA_STATE_ENDED ||
-							vst.state == sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
+			input.video_ended_or_stopped = (vsnap.state == sm_playback_state_t::SM_MEDIA_STATE_ENDED ||
+							vsnap.state == sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
 
-			input.has_fading_video = (fading_child != nullptr && alpha < 1.0f);
-			input.fading_video_width = video_.fading_video_width();
-			input.fading_video_height = video_.fading_video_height();
-			input.fading_scale_mode = video_.fading_scale_mode();
-			input.transition_alpha = alpha;
-			input.transition_type = video_.transition_type();
+			input.has_fading_video = (vsnap.fading_child != nullptr && vsnap.transition_alpha < 1.0f);
+			input.fading_video_width = vsnap.fading_width;
+			input.fading_video_height = vsnap.fading_height;
+			input.fading_scale_mode = vsnap.fading_scale_mode;
+			input.transition_alpha = vsnap.transition_alpha;
+			input.transition_type = vsnap.transition_type;
 
-			input.has_browser_source = (browser_.child_source() != nullptr);
+			input.has_browser_source = (browser_child != nullptr);
 			input.browser_enabled = settings_.browser.enabled;
 			input.browser_visible = settings_.browser.visible;
 			input.browser_auto_resolution = settings_.browser.auto_resolution;
@@ -483,7 +558,7 @@ public:
 		}
 
 		const sm_composition_plan_t plan = sm_compositor_build_plan(input);
-		compositor_.render(video_.child_source(), fading_child, browser_.child_source(), plan);
+		compositor_.render(vsnap.video_child, vsnap.fading_child, browser_child, plan);
 	}
 
 	bool audio_render(uint64_t *ts_out, struct obs_source_audio_mix *audio_output, uint32_t mixers, size_t channels,
@@ -496,11 +571,15 @@ public:
 
 	void on_activate(bool active)
 	{
-		if (active && settings_.video.restart_on_activate) {
-			automation_.reset_for_new_playback();
+		bool restart_on_act = false;
+		{
 			std::lock_guard<std::mutex> lock(state_mutex_);
-			cue_fired_for_playback_ = false;
+			restart_on_act = settings_.video.restart_on_activate;
+			if (active && restart_on_act)
+				cue_fired_for_playback_ = false;
 		}
+		if (active && restart_on_act)
+			automation_.reset_for_new_playback();
 		const bool auto_stopped = video_.on_owner_activate(active);
 		browser_.on_owner_activate(active);
 		if (active) {
@@ -584,6 +663,8 @@ public:
 		}
 		video_.set_audio_monitoring(mode);
 		audio_.set_monitoring_mode(mode);
+		if (owner_)
+			obs_source_set_monitoring_type(owner_, to_obs_monitoring_type(mode));
 		audio_.sync_sources(video_.child_source(), video_.fading_child_source(), browser_.child_source());
 		sync_settings_to_obs_data();
 		schedule_dock_refresh();
@@ -1673,7 +1754,9 @@ public:
 			return play_playlist_item_by_id(fallback_first_id);
 
 		automation_.on_resumed();
-		audio_.begin_fade_in(120);
+		const int anti_pop_ms = sm_global_config_get().audio_anti_pop_ms;
+		audio_.begin_fade_in(anti_pop_ms);
+		video_.trigger_audio_fade_in(anti_pop_ms);
 		const bool ok = video_.play();
 		if (ok)
 			restore_active_item_overlay_if_pending();
@@ -1711,7 +1794,9 @@ public:
 			std::lock_guard<std::mutex> lock(state_mutex_);
 			cue_fired_for_playback_ = false;
 		}
-		audio_.begin_fade_in(120);
+		const int anti_pop_ms = sm_global_config_get().audio_anti_pop_ms;
+		audio_.begin_fade_in(anti_pop_ms);
+		video_.trigger_audio_fade_in(anti_pop_ms);
 		const bool ok = video_.restart();
 		if (ok)
 			restore_active_item_overlay_if_pending();
@@ -1740,11 +1825,15 @@ public:
 				std::lock_guard<std::mutex> lock(state_mutex_);
 				vs = settings_.video;
 			}
-			audio_.begin_fade_in(vs.crossfade_ms > 0 ? 0 : 120);
+			const int anti_pop_ms = sm_global_config_get().audio_anti_pop_ms;
+			audio_.begin_fade_in(anti_pop_ms);
+			video_.trigger_audio_fade_in(anti_pop_ms);
 			video_.apply_settings(vs);
 			ok = video_.get_status().state != sm_playback_state_t::SM_MEDIA_STATE_ERROR;
 		} else {
-			audio_.begin_fade_in(120);
+			const int anti_pop_ms = sm_global_config_get().audio_anti_pop_ms;
+			audio_.begin_fade_in(anti_pop_ms);
+			video_.trigger_audio_fade_in(anti_pop_ms);
 			ok = video_.set_file(file_path);
 		}
 		schedule_dock_refresh();
@@ -2896,7 +2985,7 @@ private:
 
 		if (start_playback) {
 			const sm_global_config_t gcfg = sm_global_config_get();
-			const int fade_ms = vs.crossfade_ms > 0 ? 0 : gcfg.audio_anti_pop_ms;
+			const int fade_ms = gcfg.audio_anti_pop_ms;
 			audio_.begin_fade_in(fade_ms);
 			video_.trigger_audio_fade_in(fade_ms);
 		}
@@ -2909,6 +2998,8 @@ private:
 
 		audio_.set_video_volume_percent(vs.volume_percent);
 		audio_.set_monitoring_mode(vs.audio_monitoring);
+		if (owner_)
+			obs_source_set_monitoring_type(owner_, to_obs_monitoring_type(vs.audio_monitoring));
 		audio_.set_browser_audio_enabled(bs.audio_enabled);
 		audio_.sync_sources(video_.child_source(), video_.fading_child_source(), browser_.child_source());
 
@@ -3002,7 +3093,7 @@ private:
 
 		if (action == sm_end_action_t::SM_END_ACTION_STOP_STREAM) {
 			if (automation_.on_natural_video_end())
-				sm_websocket_emit_automation_triggered(settings_.instance_uuid, source_name());
+				sm_websocket_emit_automation_triggered(instance_uuid_, source_name());
 			schedule_dock_refresh();
 			return;
 		}
@@ -3049,8 +3140,8 @@ private:
 
 			const sm_block_end_action_t b_action = sm_automation_decide_block_end(bdec);
 			if (b_action == sm_block_end_action_t::SM_BLOCK_END_STOP_STREAM) {
-				if (automation_.on_natural_video_end())
-					sm_websocket_emit_automation_triggered(settings_.instance_uuid, source_name());
+				if (automation_.on_natural_video_end(true))
+					sm_websocket_emit_automation_triggered(instance_uuid_, source_name());
 				schedule_dock_refresh();
 				return;
 			}
@@ -3176,7 +3267,9 @@ private:
 
 		if (file_changed) {
 			automation_.reset_for_new_playback();
-			audio_.begin_fade_in(120);
+			const int anti_pop_ms = sm_global_config_get().audio_anti_pop_ms;
+			audio_.begin_fade_in(anti_pop_ms);
+			video_.trigger_audio_fade_in(anti_pop_ms);
 		}
 
 		automation_.set_stop_stream_on_video_end(normalized.automation.stop_stream_on_video_end);
@@ -3190,6 +3283,8 @@ private:
 
 		audio_.set_video_volume_percent(normalized.video.volume_percent);
 		audio_.set_monitoring_mode(normalized.video.audio_monitoring);
+		if (owner_)
+			obs_source_set_monitoring_type(owner_, to_obs_monitoring_type(normalized.video.audio_monitoring));
 		audio_.set_browser_audio_enabled(normalized.browser.audio_enabled);
 		audio_.sync_sources(video_.child_source(), video_.fading_child_source(), browser_.child_source());
 
@@ -3471,6 +3566,7 @@ private:
 	std::string active_block_id_;
 	bool block_replaying_opener_once_ = false;
 	std::string preloaded_item_id_;
+	std::string instance_uuid_;
 	std::atomic<uint64_t> playlist_revision_{0};
 };
 
@@ -3586,20 +3682,29 @@ void transition_target_scene_to_program(const std::string &scene_name)
 	obs_source_release(target_scene);
 }
 
-sm_source_instance_t *find_or_create_target_instance(const sm_dock_target_t &target, bool create_if_missing,
-						     std::string *out_scene_name = nullptr)
+sm_instance_lease_t acquire_instance_lease_by_uuid(const std::string &uuid)
+{
+	if (uuid.empty())
+		return {};
+	std::lock_guard<std::mutex> lock(g_instance_map_mutex);
+	const auto it = g_instance_map.find(uuid);
+	if (it == g_instance_map.end() || !it->second)
+		return {};
+	obs_source_t *owner = it->second->owner_source();
+	obs_source_t *ref = owner ? obs_source_get_ref(owner) : nullptr;
+	if (!ref)
+		return {};
+	return sm_instance_lease_t(it->second, ref);
+}
+
+sm_instance_lease_t find_or_create_target_instance(const sm_dock_target_t &target, bool create_if_missing,
+						   std::string *out_scene_name = nullptr)
 {
 	obs_source_t *scene_src = resolve_target_scene_source(target.scene_name);
 	if (!scene_src) {
 		// Resilient UUID fallback when a pinned tab's scene was renamed in OBS
 		if (!target.source_uuid.empty() && !create_if_missing) {
-			sm_source_instance_t *direct = nullptr;
-			{
-				std::lock_guard<std::mutex> lock(g_instance_map_mutex);
-				const auto it = g_instance_map.find(target.source_uuid);
-				if (it != g_instance_map.end())
-					direct = it->second;
-			}
+			sm_instance_lease_t direct = acquire_instance_lease_by_uuid(target.source_uuid);
 			if (direct && out_scene_name) {
 				for (const std::string &sc : sm_automation_list_obs_scenes()) {
 					for (const auto &entry : sm_scene_list_stream_media_sources(sc)) {
@@ -3614,7 +3719,7 @@ sm_source_instance_t *find_or_create_target_instance(const sm_dock_target_t &tar
 			}
 			return direct;
 		}
-		return nullptr;
+		return {};
 	}
 
 	const char *sn = obs_source_get_name(scene_src);
@@ -3625,7 +3730,7 @@ sm_source_instance_t *find_or_create_target_instance(const sm_dock_target_t &tar
 	obs_scene_t *scene = obs_scene_from_source(scene_src);
 	if (!scene) {
 		obs_source_release(scene_src);
-		return nullptr;
+		return {};
 	}
 
 	collect_sm_ctx_t collect_ctx;
@@ -3664,11 +3769,9 @@ sm_source_instance_t *find_or_create_target_instance(const sm_dock_target_t &tar
 	obs_source_release(scene_src);
 
 	if (chosen_uuid.empty())
-		return nullptr;
+		return {};
 
-	std::lock_guard<std::mutex> lock(g_instance_map_mutex);
-	const auto it = g_instance_map.find(chosen_uuid);
-	return (it != g_instance_map.end()) ? it->second : nullptr;
+	return acquire_instance_lease_by_uuid(chosen_uuid);
 }
 
 const char *sm_get_name(void *)
@@ -4119,13 +4222,7 @@ sm_source_tally_info_t sm_query_source_tally(const std::string &source_uuid)
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	if (source_uuid.empty())
 		return info;
-	sm_source_instance_t *inst = nullptr;
-	{
-		std::lock_guard<std::mutex> lock(g_instance_map_mutex);
-		const auto it = g_instance_map.find(source_uuid);
-		if (it != g_instance_map.end())
-			inst = it->second;
-	}
+	sm_instance_lease_t inst = acquire_instance_lease_by_uuid(source_uuid);
 	if (!inst)
 		return info;
 	info.exists = true;
@@ -4205,7 +4302,7 @@ sm_scene_dock_snapshot_t sm_target_get_snapshot(const sm_dock_target_t &target)
 #if defined(SM_HAS_FRONTEND)
 	snap.studio_mode_active = obs_frontend_preview_program_mode_active();
 #endif
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false, &snap.scene_name);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false, &snap.scene_name);
 	if (!inst)
 		return snap;
 
@@ -4234,7 +4331,7 @@ sm_scene_dock_snapshot_t sm_target_get_snapshot(const sm_dock_target_t &target)
 bool sm_target_ensure_source(const sm_dock_target_t &target)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, true);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, true);
 	if (inst)
 		schedule_dock_refresh();
 	return inst != nullptr;
@@ -4248,7 +4345,7 @@ sm_add_videos_result_t sm_target_add_videos_ex(const sm_dock_target_t &target,
 					       const std::vector<std::string> &file_paths, bool play_immediately)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, true);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, true);
 	return inst ? inst->add_videos(file_paths, play_immediately) : sm_add_videos_result_t{};
 #else
 	(void)target;
@@ -4263,7 +4360,7 @@ sm_add_videos_result_t sm_target_add_videos_to_block(const sm_dock_target_t &tar
 						     bool allow_duplicates, const std::string &target_block_id)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, true);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, true);
 	return inst ? inst->add_videos(file_paths, play_immediately, allow_duplicates, target_block_id)
 		    : sm_add_videos_result_t{};
 #else
@@ -4279,7 +4376,7 @@ sm_add_videos_result_t sm_target_add_videos_to_block(const sm_dock_target_t &tar
 bool sm_target_update_source_profile(const sm_dock_target_t &target, const sm_source_profile_t &profile)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->update_source_profile(profile) : false;
 #else
 	(void)target;
@@ -4291,7 +4388,7 @@ bool sm_target_update_source_profile(const sm_dock_target_t &target, const sm_so
 bool sm_target_duplicate_item(const sm_dock_target_t &target, const std::string &item_id)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->duplicate_playlist_item(item_id) : false;
 #else
 	(void)target;
@@ -4303,7 +4400,7 @@ bool sm_target_duplicate_item(const sm_dock_target_t &target, const std::string 
 bool sm_target_duplicate_block(const sm_dock_target_t &target, const std::string &block_id)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->duplicate_block(block_id) : false;
 #else
 	(void)target;
@@ -4315,7 +4412,7 @@ bool sm_target_duplicate_block(const sm_dock_target_t &target, const std::string
 bool sm_target_rename_item(const sm_dock_target_t &target, const std::string &item_id, const std::string &new_title)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->rename_playlist_item(item_id, new_title) : false;
 #else
 	(void)target;
@@ -4328,7 +4425,7 @@ bool sm_target_rename_item(const sm_dock_target_t &target, const std::string &it
 bool sm_target_play_block(const sm_dock_target_t &target, const std::string &block_id)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->play_block(block_id) : false;
 #else
 	(void)target;
@@ -4341,7 +4438,7 @@ bool sm_target_play_block_to_program(const sm_dock_target_t &target, const std::
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	std::string resolved_scene;
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false, &resolved_scene);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false, &resolved_scene);
 	if (!inst || !inst->play_block(block_id))
 		return false;
 	transition_target_scene_to_program(resolved_scene.empty() ? target.scene_name : resolved_scene);
@@ -4358,7 +4455,7 @@ bool sm_target_insert_block_from_template(const sm_dock_target_t &target, const 
 					  const std::string &override_title)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, true);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, true);
 	return inst ? inst->insert_block_from_template(tpl, override_title) : false;
 #else
 	(void)target;
@@ -4377,7 +4474,7 @@ bool sm_target_add_videos(const sm_dock_target_t &target, const std::vector<std:
 bool sm_target_upsert_item(const sm_dock_target_t &target, const sm_playlist_item_t &item, bool play_now)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, true);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, true);
 	return inst ? inst->upsert_playlist_item(item, play_now) : false;
 #else
 	(void)target;
@@ -4390,7 +4487,7 @@ bool sm_target_upsert_item(const sm_dock_target_t &target, const sm_playlist_ite
 bool sm_target_remove_item(const sm_dock_target_t &target, const std::string &item_id)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->remove_playlist_item(item_id) : false;
 #else
 	(void)target;
@@ -4402,7 +4499,7 @@ bool sm_target_remove_item(const sm_dock_target_t &target, const std::string &it
 bool sm_target_remove_items(const sm_dock_target_t &target, const std::vector<std::string> &item_ids)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->remove_playlist_items(item_ids) : false;
 #else
 	(void)target;
@@ -4415,7 +4512,7 @@ bool sm_target_batch_update_items(const sm_dock_target_t &target, const std::vec
 				  const sm_batch_item_patch_t &patch)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->batch_update_playlist_items(item_ids, patch) : false;
 #else
 	(void)target;
@@ -4428,7 +4525,7 @@ bool sm_target_batch_update_items(const sm_dock_target_t &target, const std::vec
 bool sm_target_set_item_played(const sm_dock_target_t &target, const std::string &item_id, bool played)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->set_item_played(item_id, played) : false;
 #else
 	(void)target;
@@ -4441,7 +4538,7 @@ bool sm_target_set_item_played(const sm_dock_target_t &target, const std::string
 bool sm_target_reset_played_items(const sm_dock_target_t &target)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->reset_played_items() : false;
 #else
 	(void)target;
@@ -4452,7 +4549,7 @@ bool sm_target_reset_played_items(const sm_dock_target_t &target)
 bool sm_target_reset_block_played_items(const sm_dock_target_t &target, const std::string &block_id)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->reset_block_played_items(block_id) : false;
 #else
 	(void)target;
@@ -4464,7 +4561,7 @@ bool sm_target_reset_block_played_items(const sm_dock_target_t &target, const st
 bool sm_target_set_queued_next_item(const sm_dock_target_t &target, const std::string &item_id)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->set_queued_next_item(item_id) : false;
 #else
 	(void)target;
@@ -4477,7 +4574,7 @@ bool sm_target_insert_header_item(const sm_dock_target_t &target, const std::str
 				  int insert_index)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, true);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, true);
 	return inst ? inst->insert_header_item(title, color, insert_index) : false;
 #else
 	(void)target;
@@ -4491,7 +4588,7 @@ bool sm_target_insert_header_item(const sm_dock_target_t &target, const std::str
 bool sm_target_toggle_header_collapsed(const sm_dock_target_t &target, const std::string &item_id)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->toggle_header_collapsed(item_id) : false;
 #else
 	(void)target;
@@ -4503,7 +4600,7 @@ bool sm_target_toggle_header_collapsed(const sm_dock_target_t &target, const std
 int sm_target_relocate_items_batch(const sm_dock_target_t &target, const std::vector<sm_relocate_match_t> &matches)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->relocate_items_batch(matches) : 0;
 #else
 	(void)target;
@@ -4516,7 +4613,7 @@ bool sm_target_set_watch_folder(const sm_dock_target_t &target, bool enabled, co
 				bool include_images, bool auto_remove_missing)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, true);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, true);
 	return inst ? inst->set_watch_folder(enabled, folder_path, include_images, auto_remove_missing) : false;
 #else
 	(void)target;
@@ -4531,7 +4628,7 @@ bool sm_target_set_watch_folder(const sm_dock_target_t &target, bool enabled, co
 bool sm_target_move_item(const sm_dock_target_t &target, const std::string &item_id, int direction)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->move_playlist_item(item_id, direction) : false;
 #else
 	(void)target;
@@ -4544,7 +4641,7 @@ bool sm_target_move_item(const sm_dock_target_t &target, const std::string &item
 bool sm_target_reorder_item(const sm_dock_target_t &target, const std::string &item_id, int target_index)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->reorder_playlist_item(item_id, target_index) : false;
 #else
 	(void)target;
@@ -4558,7 +4655,7 @@ bool sm_target_move_items_to_block(const sm_dock_target_t &target, const std::ve
 				   const std::string &target_block_id)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->move_items_to_block(item_ids, target_block_id) : false;
 #else
 	(void)target;
@@ -4571,7 +4668,7 @@ bool sm_target_move_items_to_block(const sm_dock_target_t &target, const std::ve
 bool sm_target_clear_playlist(const sm_dock_target_t &target)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->clear_playlist() : false;
 #else
 	(void)target;
@@ -4582,7 +4679,7 @@ bool sm_target_clear_playlist(const sm_dock_target_t &target)
 bool sm_target_play_item(const sm_dock_target_t &target, const std::string &item_id)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->play_playlist_item_by_id(item_id) : false;
 #else
 	(void)target;
@@ -4594,7 +4691,7 @@ bool sm_target_play_item(const sm_dock_target_t &target, const std::string &item
 bool sm_target_play_item_by_index(const sm_dock_target_t &target, int index)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->play_playlist_item_by_index(index) : false;
 #else
 	(void)target;
@@ -4607,7 +4704,7 @@ bool sm_target_play_item_to_program(const sm_dock_target_t &target, const std::s
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	std::string resolved_scene;
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false, &resolved_scene);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false, &resolved_scene);
 	if (!inst)
 		return false;
 	const bool ok = inst->play_playlist_item_by_id(item_id);
@@ -4625,7 +4722,7 @@ bool sm_target_send_to_program(const sm_dock_target_t &target)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	std::string resolved_scene;
-	sm_source_instance_t *inst = find_or_create_target_instance(target, true, &resolved_scene);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, true, &resolved_scene);
 	transition_target_scene_to_program(resolved_scene.empty() ? target.scene_name : resolved_scene);
 	schedule_dock_refresh();
 	return inst != nullptr;
@@ -4638,7 +4735,7 @@ bool sm_target_send_to_program(const sm_dock_target_t &target)
 bool sm_target_next_item(const sm_dock_target_t &target)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->ws_next_playlist_item() : false;
 #else
 	(void)target;
@@ -4649,7 +4746,7 @@ bool sm_target_next_item(const sm_dock_target_t &target)
 bool sm_target_previous_item(const sm_dock_target_t &target)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->ws_previous_playlist_item() : false;
 #else
 	(void)target;
@@ -4660,7 +4757,7 @@ bool sm_target_previous_item(const sm_dock_target_t &target)
 bool sm_target_play_pause_toggle(const sm_dock_target_t &target)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->play_pause_toggle() : false;
 #else
 	(void)target;
@@ -4671,7 +4768,7 @@ bool sm_target_play_pause_toggle(const sm_dock_target_t &target)
 bool sm_target_stop(const sm_dock_target_t &target)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->ws_stop() : false;
 #else
 	(void)target;
@@ -4682,7 +4779,7 @@ bool sm_target_stop(const sm_dock_target_t &target)
 bool sm_target_restart(const sm_dock_target_t &target)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->ws_restart() : false;
 #else
 	(void)target;
@@ -4693,7 +4790,7 @@ bool sm_target_restart(const sm_dock_target_t &target)
 bool sm_target_seek(const sm_dock_target_t &target, int64_t position_ms)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->ws_seek(position_ms) : false;
 #else
 	(void)target;
@@ -4705,7 +4802,7 @@ bool sm_target_seek(const sm_dock_target_t &target, int64_t position_ms)
 bool sm_target_set_volume(const sm_dock_target_t &target, double volume_percent)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->ws_set_volume(volume_percent) : false;
 #else
 	(void)target;
@@ -4717,7 +4814,7 @@ bool sm_target_set_volume(const sm_dock_target_t &target, double volume_percent)
 bool sm_target_set_muted(const sm_dock_target_t &target, bool muted)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->set_muted(muted) : false;
 #else
 	(void)target;
@@ -4729,7 +4826,7 @@ bool sm_target_set_muted(const sm_dock_target_t &target, bool muted)
 bool sm_target_set_audio_monitoring(const sm_dock_target_t &target, sm_audio_monitoring_t mode)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->set_audio_monitoring(mode) : false;
 #else
 	(void)target;
@@ -4742,7 +4839,7 @@ bool sm_target_restore_playlist(const sm_dock_target_t &target, const std::vecto
 				const std::string &queued_next_item_id)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->restore_playlist_snapshot(playlist, queued_next_item_id) : false;
 #else
 	(void)target;
@@ -4755,7 +4852,7 @@ bool sm_target_restore_playlist(const sm_dock_target_t &target, const std::vecto
 bool sm_target_set_overlay_visible(const sm_dock_target_t &target, bool visible)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->ws_set_overlay_visible(visible) : false;
 #else
 	(void)target;
@@ -4767,7 +4864,7 @@ bool sm_target_set_overlay_visible(const sm_dock_target_t &target, bool visible)
 bool sm_target_toggle_overlay_visible(const sm_dock_target_t &target)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->toggle_overlay_visible() : false;
 #else
 	(void)target;
@@ -4778,7 +4875,7 @@ bool sm_target_toggle_overlay_visible(const sm_dock_target_t &target)
 bool sm_target_reload_overlay(const sm_dock_target_t &target)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->ws_reload_overlay() : false;
 #else
 	(void)target;
@@ -4803,7 +4900,7 @@ bool sm_target_set_source_overlay_template(const sm_dock_target_t &target, sm_ov
 					   const std::string &template_id)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->set_source_overlay_template(mode, template_id) : false;
 #else
 	(void)target;
@@ -4818,7 +4915,7 @@ bool sm_target_click_template_entry(const sm_dock_target_t &target, const std::s
 				    bool allow_toggle_off)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->click_template_entry(item_id, slot_key, entry_id, respect_links, allow_toggle_off) : false;
 #else
 	(void)target;
@@ -4834,7 +4931,7 @@ bool sm_target_click_template_entry(const sm_dock_target_t &target, const std::s
 bool sm_target_set_template_links_enabled(const sm_dock_target_t &target, const std::string &item_id, bool enabled)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->set_template_links_enabled(item_id, enabled) : false;
 #else
 	(void)target;
@@ -4848,7 +4945,7 @@ bool sm_target_clear_template_overlay(const sm_dock_target_t &target, const std:
 				      const std::string &optional_slot_key)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->clear_template_overlay(item_id, optional_slot_key) : false;
 #else
 	(void)target;
@@ -4861,7 +4958,7 @@ bool sm_target_clear_template_overlay(const sm_dock_target_t &target, const std:
 bool sm_target_show_template_overlay(const sm_dock_target_t &target, const std::string &item_id)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->show_template_overlay(item_id) : false;
 #else
 	(void)target;
@@ -4873,7 +4970,7 @@ bool sm_target_show_template_overlay(const sm_dock_target_t &target, const std::
 bool sm_target_toggle_overlay_smart(const sm_dock_target_t &target)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->toggle_overlay_smart() : false;
 #else
 	(void)target;
@@ -4886,21 +4983,12 @@ bool sm_target_play_item_at(const sm_dock_target_t &target, const std::string &i
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	std::string resolved_scene;
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false, &resolved_scene);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false, &resolved_scene);
 	if (!inst)
 		return false;
 	const bool ok = inst->play_playlist_item_by_id(item_id, false, start_ms);
-	if (ok && to_program) {
-		if (obs_frontend_preview_program_mode_active()) {
-			obs_frontend_preview_program_trigger_transition();
-		} else if (!resolved_scene.empty()) {
-			obs_source_t *scene_src = obs_get_source_by_name(resolved_scene.c_str());
-			if (scene_src) {
-				obs_frontend_set_current_scene(scene_src);
-				obs_source_release(scene_src);
-			}
-		}
-	}
+	if (ok && to_program)
+		transition_target_scene_to_program(resolved_scene.empty() ? target.scene_name : resolved_scene);
 	return ok;
 #else
 	(void)target;
@@ -4915,7 +5003,7 @@ bool sm_target_set_playlist_modes(const sm_dock_target_t &target, bool has_seque
 				  bool playlist_loop)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, true);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, true);
 	return inst ? inst->ws_set_playlist_modes(has_sequential, sequential, has_loop, playlist_loop) : false;
 #else
 	(void)target;
@@ -4931,7 +5019,7 @@ bool sm_target_relocate_item_file(const sm_dock_target_t &target, const std::str
 				  const std::string &new_file_path)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->relocate_item_file(item_id, new_file_path) : false;
 #else
 	(void)target;
@@ -4944,7 +5032,7 @@ bool sm_target_relocate_item_file(const sm_dock_target_t &target, const std::str
 bool sm_target_export_playlist(const sm_dock_target_t &target, const std::string &file_path)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->export_playlist(file_path) : false;
 #else
 	(void)target;
@@ -4957,7 +5045,7 @@ sm_portable_package_result_t sm_target_export_portable_package(const sm_dock_tar
 							       const std::string &dest_dir_utf8)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false);
 	return inst ? inst->export_portable_package(dest_dir_utf8) : sm_portable_package_result_t{};
 #else
 	(void)target;
@@ -4969,7 +5057,7 @@ sm_portable_package_result_t sm_target_export_portable_package(const sm_dock_tar
 bool sm_target_import_playlist(const sm_dock_target_t &target, const std::string &file_path, bool append)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(target, true);
+	sm_instance_lease_t inst = find_or_create_target_instance(target, true);
 	return inst ? inst->import_playlist(file_path, append) : false;
 #else
 	(void)target;
@@ -5027,7 +5115,7 @@ bool sm_active_scene_play_item_by_index(int index)
 bool sm_active_scene_play_item_by_index_to_program(int index)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
-	sm_source_instance_t *inst = find_or_create_target_instance(sm_dock_target_t{}, false);
+	sm_instance_lease_t inst = find_or_create_target_instance(sm_dock_target_t{}, false);
 	if (!inst)
 		return false;
 	const bool ok = inst->play_playlist_item_by_index(index);

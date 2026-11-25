@@ -7,6 +7,7 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #include "settings/settings.h"
 
+#include <atomic>
 #include <cstdint>
 
 namespace sm {
@@ -45,8 +46,8 @@ public:
 	explicit sm_canvas_manager_t(uint32_t initial_w, uint32_t initial_h);
 
 	sm_canvas_size_t current_size() const;
-	uint32_t width() const { return size_.width; }
-	uint32_t height() const { return size_.height; }
+	uint32_t width() const { return width_.load(std::memory_order_relaxed); }
+	uint32_t height() const { return height_.load(std::memory_order_relaxed); }
 
 	// Updates canvas dimensions manually (used both directly and in tests).
 	// Returns true if the dimensions actually changed.
@@ -57,7 +58,8 @@ public:
 	bool sync_with_obs();
 
 private:
-	sm_canvas_size_t size_{SM_DEFAULT_CANVAS_WIDTH, SM_DEFAULT_CANVAS_HEIGHT};
+	std::atomic<uint32_t> width_{SM_DEFAULT_CANVAS_WIDTH};
+	std::atomic<uint32_t> height_{SM_DEFAULT_CANVAS_HEIGHT};
 };
 
 // Queries OBS base resolution via obs_get_video_info (base_width/base_height).

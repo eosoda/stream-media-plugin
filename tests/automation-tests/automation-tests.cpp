@@ -255,6 +255,35 @@ int main()
 		SM_CHECK(sm_automation_decide_block_end(in) == sm_block_end_action_t::SM_BLOCK_END_STOP);
 	}
 
+	// Block-level SM_BLOCK_END_STOP_STREAM: force_option_enabled=true stops stream even when individual item flag is false,
+	// while still enforcing all safety rules (streaming active, not paused, not looping, at most once per playback).
+	{
+		sm_stream_automation_t block_auto;
+		bool streaming = true;
+		int stop_count = 0;
+		block_auto.set_stream_hooks([&]() { return streaming; }, [&]() { ++stop_count; });
+		block_auto.set_stop_stream_on_video_end(false); // individual item flag off
+		block_auto.reset_for_new_playback();
+
+		// Default call with option disabled must NOT stop
+		SM_CHECK(!block_auto.on_natural_video_end(false));
+		SM_CHECK(stop_count == 0);
+
+		// Block-level force_option_enabled=true stops once while streaming
+		SM_CHECK(block_auto.on_natural_video_end(true));
+		SM_CHECK(stop_count == 1);
+
+		// Second call for same playback must NOT stop again
+		SM_CHECK(!block_auto.on_natural_video_end(true));
+		SM_CHECK(stop_count == 1);
+
+		// Reset playback, but pause -> must NOT stop even with force_option_enabled=true
+		block_auto.reset_for_new_playback();
+		block_auto.on_paused();
+		SM_CHECK(!block_auto.on_natural_video_end(true));
+		SM_CHECK(stop_count == 1);
+	}
+
 	std::cout << "[PASS] automation-tests\n";
 	return 0;
 }

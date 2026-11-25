@@ -22,21 +22,32 @@ struct sm_watch_folder_config_t {
 	bool auto_remove_missing = false;
 };
 
-// Pure file-size stability state machine (standalone-testable without Qt/OBS).
+struct sm_watch_file_sample_t {
+	std::string path;
+	uint64_t size = 0;
+	int64_t mtime_ms = 0;
+};
+
+// Pure file-size + mtime stability state machine (standalone-testable without Qt/OBS).
 // Ensures files that are still being copied or exported to disk are only emitted
-// once their file size remains unchanged for at least `min_stable_ms` (default 1500 ms).
+// once both their size and last-modified timestamp remain unchanged for at least `min_stable_ms`.
 class sm_watch_stability_tracker_t {
 public:
 	void reset();
 	void mark_known_paths(const std::vector<std::string> &existing_paths);
+	void forget_absent_paths(const std::vector<std::string> &present_disk_paths,
+				 const std::vector<std::string> &playlist_paths);
 	std::vector<std::string> evaluate_snapshot(const std::vector<std::pair<std::string, uint64_t>> &files_and_sizes,
 						   int64_t now_ms, int64_t min_stable_ms = 1500);
+	std::vector<std::string> evaluate_samples(const std::vector<sm_watch_file_sample_t> &samples, int64_t now_ms,
+						  int64_t min_stable_ms = 1500);
 	bool has_pending() const { return !pending_.empty(); }
 
 private:
 	struct pending_entry_t {
 		std::string original_path;
 		uint64_t last_size = 0;
+		int64_t last_mtime_ms = 0;
 		int64_t stable_since_ms = 0;
 	};
 

@@ -839,7 +839,8 @@ void sm_template_data_editor_widget_t::rebuild_slots_ui()
 	const sm_theme_tokens_t th = sm_theme_from_widget(this);
 
 	for (const auto &slot_def : tpl_def_.slot_list) {
-		auto *grp = new QGroupBox(QString::fromUtf8(slot_def.label.c_str()), slots_container_);
+		auto *grp = new QGroupBox(QString::fromUtf8(slot_def.label.c_str()).replace("&", "&&"),
+					  slots_container_);
 		auto *v = new QVBoxLayout(grp);
 		v->setSpacing(6);
 
@@ -1318,7 +1319,7 @@ sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : 
 		const int r = slots_list_->currentRow();
 		if (r >= 0 && r < static_cast<int>(editing_def_.slot_list.size())) {
 			editing_def_.slot_list.erase(editing_def_.slot_list.begin() + r);
-			slots_list_->takeItem(r);
+			delete slots_list_->takeItem(r);
 		}
 	});
 	QObject::connect(save_tpl_btn_, &QPushButton::clicked, [this]() { save_current_custom_template(); });

@@ -29,10 +29,10 @@ public:
 	sm_audio_manager_t() = default;
 
 	void set_video_volume_percent(double volume_percent);
-	double video_volume_percent() const { return video_volume_percent_; }
+	double video_volume_percent() const { return video_volume_percent_.load(std::memory_order_relaxed); }
 
 	void set_browser_audio_enabled(bool enabled);
-	bool browser_audio_enabled() const { return browser_audio_enabled_; }
+	bool browser_audio_enabled() const { return browser_audio_enabled_.load(std::memory_order_relaxed); }
 
 	void set_monitoring_mode(sm_audio_monitoring_t mode);
 	sm_audio_monitoring_t monitoring_mode() const;
@@ -54,8 +54,8 @@ public:
 #endif
 
 private:
-	double video_volume_percent_ = 100.0;
-	bool browser_audio_enabled_ = false;
+	std::atomic<double> video_volume_percent_{100.0};
+	std::atomic<bool> browser_audio_enabled_{false};
 
 	mutable std::mutex fade_mutex_;
 	bool fade_active_ = false;
