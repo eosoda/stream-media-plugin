@@ -157,7 +157,6 @@ private:
 	void apply_static_theme_styles();
 	void open_list_overflow_menu(QPushButton *anchor);
 	bool confirm_destructive_action(const QString &title, const QString &message);
-	void play_item_with_configured_action(const std::string &id);
 	void confirm_and_remove_item(std::string id, std::string item_title);
 	void confirm_and_remove_block_by_id(const std::string &block_id);
 	void open_web_remote_panel();

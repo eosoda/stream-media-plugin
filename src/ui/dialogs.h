@@ -298,11 +298,11 @@ private:
 	QComboBox *mode_combo_ = nullptr;
 	QComboBox *preview_action_combo_ = nullptr;
 	QCheckBox *prefer_sm_check_ = nullptr;
-	QComboBox *dblclick_combo_ = nullptr;
 	QComboBox *hotkey_action_combo_ = nullptr;
 	QCheckBox *dock_shortcuts_check_ = nullptr;
 	QCheckBox *confirm_destructive_check_ = nullptr;
 	QCheckBox *stop_on_leave_check_ = nullptr;
+	QCheckBox *preload_next_check_ = nullptr;
 	QCheckBox *safety_strict_check_ = nullptr;
 	QSpinBox *countdown_warn_spin_ = nullptr;
 	QSpinBox *countdown_crit_spin_ = nullptr;

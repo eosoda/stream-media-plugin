@@ -35,6 +35,7 @@ struct sm_stream_media_state_t {
 	std::string queued_next_item_id;
 	std::string resolved_next_item_id;
 	std::string resolved_next_title;
+	std::string source_template_id;
 	bool in_program = false;
 	bool in_preview = false;
 	bool sequential_playback = false;
@@ -46,6 +47,7 @@ public:
 	virtual ~sm_ws_target_t() = default;
 
 	virtual std::string uuid() const = 0;
+	virtual std::string obs_uuid() const { return {}; }
 	virtual std::string source_name() const = 0;
 
 	// Video commands
@@ -176,6 +178,38 @@ public:
 		(void)optional_slot_key;
 		return false;
 	}
+	virtual bool ws_upsert_template_entry(const std::string &item_id, const std::string &slot_key,
+					      const std::string &entry_id, const std::string &label_override,
+					      const std::vector<std::pair<std::string, std::string>> &values,
+					      bool activate, std::string *out_entry_id, bool *out_created)
+	{
+		(void)item_id;
+		(void)slot_key;
+		(void)entry_id;
+		(void)label_override;
+		(void)values;
+		(void)activate;
+		(void)out_entry_id;
+		(void)out_created;
+		return false;
+	}
+	virtual bool ws_delete_template_entry(const std::string &item_id, const std::string &slot_key,
+					      const std::string &entry_id)
+	{
+		(void)item_id;
+		(void)slot_key;
+		(void)entry_id;
+		return false;
+	}
+};
+
+struct sm_ws_instance_info_t {
+	std::string uuid;
+	std::string obs_uuid;
+	std::string source_name;
+	bool in_program = false;
+	bool in_preview = false;
+	int item_count = 0;
 };
 
 struct sm_ws_request_t {
@@ -197,6 +231,8 @@ struct sm_ws_request_t {
 	bool has_bool_arg = false;
 	bool has_extra_bool = false;
 	bool extra_bool = false;
+	std::string label_override;
+	std::vector<std::pair<std::string, std::string>> key_values;
 };
 
 struct sm_ws_response_t {
@@ -205,6 +241,10 @@ struct sm_ws_response_t {
 	std::string command;
 	std::string uuid;
 	std::string source_name;
+	bool has_instances = false;
+	std::vector<sm_ws_instance_info_t> instances;
+	std::string entry_id;
+	bool entry_created = false;
 	bool has_media_status = false;
 	sm_video_status_t media_status;
 	bool has_overlay_status = false;
@@ -269,5 +309,7 @@ void sm_websocket_emit_cue_point(const std::string &uuid, const std::string &sou
 void sm_websocket_emit_error(const std::string &uuid, const std::string &source_name, const std::string &message);
 void sm_websocket_emit_template_state(const std::string &uuid, const std::string &source_name,
 				      const std::string &item_id, const std::string &template_id, uint64_t revision);
+void sm_websocket_emit_playlist_changed(const std::string &uuid, const std::string &source_name, size_t item_count,
+					uint64_t revision);
 
 } // namespace sm

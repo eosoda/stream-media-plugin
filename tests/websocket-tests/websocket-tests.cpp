@@ -33,6 +33,8 @@ public:
 	}
 
 	std::string uuid() const override { return uuid_; }
+	std::string obs_uuid() const override { return obs_uuid_; }
+	void set_obs_uuid(const std::string &u) { obs_uuid_ = u; }
 	std::string source_name() const override { return name_; }
 
 	void seed_playlist(std::vector<sm_playlist_item_t> items) { playlist_ = std::move(items); }
@@ -380,8 +382,96 @@ public:
 		return false;
 	}
 
+	bool ws_upsert_template_entry(const std::string &item_id, const std::string &slot_key,
+				      const std::string &entry_id, const std::string &label_override,
+				      const std::vector<std::pair<std::string, std::string>> &values, bool activate,
+				      std::string *out_entry_id, bool *out_created) override
+	{
+		if (slot_key.empty())
+			return false;
+		const std::string tid = item_id.empty() ? active_item_id_ : item_id;
+		for (auto &it : playlist_) {
+			if (it.id != tid)
+				continue;
+			sm_template_slot_data_t *slot = nullptr;
+			for (auto &s : it.overlay_template_data.slot_list) {
+				if (s.slot_key == slot_key) {
+					slot = &s;
+					break;
+				}
+			}
+			if (!slot) {
+				sm_template_slot_data_t ns;
+				ns.slot_key = slot_key;
+				it.overlay_template_data.slot_list.push_back(std::move(ns));
+				slot = &it.overlay_template_data.slot_list.back();
+			}
+			sm_template_entry_t *ent = nullptr;
+			std::string resolved_id = entry_id;
+			bool created = false;
+			if (!resolved_id.empty()) {
+				for (auto &e : slot->entries) {
+					if (e.id == resolved_id) {
+						ent = &e;
+						break;
+					}
+				}
+			}
+			if (!ent) {
+				sm_template_entry_t ne;
+				ne.id = resolved_id.empty() ? sm_generate_uuid() : resolved_id;
+				resolved_id = ne.id;
+				slot->entries.push_back(std::move(ne));
+				ent = &slot->entries.back();
+				created = true;
+			}
+			ent->label_override = label_override;
+			ent->values = values;
+			if (out_entry_id)
+				*out_entry_id = resolved_id;
+			if (out_created)
+				*out_created = created;
+			if (activate)
+				sm_template_activate_entry(&it.overlay_template_data, slot_key, resolved_id,
+							   it.overlay_template_data.links_enabled, false);
+			return true;
+		}
+		return false;
+	}
+
+	bool ws_delete_template_entry(const std::string &item_id, const std::string &slot_key,
+				      const std::string &entry_id) override
+	{
+		if (slot_key.empty() || entry_id.empty())
+			return false;
+		const std::string tid = item_id.empty() ? active_item_id_ : item_id;
+		for (auto &it : playlist_) {
+			if (it.id != tid)
+				continue;
+			for (auto &s : it.overlay_template_data.slot_list) {
+				if (s.slot_key != slot_key)
+					continue;
+				const auto before = s.entries.size();
+				s.entries.erase(
+					std::remove_if(s.entries.begin(), s.entries.end(),
+						       [&](const sm_template_entry_t &e) { return e.id == entry_id; }),
+					s.entries.end());
+				if (s.entries.size() != before) {
+					if (s.active_entry_id == entry_id) {
+						s.active_entry_id.clear();
+						s.visible = false;
+					}
+					sm_template_cleanup_dangling_links(&it.overlay_template_data);
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 private:
 	std::string uuid_;
+	std::string obs_uuid_;
 	std::string name_;
 	sm_canvas_manager_t canvas_;
 	sm_video_engine_t video_;
@@ -402,13 +492,15 @@ private:
 int main()
 {
 	auto &router = sm_websocket_router_t::instance();
-	SM_CHECK(sm_websocket_router_t::supported_commands().size() == 38);
+	SM_CHECK(sm_websocket_router_t::supported_commands().size() == 41);
 
 	std::vector<sm_ws_event_t> emitted;
 	router.set_event_sink([&](const sm_ws_event_t &evt) { emitted.push_back(evt); });
 
 	mock_ws_instance_t inst_a("11111111-1111-4111-8111-111111111111", "PlayerA");
+	inst_a.set_obs_uuid("obs-native-uuid-aaaa");
 	mock_ws_instance_t inst_b("22222222-2222-4222-8222-222222222222", "PlayerB");
+	inst_b.set_obs_uuid("obs-native-uuid-bbbb");
 
 	sm_playlist_item_t item1 = sm_playlist_make_item_from_path("C:\\videos\\clip1.mp4");
 	item1.id = "item-1";
@@ -779,6 +871,60 @@ int main()
 	SM_CHECK(emitted.back().uuid == inst_a.uuid());
 	SM_CHECK(emitted.back().state == "item-1");
 	SM_CHECK(emitted.back().message == "3000");
+
+	// v1.4.8: ListInstances, obs_uuid resolution, PlaylistChanged event & live GC Upsert/Delete
+	{
+		sm_ws_request_t list_req;
+		list_req.command = "ListInstances";
+		const auto list_res = router.dispatch(list_req);
+		SM_CHECK(list_res.ok && list_res.has_instances);
+		SM_CHECK(list_res.instances.size() == 2);
+		SM_CHECK(list_res.instances[0].source_name == "PlayerA");
+		SM_CHECK(list_res.instances[0].obs_uuid == "obs-native-uuid-aaaa");
+
+		// Resolve directly using OBS native inputUuid (simulating Web Remote GetInputList)
+		sm_ws_request_t obs_req;
+		obs_req.command = "GetStreamMediaState";
+		obs_req.uuid = "obs-native-uuid-aaaa";
+		const auto obs_res = router.dispatch(obs_req);
+		SM_CHECK(obs_res.ok && obs_res.has_full_state);
+		SM_CHECK(obs_res.uuid == inst_a.uuid());
+
+		// UpsertTemplateEntry (create + activate) -> edit -> DeleteTemplateEntry
+		sm_ws_request_t up_new;
+		up_new.command = "UpsertTemplateEntry";
+		up_new.string_arg = "news-1";
+		up_new.has_secondary_string_arg = true;
+		up_new.secondary_string_arg = "entrevistado";
+		up_new.key_values = {{"nome", "Maria Silva"}, {"profissao", "Engenheira"}};
+		up_new.has_bool_arg = true;
+		up_new.bool_arg = true;
+		const auto up_res = send(up_new);
+		SM_CHECK(up_res.ok && up_res.entry_created && !up_res.entry_id.empty());
+
+		sm_ws_request_t up_edit = up_new;
+		up_edit.has_tertiary_string_arg = true;
+		up_edit.tertiary_string_arg = up_res.entry_id;
+		up_edit.key_values = {{"nome", "Maria Silva (Ao Vivo)"}, {"profissao", "Diretora"}};
+		up_edit.bool_arg = false;
+		const auto edit_res = send(up_edit);
+		SM_CHECK(edit_res.ok && !edit_res.entry_created && edit_res.entry_id == up_res.entry_id);
+
+		sm_ws_request_t del_req;
+		del_req.command = "DeleteTemplateEntry";
+		del_req.string_arg = "news-1";
+		del_req.has_secondary_string_arg = true;
+		del_req.secondary_string_arg = "entrevistado";
+		del_req.has_tertiary_string_arg = true;
+		del_req.tertiary_string_arg = up_res.entry_id;
+		SM_CHECK(send(del_req).ok);
+		SM_CHECK(!send(del_req).ok); // second delete must fail cleanly
+
+		sm_websocket_emit_playlist_changed(inst_a.uuid(), inst_a.source_name(), 3, 7);
+		SM_CHECK(emitted.back().event_name == "PlaylistChanged");
+		SM_CHECK(emitted.back().state == "3");
+		SM_CHECK(emitted.back().message == "7");
+	}
 
 	router.unregister_instance(inst_a.uuid());
 	router.unregister_instance(inst_b.uuid());

@@ -1730,11 +1730,6 @@ void sm_drop_dock_widget_t::refresh_scene_playlist()
 				[this, id = item.id]() {
 					collapse_expanded_item();
 					select_single_item(id);
-					play_item_with_configured_action(id);
-				},
-				[this, id = item.id]() {
-					collapse_expanded_item();
-					select_single_item(id);
 					sm_target_play_item_to_program(current_target(), id);
 				},
 				std::move(on_cue_cb),
@@ -2146,7 +2141,7 @@ void sm_drop_dock_widget_t::keyPressEvent(QKeyEvent *event)
 			}
 		}
 	} else if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && !selected_item_id_.empty()) {
-		play_item_with_configured_action(selected_item_id_);
+		play_or_toggle_item(selected_item_id_);
 		event->accept();
 		return;
 	} else if (event->key() == Qt::Key_Space) {
@@ -3504,6 +3499,45 @@ void sm_drop_dock_widget_t::open_list_overflow_menu(QPushButton *anchor)
 				sm_target_export_playlist(current_target(), chosen.toUtf8().constData());
 		});
 
+		QAction *export_pkg_act =
+			list_sub->addAction(QString::fromUtf8(obs_module_text("DockBtnExportPortable")));
+		export_pkg_act->setEnabled(cached_playlist_size_ > 0);
+		QObject::connect(export_pkg_act, &QAction::triggered, [this]() {
+			sm_modal_guard_t dlg_guard(this);
+			const QString chosen_dir = QFileDialog::getExistingDirectory(
+				this, QString::fromUtf8(obs_module_text("DockExportPortableTitle")));
+			if (chosen_dir.isEmpty())
+				return;
+			const sm_portable_package_result_t res =
+				sm_target_export_portable_package(current_target(), chosen_dir.toUtf8().constData());
+			QMessageBox box(this);
+			box.setWindowTitle(QString::fromUtf8(obs_module_text("DockExportPortableTitle")));
+			box.setIcon(QMessageBox::NoIcon);
+			if (res.ok) {
+				const QString msg = QString::fromUtf8(obs_module_text("DockExportPortableSuccess"))
+							    .arg(res.media_copied)
+							    .arg(res.templates_copied)
+							    .arg(res.media_missing + res.templates_missing)
+							    .arg(chosen_dir);
+				box.setText(msg);
+				auto *open_btn =
+					box.addButton(QString::fromUtf8(obs_module_text("DockExportPortableOpenFolder")),
+						      QMessageBox::ActionRole);
+				box.addButton(QString::fromUtf8(obs_module_text("DockNoticeOkBtn")),
+					      QMessageBox::AcceptRole);
+				box.exec();
+				if (box.clickedButton() == open_btn)
+					QDesktopServices::openUrl(QUrl::fromLocalFile(chosen_dir));
+			} else {
+				const QString err = QString::fromUtf8(obs_module_text("DockExportPortableError"))
+							    .arg(QString::fromUtf8(res.error_message.c_str()));
+				box.setText(err);
+				box.addButton(QString::fromUtf8(obs_module_text("DockNoticeOkBtn")),
+					      QMessageBox::AcceptRole);
+				box.exec();
+			}
+		});
+
 		QAction *import_act = list_sub->addAction(QString::fromUtf8(obs_module_text("DockBtnImport")));
 		QObject::connect(import_act, &QAction::triggered, [this]() {
 			sm_modal_guard_t dlg_guard(this);
@@ -3588,16 +3622,6 @@ bool sm_drop_dock_widget_t::confirm_destructive_action(const QString &title, con
 
 	confirm_btn->setFocus();
 	return dlg.exec() == QDialog::Accepted;
-}
-
-void sm_drop_dock_widget_t::play_item_with_configured_action(const std::string &id)
-{
-	collapse_expanded_item();
-	const sm_global_config_t cfg = sm_global_config_get();
-	if (cfg.double_click_action == sm_double_click_action_t::SM_DBLCLICK_PLAY_PREVIEW)
-		sm_target_play_item(current_target(), id);
-	else
-		sm_target_play_item_to_program(current_target(), id);
 }
 
 void sm_drop_dock_widget_t::confirm_and_remove_item(std::string id, std::string item_title)

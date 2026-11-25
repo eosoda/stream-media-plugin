@@ -600,6 +600,81 @@ int main()
 		std::filesystem::remove_all(reent_file.parent_path(), re_ec);
 	}
 
+	// 11. v1.4.8: Preload next video slot & Portable Package (Collect Files) export/import
+	{
+		const auto v1 = create_temp_video_file("preload_a.mp4");
+		const auto v2 = create_temp_video_file("preload_b.mp4");
+		sm_video_engine_t pre_eng;
+		sm_video_settings_t s1;
+		s1.file_path = v1.string();
+		s1.autoplay = true;
+		pre_eng.apply_settings(s1);
+		SM_CHECK(pre_eng.preloaded_file_path().empty());
+
+		sm_video_settings_t s2;
+		s2.file_path = v2.string();
+		s2.trim_in_ms = 1500;
+		s2.speed_percent = 125;
+		SM_CHECK(pre_eng.preload_next(s2));
+		SM_CHECK(pre_eng.preloaded_file_path() == v2.string());
+
+		// Promoting preloaded file consumes and clears preloaded state
+		s2.autoplay = true;
+		pre_eng.apply_settings(s2);
+		SM_CHECK(pre_eng.preloaded_file_path().empty());
+		SM_CHECK(pre_eng.get_status().file_path == v2.string());
+
+		// Clearing preload explicitly
+		SM_CHECK(pre_eng.preload_next(s1));
+		SM_CHECK(pre_eng.preloaded_file_path() == v1.string());
+		pre_eng.clear_preloaded();
+		SM_CHECK(pre_eng.preloaded_file_path().empty());
+
+		// Portable Package (Collect Files) export + relative-path import
+		const auto pkg_dir = std::filesystem::temp_directory_path() / "sm_portable_pkg_test";
+		const auto tpl_file = v1.parent_path() / "custom_gc_pkg.html";
+		{
+			std::ofstream tf(tpl_file);
+			tf << "<html><head><script type=\"application/json\" id=\"sm-template-manifest\">"
+			   << "{\"id\":\"custom_pkg_tpl\",\"name\":\"Custom Pkg\",\"slots\":[{\"key\":\"main\",\"label\":\"Main\",\"subfields\":[{\"key\":\"t\",\"label\":\"T\",\"type\":\"text\"}]}]}"
+			   << "</script></head><body></body></html>";
+		}
+		sm_overlay_template_def_t custom_tpl;
+		SM_CHECK(sm_template_load_from_file(tpl_file.string(), &custom_tpl));
+		custom_tpl.is_builtin = false;
+
+		sm_playlist_item_t p1 = sm_playlist_make_item_from_path(v1.string());
+		p1.overlay_mode = sm_item_overlay_mode_t::SM_ITEM_OVERLAY_TEMPLATE;
+		p1.overlay_template_id = "custom_pkg_tpl";
+		sm_playlist_item_t p2 = sm_playlist_make_item_from_path(v1.string()); // duplicate source file -> deduplicated
+		sm_playlist_item_t p3 = sm_playlist_make_item_from_path("C:\\nonexistent\\missing_clip.mp4");
+
+		std::error_code pkg_ec;
+		std::filesystem::remove_all(pkg_dir, pkg_ec);
+		const sm_portable_package_result_t pkg_res =
+			sm_playlist_export_portable_package(pkg_dir.string(), {p1, p2, p3}, {custom_tpl}, "");
+		SM_CHECK(pkg_res.ok);
+		SM_CHECK(pkg_res.media_copied == 1);
+		SM_CHECK(pkg_res.media_missing == 1);
+		SM_CHECK(pkg_res.templates_copied == 1);
+		SM_CHECK(std::filesystem::exists(pkg_dir / "playlist.json"));
+		SM_CHECK(std::filesystem::exists(pkg_dir / "media" / "preload_a.mp4"));
+		SM_CHECK(std::filesystem::exists(pkg_dir / "templates" / "custom_gc_pkg.html"));
+
+		// Import must automatically resolve relative paths to absolute paths inside pkg_dir
+		std::vector<sm_playlist_item_t> imported;
+		SM_CHECK(sm_playlist_import_from_file(pkg_res.manifest_path, &imported));
+		SM_CHECK(imported.size() == 3);
+		SM_CHECK(std::filesystem::exists(sm_path_from_utf8(imported[0].file_path)));
+		SM_CHECK(imported[0].file_path == imported[1].file_path);
+
+		// Register custom templates bundled in pkg_dir/templates
+		SM_CHECK(sm_playlist_register_package_templates(pkg_res.manifest_path) >= 0);
+
+		std::filesystem::remove_all(pkg_dir, pkg_ec);
+		std::filesystem::remove_all(v1.parent_path(), pkg_ec);
+	}
+
 	std::cout << "[PASS] video-tests\n";
 	return 0;
 }

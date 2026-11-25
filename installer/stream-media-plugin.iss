@@ -1,7 +1,7 @@
 #define PluginName "StreamMedia Engine"
 #define PluginId "stream-media-plugin"
 #ifndef PluginVersion
-  #define PluginVersion "1.4.7"
+  #define PluginVersion "1.4.8"
 #endif
 #ifndef PluginConfig
   #define PluginConfig "RelWithDebInfo"
@@ -24,7 +24,7 @@ DisableProgramGroupPage=yes
 Uninstallable=yes
 CreateUninstallRegKey=yes
 UninstallDisplayName={#PluginName}
-UninstallDisplayIcon={app}\bin\64bit\{#PluginId}.dll
+UninstallDisplayIcon={code:GetUninstallDisplayIcon}
 OutputDir=..\release
 OutputBaseFilename={#PluginId}-{#PluginVersion}-windows-x64-installer
 Compression=lzma2/ultra64
@@ -51,19 +51,45 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "portable"; Description: "Instalar em uma pasta do OBS Portable"; Flags: unchecked
 
+[InstallDelete]
+; Migração automática OBS 33+ (instalação padrão): remove DLL legada em bin\64bit\ para eliminar o aviso "Legacy" no Plugin Manager
+Type: files; Name: "{app}\bin\64bit\{#PluginId}.dll"; Tasks: not portable; Check: IsObs33OrNewer
+Type: files; Name: "{app}\bin\64bit\{#PluginId}.pdb"; Tasks: not portable; Check: IsObs33OrNewer
+Type: dirifempty; Name: "{app}\bin\64bit"; Tasks: not portable; Check: IsObs33OrNewer
+Type: dirifempty; Name: "{app}\bin"; Tasks: not portable; Check: IsObs33OrNewer
+
+; Compatibilidade OBS < 33 (instalação padrão): evita duplicidade caso o usuário faça downgrade do OBS
+Type: files; Name: "{app}\{#PluginId}.dll"; Tasks: not portable; Check: IsObsLegacyLayout
+Type: files; Name: "{app}\{#PluginId}.pdb"; Tasks: not portable; Check: IsObsLegacyLayout
+
+; Migração automática OBS 33+ (OBS Portable): remove estrutura legada obs-plugins\64bit e data\obs-plugins
+Type: files; Name: "{code:GetPortableObsDir}\obs-plugins\64bit\{#PluginId}.dll"; Tasks: portable; Check: IsObs33OrNewer
+Type: files; Name: "{code:GetPortableObsDir}\obs-plugins\64bit\{#PluginId}.pdb"; Tasks: portable; Check: IsObs33OrNewer
+Type: filesandordirs; Name: "{code:GetPortableObsDir}\data\obs-plugins\{#PluginId}"; Tasks: portable; Check: IsObs33OrNewer
+
+; Compatibilidade OBS < 33 (OBS Portable): remove estrutura OBS 33+ caso o usuário instale em OBS Portable < 33
+Type: filesandordirs; Name: "{code:GetPortableObsDir}\plugins\{#PluginId}"; Tasks: portable; Check: IsObsLegacyLayout
+
 [Files]
 ; Changelog exibido no assistente durante atualizações
 Source: "CHANGELOG.txt"; Flags: dontcopy
 Source: "CHANGELOG.en-US.txt"; Flags: dontcopy
 
-; Instalação padrão (ProgramData\obs-studio\plugins\stream-media-plugin ou diretório escolhido)
-Source: "..\release\{#PluginConfig}\{#PluginId}\bin\64bit\{#PluginId}.dll"; DestDir: "{app}\bin\64bit"; Flags: ignoreversion; Tasks: not portable
+; Instalação padrão OBS 33+ (ProgramData\obs-studio\plugins\stream-media-plugin\stream-media-plugin.dll)
+Source: "..\release\{#PluginConfig}\{#PluginId}\{#PluginId}.dll"; DestDir: "{app}"; Flags: ignoreversion; Tasks: not portable; Check: IsObs33OrNewer
+; Instalação padrão OBS < 33 (ProgramData\obs-studio\plugins\stream-media-plugin\bin\64bit\stream-media-plugin.dll)
+Source: "..\release\{#PluginConfig}\{#PluginId}\{#PluginId}.dll"; DestDir: "{app}\bin\64bit"; Flags: ignoreversion; Tasks: not portable; Check: IsObsLegacyLayout
 Source: "..\release\{#PluginConfig}\{#PluginId}\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs; Tasks: not portable
 Source: "..\CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion; Tasks: not portable
 
-; Instalação OBS Portable
-Source: "..\release\{#PluginConfig}\{#PluginId}\bin\64bit\{#PluginId}.dll"; DestDir: "{code:GetPortableObsDir}\obs-plugins\64bit"; Flags: ignoreversion; Tasks: portable
-Source: "..\release\{#PluginConfig}\{#PluginId}\data\*"; DestDir: "{code:GetPortableObsDir}\data\obs-plugins\{#PluginId}"; Flags: ignoreversion recursesubdirs createallsubdirs; Tasks: portable
+; Instalação OBS Portable 33+ (<OBS>\plugins\stream-media-plugin\)
+Source: "..\release\{#PluginConfig}\{#PluginId}\{#PluginId}.dll"; DestDir: "{code:GetPortableObsDir}\plugins\{#PluginId}"; Flags: ignoreversion; Tasks: portable; Check: IsObs33OrNewer
+Source: "..\release\{#PluginConfig}\{#PluginId}\data\*"; DestDir: "{code:GetPortableObsDir}\plugins\{#PluginId}\data"; Flags: ignoreversion recursesubdirs createallsubdirs; Tasks: portable; Check: IsObs33OrNewer
+Source: "..\CHANGELOG.md"; DestDir: "{code:GetPortableObsDir}\plugins\{#PluginId}"; Flags: ignoreversion; Tasks: portable; Check: IsObs33OrNewer
+
+; Instalação OBS Portable < 33 (<OBS>\obs-plugins\64bit e <OBS>\data\obs-plugins\stream-media-plugin)
+Source: "..\release\{#PluginConfig}\{#PluginId}\{#PluginId}.dll"; DestDir: "{code:GetPortableObsDir}\obs-plugins\64bit"; Flags: ignoreversion; Tasks: portable; Check: IsObsLegacyLayout
+Source: "..\release\{#PluginConfig}\{#PluginId}\data\*"; DestDir: "{code:GetPortableObsDir}\data\obs-plugins\{#PluginId}"; Flags: ignoreversion recursesubdirs createallsubdirs; Tasks: portable; Check: IsObsLegacyLayout
 
 [UninstallDelete]
 Type: dirifempty; Name: "{app}\bin\64bit"
@@ -91,6 +117,67 @@ begin
     Result := PortableFile('obs64.exe');
 end;
 
+function StandardObsExe: String;
+var
+  ObsDir: String;
+begin
+  Result := ExpandConstant('{pf64}\obs-studio\bin\64bit\obs64.exe');
+  if FileExists(Result) then
+    Exit;
+
+  Result := ExpandConstant('{pf64}\obs-studio\obs64.exe');
+  if FileExists(Result) then
+    Exit;
+
+  if RegQueryStringValue(HKLM, 'SOFTWARE\OBS Studio', '', ObsDir) or
+     RegQueryStringValue(HKLM32, 'SOFTWARE\OBS Studio', '', ObsDir) then
+  begin
+    Result := AddBackslash(ObsDir) + 'bin\64bit\obs64.exe';
+    if FileExists(Result) then
+      Exit;
+    Result := AddBackslash(ObsDir) + 'obs64.exe';
+    if FileExists(Result) then
+      Exit;
+  end;
+
+  Result := '';
+end;
+
+function TargetObsExe: String;
+begin
+  if WizardIsTaskSelected('portable') then
+    Result := PortableObsExe
+  else
+    Result := StandardObsExe;
+end;
+
+function IsObs33OrNewer: Boolean;
+var
+  ObsExe: String;
+  MS, LS: Cardinal;
+begin
+  ObsExe := TargetObsExe;
+  if (ObsExe <> '') and FileExists(ObsExe) and GetVersionNumbers(ObsExe, MS, LS) then
+    Result := (MS shr 16) >= 33
+  else
+    Result := True;
+end;
+
+function IsObsLegacyLayout: Boolean;
+begin
+  Result := not IsObs33OrNewer;
+end;
+
+function GetUninstallDisplayIcon(Param: String): String;
+begin
+  if WizardIsTaskSelected('portable') then
+    Result := ExpandConstant('{uninstallexe}')
+  else if IsObs33OrNewer then
+    Result := ExpandConstant('{app}\{#PluginId}.dll')
+  else
+    Result := ExpandConstant('{app}\bin\64bit\{#PluginId}.dll');
+end;
+
 function GetInstalledVersion: String;
 var
   UninstallKey: String;
@@ -107,6 +194,7 @@ var
 begin
   UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9E5A3B71-4D8C-4F2A-A91E-8C72D15B6043}_is1';
   Result := RegKeyExists(HKLM, UninstallKey) or RegKeyExists(HKCU, UninstallKey) or
+    FileExists(ExpandConstant('{commonappdata}\obs-studio\plugins\{#PluginId}\{#PluginId}.dll')) or
     FileExists(ExpandConstant('{commonappdata}\obs-studio\plugins\{#PluginId}\bin\64bit\{#PluginId}.dll'));
 end;
 
@@ -163,7 +251,7 @@ begin
   PortablePage := CreateInputDirPage(wpSelectTasks,
     'OBS Portable',
     'Selecione a pasta principal do OBS Portable',
-    'Escolha a pasta que contém obs64.exe e as pastas obs-plugins e data.',
+    'Escolha a pasta raiz do OBS Portable (que contém bin\64bit\obs64.exe ou obs64.exe).',
     False,
     '');
   PortablePage.Add('');
@@ -251,7 +339,7 @@ begin
         Result := False;
       end;
     end
-    else if not FileExists(ExpandConstant('{pf64}\obs-studio\bin\64bit\obs64.exe')) then
+    else if StandardObsExe = '' then
     begin
       MsgBox('OBS Studio x64 não foi encontrado em Program Files.', mbError, MB_OK);
       Result := False;

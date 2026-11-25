@@ -72,20 +72,16 @@ int main()
 	SM_CHECK(sm_drop_is_preview_widget_descriptor("OBSQTDisplay", "programPreview"));
 	SM_CHECK(!sm_drop_is_preview_widget_descriptor("QDockWidget", "sourcesDock"));
 
-	// 5. Global config persistence round-trip (including double-click action & destructive confirmation)
-	SM_CHECK(sm_double_click_action_from_int(0) == sm_double_click_action_t::SM_DBLCLICK_PLAY_PROGRAM);
-	SM_CHECK(sm_double_click_action_from_int(1) == sm_double_click_action_t::SM_DBLCLICK_PLAY_PREVIEW);
-	SM_CHECK(sm_double_click_action_from_int(99) == sm_double_click_action_t::SM_DBLCLICK_PLAY_PROGRAM);
-
+	// 5. Global config persistence round-trip (including destructive confirmation & appearance)
 	const auto cfg_path = std::filesystem::temp_directory_path() / "sm_drop_config_test.json";
 	sm_global_config_t cfg;
 	cfg.drop_mode = sm_drop_mode_t::SM_DROP_MODE_ASK;
 	cfg.preview_drop_action = sm_preview_drop_action_t::SM_PREVIEW_DROP_ADD_ONLY;
 	cfg.prefer_stream_media = true;
 	cfg.safety_strict_mode = true;
-	cfg.double_click_action = sm_double_click_action_t::SM_DBLCLICK_PLAY_PREVIEW;
 	cfg.confirm_destructive_actions = false;
 	cfg.stop_on_scene_leave = false;
+	cfg.preload_next_video = false;
 	cfg.dock_keyboard_shortcuts = false;
 	cfg.hotkey_play_to_program = true;
 	cfg.countdown_warn_sec = 20;
@@ -107,7 +103,6 @@ int main()
 
 	sm_global_config_t reset_cfg;
 	reset_cfg.preview_drop_action = sm_preview_drop_action_t::SM_PREVIEW_DROP_ADD_AND_PLAY;
-	reset_cfg.double_click_action = sm_double_click_action_t::SM_DBLCLICK_PLAY_PROGRAM;
 	reset_cfg.confirm_destructive_actions = true;
 	reset_cfg.stop_on_scene_leave = true;
 	reset_cfg.dock_appearance = sm_dock_appearance_preset_full();
@@ -118,9 +113,9 @@ int main()
 	SM_CHECK(loaded.preview_drop_action == sm_preview_drop_action_t::SM_PREVIEW_DROP_ADD_ONLY);
 	SM_CHECK(loaded.prefer_stream_media);
 	SM_CHECK(loaded.safety_strict_mode);
-	SM_CHECK(loaded.double_click_action == sm_double_click_action_t::SM_DBLCLICK_PLAY_PREVIEW);
 	SM_CHECK(!loaded.confirm_destructive_actions);
 	SM_CHECK(!loaded.stop_on_scene_leave);
+	SM_CHECK(!loaded.preload_next_video);
 	SM_CHECK(!loaded.dock_keyboard_shortcuts);
 	SM_CHECK(loaded.hotkey_play_to_program);
 	SM_CHECK(loaded.countdown_warn_sec == 20);
@@ -144,23 +139,23 @@ int main()
 	SM_CHECK(loaded.dock_scene_name == "materias");
 	SM_CHECK(loaded.dock_source_uuid == "uuid-source-123");
 
-	// 6. Legacy global config JSON backwards compatibility (missing new keys -> safe defaults)
+	// 6. Legacy global config JSON backwards compatibility (missing new keys & obsolete double_click_action ignored)
 	const std::string legacy_json = "{\n"
 					"  \"drop_mode\": 0,\n"
 					"  \"preview_drop_action\": 1,\n"
 					"  \"prefer_stream_media\": true,\n"
-					"  \"safety_strict_mode\": true\n"
+					"  \"safety_strict_mode\": true,\n"
+					"  \"double_click_action\": 0\n"
 					"}\n";
 	sm_global_config_t legacy_parsed;
-	legacy_parsed.double_click_action = sm_double_click_action_t::SM_DBLCLICK_PLAY_PREVIEW;
 	legacy_parsed.confirm_destructive_actions = false;
 	legacy_parsed.stop_on_scene_leave = false;
 	legacy_parsed.dock_appearance = sm_dock_appearance_preset_compact_live();
 	legacy_parsed.dock_appearance.show_row_index = false;
 	SM_CHECK(sm_global_config_deserialize_json(legacy_json, &legacy_parsed));
-	SM_CHECK(legacy_parsed.double_click_action == sm_double_click_action_t::SM_DBLCLICK_PLAY_PROGRAM);
 	SM_CHECK(legacy_parsed.confirm_destructive_actions);
 	SM_CHECK(legacy_parsed.stop_on_scene_leave);
+	SM_CHECK(legacy_parsed.preload_next_video);
 	SM_CHECK(legacy_parsed.dock_keyboard_shortcuts);
 	SM_CHECK(!legacy_parsed.hotkey_play_to_program);
 	SM_CHECK(legacy_parsed.countdown_warn_sec == 15);

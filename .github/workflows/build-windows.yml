@@ -43,5 +43,6 @@ jobs:
           name: stream-media-plugin-windows-x64
           path: |
             release/stream-media-plugin-*-windows-x64-installer.exe
+            release/stream-media-plugin-*-windows-x64.zip
             release/RelWithDebInfo/stream-media-plugin/**
           if-no-files-found: error

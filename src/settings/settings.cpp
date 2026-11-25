@@ -17,6 +17,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <mutex>
 #include <random>
 #include <sstream>
+#include <unordered_map>
 #include <unordered_set>
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
@@ -368,17 +369,6 @@ sm_preview_drop_action_t sm_preview_drop_action_from_int(int value)
 	case 1:
 	default:
 		return sm_preview_drop_action_t::SM_PREVIEW_DROP_ADD_ONLY;
-	}
-}
-
-sm_double_click_action_t sm_double_click_action_from_int(int value)
-{
-	switch (value) {
-	case 1:
-		return sm_double_click_action_t::SM_DBLCLICK_PLAY_PREVIEW;
-	case 0:
-	default:
-		return sm_double_click_action_t::SM_DBLCLICK_PLAY_PROGRAM;
 	}
 }
 
@@ -1136,12 +1126,211 @@ bool sm_playlist_import_from_file(const std::string &path, std::vector<sm_playli
 {
 	if (path.empty() || !out_items)
 		return false;
-	std::ifstream in(sm_path_from_utf8(path));
+	const std::filesystem::path manifest_path = sm_path_from_utf8(path);
+	std::ifstream in(manifest_path);
 	if (!in.is_open())
 		return false;
 	std::ostringstream ss;
 	ss << in.rdbuf();
-	return sm_playlist_deserialize_json(ss.str(), out_items);
+	if (!sm_playlist_deserialize_json(ss.str(), out_items))
+		return false;
+
+	// Resolve relative paths (e.g. from Portable Package / Collect Files) against manifest folder
+	const std::filesystem::path base_dir = manifest_path.parent_path();
+	if (!base_dir.empty()) {
+		for (auto &it : *out_items) {
+			if (!it.file_path.empty()) {
+				const std::filesystem::path fp = sm_path_from_utf8(it.file_path);
+				if (fp.is_relative()) {
+					it.file_path = sm_path_to_utf8((base_dir / fp).lexically_normal());
+				}
+			}
+			if (!it.overlay_local_file.empty()) {
+				const std::filesystem::path op = sm_path_from_utf8(it.overlay_local_file);
+				if (op.is_relative()) {
+					it.overlay_local_file = sm_path_to_utf8((base_dir / op).lexically_normal());
+				}
+			}
+		}
+	}
+	return true;
+}
+
+namespace {
+
+std::string make_unique_package_filename(const std::filesystem::path &src_path, const std::string &sub_dir,
+					 std::unordered_map<std::string, std::string> &used_names)
+{
+	std::string stem = sm_path_to_utf8(src_path.stem());
+	std::string ext = sm_path_to_utf8(src_path.extension());
+	if (stem.empty())
+		stem = "file";
+	std::string candidate = stem + ext;
+	auto lower_key = [](const std::string &s) {
+		std::string out = s;
+		std::transform(out.begin(), out.end(), out.begin(),
+			       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		return out;
+	};
+	int suffix = 2;
+	while (used_names.find(lower_key(sub_dir + "/" + candidate)) != used_names.end()) {
+		candidate = stem + "_" + std::to_string(suffix++) + ext;
+	}
+	const std::string rel = sub_dir + "/" + candidate;
+	used_names[lower_key(rel)] = rel;
+	return rel;
+}
+
+} // namespace
+
+sm_portable_package_result_t
+sm_playlist_export_portable_package(const std::string &dest_dir_utf8, const std::vector<sm_playlist_item_t> &items,
+				    const std::vector<sm_overlay_template_def_t> &all_templates,
+				    const std::string &source_default_template_id)
+{
+	sm_portable_package_result_t res;
+	if (dest_dir_utf8.empty()) {
+		res.error_message = "Pasta de destino inválida.";
+		return res;
+	}
+
+	std::error_code ec;
+	const std::filesystem::path dest_dir = sm_path_from_utf8(dest_dir_utf8);
+	std::filesystem::create_directories(dest_dir, ec);
+	if (ec) {
+		res.error_message = "Não foi possível criar a pasta de destino.";
+		return res;
+	}
+
+	std::vector<sm_playlist_item_t> export_items = items;
+	std::unordered_map<std::string, std::string> copied_media_map;    // norm_src -> rel_path
+	std::unordered_map<std::string, std::string> copied_template_map; // norm_src -> rel_path
+	std::unordered_map<std::string, std::string> used_rel_names;
+	std::unordered_set<std::string> referenced_template_ids;
+
+	if (!source_default_template_id.empty())
+		referenced_template_ids.insert(source_default_template_id);
+
+	auto copy_asset = [&](const std::string &src_utf8, const std::string &sub_dir,
+			      std::unordered_map<std::string, std::string> &dedup_map, int &copied_counter,
+			      int &missing_counter, std::string *out_rel_path) {
+		if (src_utf8.empty())
+			return;
+		const std::string key = sm_playlist_normalize_path_key(src_utf8);
+		if (const auto it = dedup_map.find(key); it != dedup_map.end()) {
+			if (out_rel_path)
+				*out_rel_path = it->second;
+			return;
+		}
+		const std::filesystem::path src_path = sm_path_from_utf8(src_utf8);
+		std::error_code f_ec;
+		if (!std::filesystem::exists(src_path, f_ec) || !std::filesystem::is_regular_file(src_path, f_ec)) {
+			++missing_counter;
+			return;
+		}
+		const std::filesystem::path sub_path = dest_dir / sm_path_from_utf8(sub_dir);
+		std::filesystem::create_directories(sub_path, f_ec);
+		if (f_ec) {
+			++missing_counter;
+			return;
+		}
+		const std::string rel_path = make_unique_package_filename(src_path, sub_dir, used_rel_names);
+		const std::filesystem::path dst_path = dest_dir / sm_path_from_utf8(rel_path);
+		std::filesystem::copy_file(src_path, dst_path, std::filesystem::copy_options::overwrite_existing, f_ec);
+		if (f_ec) {
+			++missing_counter;
+			return;
+		}
+		dedup_map[key] = rel_path;
+		++copied_counter;
+		if (out_rel_path)
+			*out_rel_path = rel_path;
+	};
+
+	for (auto &it : export_items) {
+		if (it.item_type == sm_item_type_t::SM_ITEM_HEADER)
+			continue;
+
+		if (!it.file_path.empty()) {
+			std::string rel_media;
+			copy_asset(it.file_path, "media", copied_media_map, res.media_copied, res.media_missing,
+				   &rel_media);
+			if (!rel_media.empty())
+				it.file_path = rel_media;
+		}
+
+		if (it.overlay_is_local_file && !it.overlay_local_file.empty()) {
+			std::string rel_ovl;
+			copy_asset(it.overlay_local_file, "templates", copied_template_map, res.templates_copied,
+				   res.templates_missing, &rel_ovl);
+			if (!rel_ovl.empty())
+				it.overlay_local_file = rel_ovl;
+		}
+
+		if (!it.overlay_template_id.empty())
+			referenced_template_ids.insert(it.overlay_template_id);
+	}
+
+	// Copy custom (non-builtin) overlay templates referenced by the source or items
+	for (const auto &tpl_id : referenced_template_ids) {
+		const sm_overlay_template_def_t *def = sm_template_find_by_id(all_templates, tpl_id);
+		if (!def || def->is_builtin || def->html_path.empty())
+			continue;
+		copy_asset(def->html_path, "templates", copied_template_map, res.templates_copied,
+			   res.templates_missing, nullptr);
+	}
+
+	const std::filesystem::path manifest_path = dest_dir / "playlist.json";
+	res.manifest_path = sm_path_to_utf8(manifest_path);
+	if (!sm_playlist_export_to_file(res.manifest_path, export_items)) {
+		res.error_message = "Falha ao gravar playlist.json no pacote portátil.";
+		return res;
+	}
+
+	res.ok = true;
+	return res;
+}
+
+int sm_playlist_register_package_templates(const std::string &json_file_path_utf8)
+{
+	if (json_file_path_utf8.empty())
+		return 0;
+	const std::filesystem::path templates_dir = sm_path_from_utf8(json_file_path_utf8).parent_path() / "templates";
+	std::error_code ec;
+	if (!std::filesystem::exists(templates_dir, ec) || !std::filesystem::is_directory(templates_dir, ec))
+		return 0;
+
+	sm_global_config_t cfg = sm_global_config_get();
+	int registered = 0;
+	for (const auto &entry : std::filesystem::directory_iterator(templates_dir, ec)) {
+		if (ec || !entry.is_regular_file())
+			continue;
+		std::string ext = sm_path_to_utf8(entry.path().extension());
+		std::transform(ext.begin(), ext.end(), ext.begin(),
+			       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		if (ext != ".html" && ext != ".htm")
+			continue;
+		sm_overlay_template_def_t def;
+		if (!sm_template_load_from_file(sm_path_to_utf8(entry.path()), &def))
+			continue;
+		if (def.id.empty() || def.id == SM_BUILTIN_NEWS_GC_TEMPLATE_ID)
+			continue;
+		const bool already_exists =
+			std::any_of(cfg.overlay_templates.begin(), cfg.overlay_templates.end(),
+				    [&](const sm_overlay_template_def_t &t) { return t.id == def.id; });
+		if (!already_exists) {
+			def.is_builtin = false;
+			cfg.overlay_templates.push_back(std::move(def));
+			++registered;
+		}
+	}
+	if (registered > 0) {
+		sm_global_config_set(cfg);
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+		sm_global_config_save_default();
+#endif
+	}
+	return registered;
 }
 
 int sm_playlist_compute_next_index(int current_index, int total_count, bool sequential_playback, bool playlist_loop)
@@ -1705,9 +1894,9 @@ std::string sm_global_config_serialize_json(const sm_global_config_t &config)
 	    << "  \"preview_drop_action\": " << static_cast<int>(config.preview_drop_action) << ",\n"
 	    << "  \"prefer_stream_media\": " << (config.prefer_stream_media ? "true" : "false") << ",\n"
 	    << "  \"safety_strict_mode\": " << (config.safety_strict_mode ? "true" : "false") << ",\n"
-	    << "  \"double_click_action\": " << static_cast<int>(config.double_click_action) << ",\n"
 	    << "  \"confirm_destructive_actions\": " << (config.confirm_destructive_actions ? "true" : "false") << ",\n"
 	    << "  \"stop_on_scene_leave\": " << (config.stop_on_scene_leave ? "true" : "false") << ",\n"
+	    << "  \"preload_next_video\": " << (config.preload_next_video ? "true" : "false") << ",\n"
 	    << "  \"dock_keyboard_shortcuts\": " << (config.dock_keyboard_shortcuts ? "true" : "false") << ",\n"
 	    << "  \"hotkey_play_to_program\": " << (config.hotkey_play_to_program ? "true" : "false") << ",\n"
 	    << "  \"countdown_warn_sec\": " << sm_clamp_countdown_sec(config.countdown_warn_sec) << ",\n"
@@ -1804,10 +1993,9 @@ bool sm_global_config_deserialize_json(const std::string &json, sm_global_config
 		sm_preview_drop_action_from_int(parse_json_int(top, "preview_drop_action", 1));
 	parsed.prefer_stream_media = parse_json_bool(top, "prefer_stream_media", true);
 	parsed.safety_strict_mode = parse_json_bool(top, "safety_strict_mode", true);
-	parsed.double_click_action =
-		sm_double_click_action_from_int(parse_json_int(top, "double_click_action", 0));
 	parsed.confirm_destructive_actions = parse_json_bool(top, "confirm_destructive_actions", true);
 	parsed.stop_on_scene_leave = parse_json_bool(top, "stop_on_scene_leave", true);
+	parsed.preload_next_video = parse_json_bool(top, "preload_next_video", true);
 	parsed.dock_keyboard_shortcuts = parse_json_bool(top, "dock_keyboard_shortcuts", true);
 	parsed.hotkey_play_to_program = parse_json_bool(top, "hotkey_play_to_program", false);
 	parsed.countdown_warn_sec = sm_clamp_countdown_sec(parse_json_int(top, "countdown_warn_sec", 15));

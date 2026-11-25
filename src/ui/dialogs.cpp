@@ -2883,13 +2883,6 @@ sm_global_settings_dialog_t::sm_global_settings_dialog_t(bool preview_hook_activ
 		new QCheckBox(QString::fromUtf8(obs_module_text("DockTabsIncludeAutoCheck")), interaction_group);
 	iform->addRow(QString(), dock_tabs_auto_check_);
 
-	dblclick_combo_ = new QComboBox(interaction_group);
-	dblclick_combo_->addItem(QString::fromUtf8(obs_module_text("GlobalSettingsDoubleClickProgram")),
-				 static_cast<int>(sm_double_click_action_t::SM_DBLCLICK_PLAY_PROGRAM));
-	dblclick_combo_->addItem(QString::fromUtf8(obs_module_text("GlobalSettingsDoubleClickPreview")),
-				 static_cast<int>(sm_double_click_action_t::SM_DBLCLICK_PLAY_PREVIEW));
-	iform->addRow(QString::fromUtf8(obs_module_text("GlobalSettingsDoubleClickLabel")), dblclick_combo_);
-
 	hotkey_action_combo_ = new QComboBox(interaction_group);
 	hotkey_action_combo_->addItem(QString::fromUtf8(obs_module_text("GlobalSettingsHotkeyPreview")), 0);
 	hotkey_action_combo_->addItem(QString::fromUtf8(obs_module_text("GlobalSettingsHotkeyProgram")), 1);
@@ -3008,6 +3001,9 @@ sm_global_settings_dialog_t::sm_global_settings_dialog_t(bool preview_hook_activ
 	stop_on_leave_check_ =
 		new QCheckBox(QString::fromUtf8(obs_module_text("GlobalSettingsStopOnSceneLeave")), safety_group);
 	safety_layout->addWidget(stop_on_leave_check_);
+	preload_next_check_ =
+		new QCheckBox(QString::fromUtf8(obs_module_text("GlobalSettingsPreloadNextVideo")), safety_group);
+	safety_layout->addWidget(preload_next_check_);
 	safety_strict_check_ = new QCheckBox(QString::fromUtf8(obs_module_text("SafetyStrictMode")), safety_group);
 	safety_layout->addWidget(safety_strict_check_);
 	safety_layout->addStretch(1);
@@ -3265,11 +3261,11 @@ sm_global_settings_dialog_t::sm_global_settings_dialog_t(bool preview_hook_activ
 		updated.preview_drop_action =
 			sm_preview_drop_action_from_int(preview_action_combo_->currentData().toInt());
 		updated.prefer_stream_media = prefer_sm_check_->isChecked();
-		updated.double_click_action = sm_double_click_action_from_int(dblclick_combo_->currentData().toInt());
 		updated.hotkey_play_to_program = (hotkey_action_combo_->currentData().toInt() == 1);
 		updated.dock_keyboard_shortcuts = dock_shortcuts_check_->isChecked();
 		updated.confirm_destructive_actions = confirm_destructive_check_->isChecked();
 		updated.stop_on_scene_leave = stop_on_leave_check_->isChecked();
+		updated.preload_next_video = preload_next_check_->isChecked();
 		updated.safety_strict_mode = safety_strict_check_->isChecked();
 		updated.countdown_warn_sec = sm_clamp_countdown_sec(countdown_warn_spin_->value());
 		updated.countdown_critical_sec = sm_clamp_countdown_sec(countdown_crit_spin_->value());
@@ -3401,12 +3397,11 @@ void sm_global_settings_dialog_t::load_config_into_ui(const sm_global_config_t &
 		preview_action_combo_->setCurrentIndex(idx);
 	prefer_sm_check_->setChecked(cfg.prefer_stream_media);
 
-	if (const int idx = dblclick_combo_->findData(static_cast<int>(cfg.double_click_action)); idx >= 0)
-		dblclick_combo_->setCurrentIndex(idx);
 	hotkey_action_combo_->setCurrentIndex(cfg.hotkey_play_to_program ? 1 : 0);
 	dock_shortcuts_check_->setChecked(cfg.dock_keyboard_shortcuts);
 	confirm_destructive_check_->setChecked(cfg.confirm_destructive_actions);
 	stop_on_leave_check_->setChecked(cfg.stop_on_scene_leave);
+	preload_next_check_->setChecked(cfg.preload_next_video);
 	safety_strict_check_->setChecked(cfg.safety_strict_mode);
 
 	countdown_warn_spin_->setValue(sm_clamp_countdown_sec(cfg.countdown_warn_sec));

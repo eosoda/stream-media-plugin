@@ -72,10 +72,14 @@ try {
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
         $prefix = Join-Path $PSScriptRoot "release/$Configuration"
+        $legacyBinDir = Join-Path $prefix 'stream-media-plugin/bin'
+        if (Test-Path -LiteralPath $legacyBinDir) {
+            Remove-Item -LiteralPath $legacyBinDir -Recurse -Force
+        }
         & cmake --install build_x64 --prefix $prefix --config $Configuration
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-        $dllPath = Join-Path $prefix 'stream-media-plugin/bin/64bit/stream-media-plugin.dll'
+        $dllPath = Join-Path $prefix 'stream-media-plugin/stream-media-plugin.dll'
         if (Test-Path $dllPath) {
             Write-Host "`n[OK] Plugin compilado com sucesso: $dllPath"
         } else {

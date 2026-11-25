@@ -4,6 +4,22 @@ Registro consolidado de todas as entregas e correções realizadas no projeto `s
 
 ---
 
+## [1.4.8] — OBS 33+ Nativo, Pré-carregamento, GC Remoto em Tempo Real & Pacote Portátil
+
+- **OBS Studio 33+ & Distribuição**:
+  - Layout plano oficial OBS 33+ (`stream-media-plugin.dll` ao lado de `data\`) sem aviso *Legacy* no Plugin Manager, com detecção automática de versão no Inno Setup (`obs64.exe >= 33` vs `< 33`), limpeza automática de `bin\64bit\` e novo artefato `.zip` portátil.
+- **Segurança na Dock**:
+  - Remoção do duplo clique para dar play no PGM nos cards da playlist (`mouseDoubleClickEvent` encaminhado para clique simples de expandir/recolher) e remoção da opção obsoleta em Configurações Globais.
+- **Pré-carregamento Antecipado (`NEXT`)**:
+  - `sm_video_engine_t::preload_next()` pré-carrega o próximo item da fila no slot inativo pausado em `trim_in_ms` ~5 s antes do fim efetivo do vídeo atual (ativado por padrão via `preload_next_video`).
+- **Painel Web Remoto em Tempo Real & Edição Rápida de GC**:
+  - Resolução WebSocket unificada por `instance_uuid`, `obs_uuid` (`obs_source_get_uuid`) e `sourceName`, novo comando `ListInstances` e push instantâneo `PlaylistChanged`.
+  - Novos comandos `UpsertTemplateEntry` e `DeleteTemplateEntry` (41 comandos WebSocket) + modal responsivo no Painel Remoto para criar/editar/excluir registros de GC ao vivo.
+- **Pacote Portátil (*Collect Files*)**:
+  - `sm_playlist_export_portable_package()` gera pasta com `playlist.json` (caminhos relativos), `media/` e `templates/`; `sm_playlist_import_from_file()` resolve caminhos relativos e registra templates customizados automaticamente.
+
+---
+
 ## [1.4.7] — Otimização de Dock & Overlay: Preview Dinâmico, Toolbar de Vínculos, Redesign de Overlay & PGM da Posição Atual
 
 - **Controle Dinâmico de Preview e Overlay na Dock**:

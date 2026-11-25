@@ -526,6 +526,122 @@
     color: #93c5fd;
     cursor: pointer;
   }
+  .gc-slot-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .gc-pill-wrap {
+    display: inline-flex;
+    align-items: stretch;
+  }
+  .gc-pill-wrap .gc-btn {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .gc-edit-btn {
+    min-height: 28px;
+    padding: 4px 7px;
+    font-size: 11px;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    border-left: none;
+    color: var(--muted);
+  }
+  .gc-edit-btn:hover { color: var(--text); }
+  .gc-add-btn {
+    min-height: 24px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #93c5fd;
+    background: rgba(37, 99, 235, 0.16);
+    border-color: rgba(96, 165, 250, 0.4);
+  }
+  .gc-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.68);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    z-index: 999;
+  }
+  @media (max-width: 640px) {
+    .gc-modal-backdrop { align-items: flex-end; padding: 0; }
+    .gc-modal { border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important; max-width: 100% !important; }
+  }
+  .gc-modal {
+    width: 100%;
+    max-width: 460px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+  .gc-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .gc-modal-title {
+    font-size: 15px;
+    font-weight: 800;
+  }
+  .gc-modal-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .gc-modal-fields input[type="color"] {
+    width: 44px;
+    height: 34px;
+    padding: 2px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+  }
+  .gc-color-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .gc-color-row input[type="text"] { flex: 1; }
+  .gc-check-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .gc-modal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    justify-content: flex-end;
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+  }
+  .btn-danger {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.45);
+    color: #fca5a5;
+    margin-right: auto;
+  }
+  .btn-danger.armed {
+    background: var(--pgm);
+    border-color: #f87171;
+    color: #fff;
+  }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -626,6 +742,24 @@
     </div>
 
     <div id="rundownList" class="rundown"></div>
+  </div>
+</div>
+
+<div id="gcModalBackdrop" class="gc-modal-backdrop hidden">
+  <div class="gc-modal" role="dialog" aria-modal="true">
+    <div class="gc-modal-head">
+      <div id="gcModalTitle" class="gc-modal-title">Editar GC</div>
+      <button id="gcModalCloseBtn" type="button" class="btn-ghost" style="padding:4px 8px;min-height:28px;">✕</button>
+    </div>
+    <div id="gcModalSub" class="hint"></div>
+    <div id="gcModalFields" class="gc-modal-fields"></div>
+    <div id="gcModalError" class="msg-error"></div>
+    <div class="gc-modal-actions">
+      <button id="gcModalDeleteBtn" type="button" class="btn-danger hidden">Excluir</button>
+      <button id="gcModalCancelBtn" type="button" class="btn-ghost">Cancelar</button>
+      <button id="gcModalSaveBtn" type="button">Salvar</button>
+      <button id="gcModalSaveShowBtn" type="button" class="btn-primary">Salvar e Exibir</button>
+    </div>
   </div>
 </div>
 
@@ -750,7 +884,17 @@
     filterCountPill: document.getElementById("filterCountPill"),
     unplayedFilterBtn: document.getElementById("unplayedFilterBtn"),
     clearFiltersBtn: document.getElementById("clearFiltersBtn"),
-    rundownList: document.getElementById("rundownList")
+    rundownList: document.getElementById("rundownList"),
+    gcModalBackdrop: document.getElementById("gcModalBackdrop"),
+    gcModalTitle: document.getElementById("gcModalTitle"),
+    gcModalSub: document.getElementById("gcModalSub"),
+    gcModalFields: document.getElementById("gcModalFields"),
+    gcModalError: document.getElementById("gcModalError"),
+    gcModalCloseBtn: document.getElementById("gcModalCloseBtn"),
+    gcModalDeleteBtn: document.getElementById("gcModalDeleteBtn"),
+    gcModalCancelBtn: document.getElementById("gcModalCancelBtn"),
+    gcModalSaveBtn: document.getElementById("gcModalSaveBtn"),
+    gcModalSaveShowBtn: document.getElementById("gcModalSaveShowBtn")
   };
 
   // Restore saved host/port
@@ -779,6 +923,8 @@
   let pollTimer = null;
   let sources = [];
   let selectedUuid = "";
+  let selectedSourceName = "";
+  let lastDiscoverRetryAt = 0;
   let currentState = null;
   const collapsedBlocks = new Set();
   let filterUnplayedOnly = false;
@@ -918,7 +1064,8 @@
 
   function callVendor(cmd, extra = {}) {
     const data = Object.assign({}, extra);
-    if (selectedUuid) data.uuid = selectedUuid;
+    if (selectedUuid && !data.uuid) data.uuid = selectedUuid;
+    if (selectedSourceName && !data.sourceName) data.sourceName = selectedSourceName;
     return sendObsRequest("CallVendorRequest", {
       vendorName: "stream_media",
       requestType: cmd,
@@ -990,12 +1137,41 @@
   }
 
   async function discoverSources() {
-    const res = await sendObsRequest("GetInputList", { inputKind: "stream_media" });
-    sources = (res && Array.isArray(res.inputs)) ? res.inputs : [];
+    let list = [];
+    try {
+      const vres = await sendObsRequest("CallVendorRequest", {
+        vendorName: "stream_media",
+        requestType: "ListInstances",
+        requestData: {}
+      });
+      const vdata = (vres && vres.responseData) ? vres.responseData : {};
+      if (vdata && vdata.ok && Array.isArray(vdata.instances)) {
+        list = vdata.instances.map(inst => ({
+          inputUuid: inst.uuid || inst.obsUuid || "",
+          obsUuid: inst.obsUuid || "",
+          inputName: inst.sourceName || "StreamMedia"
+        }));
+      }
+    } catch {}
+
+    if (list.length === 0) {
+      try {
+        const res = await sendObsRequest("GetInputList", { inputKind: "stream_media" });
+        const raw = (res && Array.isArray(res.inputs)) ? res.inputs : [];
+        list = raw.map(s => ({
+          inputUuid: s.inputUuid || "",
+          obsUuid: s.inputUuid || "",
+          inputName: s.inputName || "StreamMedia"
+        }));
+      } catch {}
+    }
+
+    sources = list;
     els.sourceSelect.innerHTML = "";
     if (sources.length === 0) {
       els.sourceSelect.classList.add("hidden");
       selectedUuid = "";
+      selectedSourceName = "";
       renderNoSource();
       return;
     }
@@ -1005,9 +1181,10 @@
       opt.textContent = src.inputName || "StreamMedia";
       els.sourceSelect.appendChild(opt);
     });
-    if (!sources.some(s => s.inputUuid === selectedUuid)) {
-      selectedUuid = sources[0].inputUuid || "";
-    }
+    const matched = sources.find(s => s.inputUuid === selectedUuid || (selectedSourceName && s.inputName === selectedSourceName));
+    const chosen = matched || sources[0];
+    selectedUuid = chosen.inputUuid || "";
+    selectedSourceName = chosen.inputName || "";
     els.sourceSelect.value = selectedUuid;
     els.sourceSelect.classList.remove("hidden");
     await refreshState();
@@ -1024,10 +1201,31 @@
   }
 
   async function refreshState() {
-    if (!connected || !selectedUuid) return;
+    if (!connected) return;
+    if (!selectedUuid && !selectedSourceName) {
+      const now = Date.now();
+      if (now - lastDiscoverRetryAt > 2000) {
+        lastDiscoverRetryAt = now;
+        await discoverSources();
+      }
+      return;
+    }
     try {
       const st = await callVendor("GetStreamMediaState");
-      if (!st || st.ok === false) return;
+      if (!st || st.ok === false) {
+        const now = Date.now();
+        if (now - lastDiscoverRetryAt > 1500) {
+          lastDiscoverRetryAt = now;
+          await discoverSources();
+        }
+        return;
+      }
+      if (st.uuid && st.uuid !== selectedUuid) {
+        selectedUuid = st.uuid;
+      }
+      if (st.sourceName) {
+        selectedSourceName = st.sourceName;
+      }
       currentState = st;
       renderState(st);
     } catch {}
@@ -1175,21 +1373,203 @@
     return false;
   }
 
+  function resolveEffectiveTemplateId(item, st) {
+    if (!item) return "";
+    if (item.overlayMode === "disabled" || item.overlayMode === "browser") return "";
+    if (item.overlayMode === "template" && item.overlayTemplateId) return item.overlayTemplateId;
+    if (st && st.sourceTemplateId) return st.sourceTemplateId;
+    if (st && st.overlay && st.overlay.templateId) return st.overlay.templateId;
+    return "";
+  }
+
+  let gcModalCtx = null;
+  let gcDeleteArmed = false;
+
+  function closeGcModal() {
+    gcModalCtx = null;
+    gcDeleteArmed = false;
+    els.gcModalBackdrop.classList.add("hidden");
+    els.gcModalFields.innerHTML = "";
+    els.gcModalError.style.display = "none";
+    els.gcModalError.textContent = "";
+    els.gcModalDeleteBtn.classList.remove("armed");
+    els.gcModalDeleteBtn.textContent = "Excluir";
+  }
+
+  function openGcModal({ item, slotDef, slotKey, entry, isActiveItem }) {
+    gcDeleteArmed = false;
+    gcModalCtx = { item, slotDef, slotKey, entry: entry || null, isActiveItem };
+    const isEdit = Boolean(entry);
+    const slotLabel = slotDef ? slotDef.label : slotKey;
+    els.gcModalTitle.textContent = (isEdit ? "Editar GC — " : "Novo GC — ") + slotLabel;
+    els.gcModalSub.textContent = (item ? item.title : "Fonte") + (isActiveItem ? " · Ao Vivo (atualiza na tela se visível)" : " · Pré-armado");
+    els.gcModalError.style.display = "none";
+    els.gcModalError.textContent = "";
+    els.gcModalFields.innerHTML = "";
+
+    const existingVals = (entry && entry.values) ? entry.values : {};
+    const subfields = (slotDef && Array.isArray(slotDef.subfields) && slotDef.subfields.length)
+      ? slotDef.subfields
+      : [{ key: "texto", label: slotLabel, type: "text", placeholder: "", default: "", required: true }];
+
+    subfields.forEach((sf) => {
+      const wrap = document.createElement("div");
+      wrap.className = "field";
+      const curVal = Object.prototype.hasOwnProperty.call(existingVals, sf.key)
+        ? String(existingVals[sf.key] ?? "")
+        : String(sf.default ?? "");
+
+      if (sf.type === "bool") {
+        const lbl = document.createElement("label");
+        lbl.className = "gc-check-row";
+        const chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.dataset.sfKey = sf.key;
+        chk.dataset.sfType = "bool";
+        chk.checked = (curVal === "true" || curVal === "1");
+        lbl.appendChild(chk);
+        lbl.appendChild(document.createTextNode(sf.label || sf.key));
+        wrap.appendChild(lbl);
+      } else {
+        const lbl = document.createElement("label");
+        lbl.textContent = (sf.label || sf.key) + (sf.required ? " *" : "");
+        wrap.appendChild(lbl);
+
+        if (sf.type === "select" && Array.isArray(sf.options)) {
+          const sel = document.createElement("select");
+          sel.dataset.sfKey = sf.key;
+          sel.dataset.sfType = "select";
+          sf.options.forEach((opt) => {
+            const o = document.createElement("option");
+            if (typeof opt === "string") {
+              const parts = opt.split("|");
+              o.value = parts[0];
+              o.textContent = parts[1] || parts[0];
+            } else {
+              o.value = String(opt.value ?? "");
+              o.textContent = String(opt.label ?? opt.value ?? "");
+            }
+            sel.appendChild(o);
+          });
+          if (curVal) sel.value = curVal;
+          wrap.appendChild(sel);
+        } else if (sf.type === "color") {
+          const row = document.createElement("div");
+          row.className = "gc-color-row";
+          const picker = document.createElement("input");
+          picker.type = "color";
+          picker.value = /^#[0-9a-fA-F]{6}$/.test(curVal) ? curVal : "#2563eb";
+          const txt = document.createElement("input");
+          txt.type = "text";
+          txt.dataset.sfKey = sf.key;
+          txt.dataset.sfType = "color";
+          txt.value = curVal || picker.value;
+          txt.placeholder = "#2563eb";
+          picker.addEventListener("input", () => { txt.value = picker.value; });
+          txt.addEventListener("input", () => {
+            if (/^#[0-9a-fA-F]{6}$/.test(txt.value.trim())) picker.value = txt.value.trim();
+          });
+          row.appendChild(picker);
+          row.appendChild(txt);
+          wrap.appendChild(row);
+        } else {
+          const inp = document.createElement("input");
+          inp.type = "text";
+          inp.dataset.sfKey = sf.key;
+          inp.dataset.sfType = sf.type || "text";
+          inp.value = curVal;
+          inp.placeholder = sf.placeholder || "";
+          wrap.appendChild(inp);
+        }
+      }
+      els.gcModalFields.appendChild(wrap);
+    });
+
+    els.gcModalDeleteBtn.classList.toggle("hidden", !isEdit);
+    els.gcModalDeleteBtn.classList.remove("armed");
+    els.gcModalDeleteBtn.textContent = "Excluir";
+    els.gcModalSaveShowBtn.textContent = isActiveItem ? "Salvar e Exibir" : "Salvar e Pré-armar";
+    els.gcModalBackdrop.classList.remove("hidden");
+
+    const firstInp = els.gcModalFields.querySelector('input[type="text"], select');
+    if (firstInp) setTimeout(() => firstInp.focus(), 40);
+  }
+
+  async function submitGcModal(activate) {
+    if (!gcModalCtx) return;
+    const values = {};
+    let missingReq = "";
+    const subfields = (gcModalCtx.slotDef && Array.isArray(gcModalCtx.slotDef.subfields))
+      ? gcModalCtx.slotDef.subfields
+      : [];
+    els.gcModalFields.querySelectorAll("[data-sf-key]").forEach((el) => {
+      const k = el.dataset.sfKey;
+      const val = (el.dataset.sfType === "bool") ? (el.checked ? "true" : "false") : String(el.value || "").trim();
+      values[k] = val;
+    });
+    for (const sf of subfields) {
+      if (sf.required && !String(values[sf.key] || "").trim()) {
+        missingReq = sf.label || sf.key;
+        break;
+      }
+    }
+    if (missingReq) {
+      els.gcModalError.textContent = 'Preencha o campo obrigatório "' + missingReq + '".';
+      els.gcModalError.style.display = "block";
+      return;
+    }
+
+    const res = await callVendor("UpsertTemplateEntry", {
+      itemId: gcModalCtx.item ? gcModalCtx.item.id : "",
+      slotKey: gcModalCtx.slotKey,
+      entryId: gcModalCtx.entry ? gcModalCtx.entry.id : "",
+      labelOverride: gcModalCtx.entry ? (gcModalCtx.entry.label_override || "") : "",
+      values,
+      activate: Boolean(activate)
+    });
+    if (!res || res.ok === false) {
+      els.gcModalError.textContent = (res && res.error) ? res.error : "Falha ao salvar registro de GC.";
+      els.gcModalError.style.display = "block";
+      return;
+    }
+    closeGcModal();
+    await refreshState();
+  }
+
   function buildGcControlsDom(container, item, isActiveItem, sourceOverlay) {
     container.innerHTML = "";
-    const td = item && item.templateData;
-    const slots = (td && Array.isArray(td.slots)) ? td.slots.filter(s => Array.isArray(s.entries) && s.entries.length > 0) : [];
-    if (!slots.length) {
+    const td = (item && item.templateData) ? item.templateData : { slots: [], links_enabled: true };
+    const tplId = resolveEffectiveTemplateId(item, currentState);
+    const tplDef = tplId ? findTemplateDef(tplId) : null;
+    const existingSlots = Array.isArray(td.slots) ? td.slots : [];
+
+    // Combine template manifest slots with any existing data slots so users can add entries even when empty
+    const mergedSlots = [];
+    const seenKeys = new Set();
+    if (tplDef && Array.isArray(tplDef.slots)) {
+      tplDef.slots.forEach((sd) => {
+        seenKeys.add(sd.key);
+        const found = existingSlots.find(s => s.slot_key === sd.key);
+        mergedSlots.push({
+          slotDef: sd,
+          slot: found || { slot_key: sd.key, entries: [], active_entry_id: "", visible: false }
+        });
+      });
+    }
+    existingSlots.forEach((s) => {
+      if (!seenKeys.has(s.slot_key)) {
+        seenKeys.add(s.slot_key);
+        mergedSlots.push({ slotDef: null, slot: s });
+      }
+    });
+
+    if (!mergedSlots.length) {
       container.classList.add("hidden");
       return;
     }
     container.classList.remove("hidden");
-    const tplId = (item.overlayMode === "template" && item.overlayTemplateId)
-      ? item.overlayTemplateId
-      : (sourceOverlay && sourceOverlay.templateId);
-    const tplDef = findTemplateDef(tplId);
 
-    const hasLinks = slots.some(s => (s.entries || []).some(e => Array.isArray(e.links) && e.links.length > 0));
+    const hasLinks = existingSlots.some(s => (s.entries || []).some(e => Array.isArray(e.links) && e.links.length > 0));
     const head = document.createElement("div");
     head.className = "gc-head";
     const titleSpan = document.createElement("span");
@@ -1223,40 +1603,77 @@
     head.appendChild(headActs);
     container.appendChild(head);
 
-    slots.forEach((slot) => {
-      const slotDef = tplDef && Array.isArray(tplDef.slots)
-        ? tplDef.slots.find(sd => sd.key === slot.slot_key)
-        : null;
+    mergedSlots.forEach(({ slotDef, slot }) => {
       const row = document.createElement("div");
       row.className = "gc-slot-row";
+
+      const slotHead = document.createElement("div");
+      slotHead.className = "gc-slot-head";
       const lbl = document.createElement("div");
       lbl.className = "gc-slot-lbl";
       lbl.textContent = slotDef ? slotDef.label : slot.slot_key;
-      row.appendChild(lbl);
+      slotHead.appendChild(lbl);
+
+      const addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "gc-add-btn";
+      addBtn.textContent = "+ Novo";
+      addBtn.title = "Adicionar novo registro neste campo";
+      addBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openGcModal({ item, slotDef, slotKey: slot.slot_key, entry: null, isActiveItem });
+      });
+      slotHead.appendChild(addBtn);
+      row.appendChild(slotHead);
 
       const btns = document.createElement("div");
       btns.className = "gc-btns";
-      (slot.entries || []).forEach((entry) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        const isSelected = slot.active_entry_id === entry.id;
-        const isLive = isActiveItem && isSelected && Boolean(slot.visible);
-        btn.className = "gc-btn" + (isLive ? " gc-live" : (isSelected ? " gc-armed" : ""));
-        const linked = entryHasAnyLink(td, slot.slot_key, entry.id);
-        btn.textContent = formatTemplateEntryLabel(slotDef, entry) + (linked ? " 🔗" : "");
-        btn.addEventListener("click", async (e) => {
-          e.stopPropagation();
-          await callVendor("ActivateTemplateEntry", {
-            itemId: item.id,
-            slotKey: slot.slot_key,
-            entryId: entry.id,
-            respectLinks: td.links_enabled !== false,
-            toggleOff: true
+      const entries = Array.isArray(slot.entries) ? slot.entries : [];
+      if (!entries.length) {
+        const emptyHint = document.createElement("span");
+        emptyHint.className = "hint";
+        emptyHint.style.fontSize = "11px";
+        emptyHint.textContent = "Sem registros — clique em + Novo";
+        btns.appendChild(emptyHint);
+      } else {
+        entries.forEach((entry) => {
+          const wrap = document.createElement("span");
+          wrap.className = "gc-pill-wrap";
+
+          const btn = document.createElement("button");
+          btn.type = "button";
+          const isSelected = slot.active_entry_id === entry.id;
+          const isLive = isActiveItem && isSelected && Boolean(slot.visible);
+          btn.className = "gc-btn" + (isLive ? " gc-live" : (isSelected ? " gc-armed" : ""));
+          const linked = entryHasAnyLink(td, slot.slot_key, entry.id);
+          btn.textContent = formatTemplateEntryLabel(slotDef, entry) + (linked ? " 🔗" : "");
+          btn.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            await callVendor("ActivateTemplateEntry", {
+              itemId: item.id,
+              slotKey: slot.slot_key,
+              entryId: entry.id,
+              respectLinks: td.links_enabled !== false,
+              toggleOff: true
+            });
+            refreshState();
           });
-          refreshState();
+
+          const editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.className = "gc-edit-btn";
+          editBtn.textContent = "✎";
+          editBtn.title = "Editar ou excluir registro de GC";
+          editBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openGcModal({ item, slotDef, slotKey: slot.slot_key, entry, isActiveItem });
+          });
+
+          wrap.appendChild(btn);
+          wrap.appendChild(editBtn);
+          btns.appendChild(wrap);
         });
-        btns.appendChild(btn);
-      });
+      }
       row.appendChild(btns);
       container.appendChild(row);
     });
@@ -1264,7 +1681,8 @@
 
   function renderActiveGcPanel(activeItem, sourceOverlay) {
     if (!els.activeGcPanel) return;
-    if (!activeItem || !activeItem.hasTemplateEntries) {
+    const effTplId = activeItem ? resolveEffectiveTemplateId(activeItem, currentState) : "";
+    if (!activeItem || (!activeItem.hasTemplateEntries && !effTplId)) {
       els.activeGcPanel.classList.add("hidden");
       els.activeGcPanel.innerHTML = "";
       return;
@@ -1425,6 +1843,7 @@
           ":" + Number(it.effectiveDurationMs || 0) + ":" + Number(it.speedPercent || 100) +
           ":" + Number(it.crossfadeMs || 0) + ":" + (it.transitionType || "") +
           ":" + (it.loop ? "1" : "0") + ":" + Number(it.templateEntryCount || 0) +
+          ":" + resolveEffectiveTemplateId(it, currentState) +
           ":" + (expandedGcItemId === it.id ? "E1" : "E0") +
           ":" + (expandedGcItemId === it.id && it.templateData ? JSON.stringify(it.templateData) : "") +
           "|" + (it.title || "") + "|" + (it.note || "");
@@ -1601,11 +2020,13 @@
         lChip.textContent = "LOOP";
         meta.appendChild(lChip);
       }
-      if (item.hasTemplateEntries) {
+      const itemEffTplId = resolveEffectiveTemplateId(item, currentState);
+      if (item.hasTemplateEntries || itemEffTplId) {
         const gcChip = document.createElement("span");
         gcChip.className = "chip chip-gc";
-        gcChip.textContent = "GC " + Number(item.templateEntryCount || 0) + (expandedGcItemId === item.id ? " ▾" : " ▸");
-        gcChip.title = "Expandir/recolher botões de GC desta mídia";
+        const cnt = Number(item.templateEntryCount || 0);
+        gcChip.textContent = (cnt > 0 ? ("GC " + cnt) : "GC +") + (expandedGcItemId === item.id ? " ▾" : " ▸");
+        gcChip.title = "Expandir/editar GC desta mídia";
         gcChip.addEventListener("click", (e) => {
           e.stopPropagation();
           expandedGcItemId = (expandedGcItemId === item.id) ? "" : item.id;
@@ -1669,7 +2090,7 @@
       row.appendChild(info);
       row.appendChild(actions);
 
-      if (item.hasTemplateEntries && expandedGcItemId === item.id) {
+      if ((item.hasTemplateEntries || itemEffTplId) && expandedGcItemId === item.id) {
         const gcDrawer = document.createElement("div");
         gcDrawer.className = "gc-panel gc-item-drawer";
         buildGcControlsDom(gcDrawer, item, isActive, currentState && currentState.overlay);
@@ -1759,11 +2180,22 @@
         }
       } else if (msg.op === 5) {
         const d = msg.d || {};
-        if (d.eventType === "VendorEvent" || d.eventType === "CurrentProgramSceneChanged" ||
-            d.eventType === "CurrentPreviewSceneChanged" || d.eventType === "InputCreated" ||
-            d.eventType === "InputRemoved") {
-          if (d.eventType === "InputCreated" || d.eventType === "InputRemoved") discoverSources();
-          else refreshState();
+        if (d.eventType === "InputCreated" || d.eventType === "InputRemoved" ||
+            d.eventType === "InputNameChanged" || d.eventType === "CurrentSceneCollectionChanged") {
+          discoverSources();
+          refreshOverlayTemplates();
+        } else if (d.eventType === "VendorEvent") {
+          const ed = d.eventData || {};
+          if (ed.vendorName === "stream_media") {
+            if (ed.eventType === "TemplateStateChanged") {
+              const tplId = String((ed.eventData && ed.eventData.message) || "").split("|")[0];
+              if (tplId && !overlayTemplatesCache.some(t => t.id === tplId))
+                refreshOverlayTemplates();
+            }
+            refreshState();
+          }
+        } else if (d.eventType === "CurrentProgramSceneChanged" || d.eventType === "CurrentPreviewSceneChanged") {
+          refreshState();
         }
       }
     };
@@ -1808,8 +2240,43 @@
     hasAuthenticatedOnce = false;
     disconnect(true);
   });
-  els.sourceSelect.addEventListener("change", () => { selectedUuid = els.sourceSelect.value; refreshState(); });
-  els.refreshBtn.addEventListener("click", () => discoverSources());
+  els.sourceSelect.addEventListener("change", () => {
+    selectedUuid = els.sourceSelect.value;
+    const found = sources.find(s => s.inputUuid === selectedUuid);
+    selectedSourceName = found ? (found.inputName || "") : "";
+    refreshState();
+    refreshOverlayTemplates();
+  });
+  els.refreshBtn.addEventListener("click", () => { discoverSources(); refreshOverlayTemplates(); });
+
+  els.gcModalCloseBtn.addEventListener("click", closeGcModal);
+  els.gcModalCancelBtn.addEventListener("click", closeGcModal);
+  els.gcModalBackdrop.addEventListener("click", (e) => {
+    if (e.target === els.gcModalBackdrop) closeGcModal();
+  });
+  els.gcModalSaveBtn.addEventListener("click", () => submitGcModal(false));
+  els.gcModalSaveShowBtn.addEventListener("click", () => submitGcModal(true));
+  els.gcModalDeleteBtn.addEventListener("click", async () => {
+    if (!gcModalCtx || !gcModalCtx.entry) return;
+    if (!gcDeleteArmed) {
+      gcDeleteArmed = true;
+      els.gcModalDeleteBtn.classList.add("armed");
+      els.gcModalDeleteBtn.textContent = "Confirmar exclusão?";
+      return;
+    }
+    const res = await callVendor("DeleteTemplateEntry", {
+      itemId: gcModalCtx.item ? gcModalCtx.item.id : "",
+      slotKey: gcModalCtx.slotKey,
+      entryId: gcModalCtx.entry.id
+    });
+    if (!res || res.ok === false) {
+      els.gcModalError.textContent = (res && res.error) ? res.error : "Falha ao excluir registro.";
+      els.gcModalError.style.display = "block";
+      return;
+    }
+    closeGcModal();
+    await refreshState();
+  });
 
   els.filterInput.addEventListener("input", () => {
     if (currentState) renderState(currentState);

@@ -2,6 +2,29 @@
   StreamMedia Engine — Histórico de Versões (Changelog)
 ====================================================================
 
+[v1.4.8] — OBS 33+ Nativo, Pré-carregamento, GC Remoto & Collect Files
+--------------------------------------------------------------------
+* Compatibilidade OBS Studio 33+ & Distribuição:
+  - Novo layout oficial OBS 33+ (sem aviso "Legacy" no Plugin Manager),
+    com detecção automática da versão do OBS (30-32 vs 33+) e limpeza
+    automática da pasta legada bin\64bit\ ao atualizar.
+  - Novo pacote .zip portátil oficial no layout OBS 33+.
+* Pré-carregamento Antecipado do Próximo Vídeo (NEXT):
+  - Pré-carrega automaticamente o próximo vídeo ~5s antes do fim no
+    slot inativo do double-buffer (pausado, sem vazar áudio) para
+    transições instantâneas; configurável em Configurações Globais.
+* Painel Web Remoto em Tempo Real & Edição Rápida de GC ao Vivo:
+  - Corrigido problema onde vídeos importados/adicionados não apareciam
+    em tempo real no Painel Remoto (resolução por obs_uuid, novo comando
+    ListInstances e push instantâneo via evento PlaylistChanged).
+  - Novo editor modal no celular/tablet para criar, editar e excluir
+    registros de GC ao vivo (atualizando o overlay no ar sem reload).
+* Pacote Portátil ("Collect Files") & Segurança na Dock:
+  - Nova exportação portátil (playlist.json com caminhos relativos +
+    media/ + templates/) com resolução automática na importação.
+  - Removido duplo clique para dar play no PGM nos cards da lista
+    (evitando disparos acidentais ao expandir/recolher cards).
+
 [v1.4.7] — Otimização de Dock & Overlay, Vínculos e PGM Posição Atual
 --------------------------------------------------------------------
 * Dock & Controle de Transmissão:

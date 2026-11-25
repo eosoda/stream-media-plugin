@@ -1,15 +1,15 @@
 # APIs, Eventos, Hotkeys e Schemas — StreamMedia Engine
 
-Referência completa de integrações externas do **StreamMedia Engine** (`stream-media-plugin` v1.4.6).
+Referência completa de integrações externas do **StreamMedia Engine** (`stream-media-plugin` v1.4.8).
 
 ---
 
 ## 1. OBS WebSocket 5.x (`CallVendorRequest`)
 
 - **Vendor Name:** `stream_media`
-- **Endereçamento de instância:** passe `"uuid"` (UUID da instância `stream_media`) ou `"sourceName"` em `requestData`. Quando existem múltiplas instâncias e nenhum identificador é fornecido, o roteador recusa com erro para evitar ambiguidade.
+- **Endereçamento de instância:** passe `"uuid"` (aceita tanto o `instance_uuid` interno quanto o `inputUuid` nativo do OBS) ou `"sourceName"` em `requestData`. Quando existem múltiplas instâncias e nenhum identificador é fornecido, o roteador recusa com erro para evitar ambiguidade (exceto `ListInstances`).
 
-### 1.1 Comandos Suportados (38 comandos)
+### 1.1 Comandos Suportados (41 comandos)
 
 | Grupo | Comando | Parâmetros principais (`requestData`) | Retorno / Efeito |
 |---|---|---|---|
@@ -51,6 +51,9 @@ Referência completa de integrações externas do **StreamMedia Engine** (`strea
 | **Templates / GC** | `ActivateTemplateEntry` | `uuid`, `itemId` (opcional), `slotKey`, `entryId`, `respectLinks` (opcional), `toggleOff` (opcional) | Ativa/alterna um registro no slot (com links bidirecionais se ativos); pré-arma se o item não estiver no ar |
 | **Templates / GC** | `SetTemplateLinksEnabled` | `uuid`, `itemId` (opcional), `enabled` (`bool`) | Ativa ou desativa a propagação de vínculos (`🔗 Links`) ao vivo |
 | **Templates / GC** | `ClearTemplateOverlay` | `uuid`, `itemId` (opcional), `slotKey` (opcional) | Oculta um slot específico ou todos os slots do template suavemente |
+| **Templates / GC** | `UpsertTemplateEntry` | `uuid`, `itemId` (opcional), `slotKey`, `entryId` (opcional), `labelOverride` (opcional), `values` (`object`), `activate` (`bool`, opcional) | Cria ou edita registro de GC no slot; atualiza ao vivo se já estiver visível no ar ou ativa imediatamente se `activate=true` |
+| **Templates / GC** | `DeleteTemplateEntry` | `uuid`, `itemId` (opcional), `slotKey`, `entryId` | Remove o registro de GC do slot, limpa vínculos órfãos e oculta o slot caso estivesse visível no ar |
+| **Descoberta** | `ListInstances` | *(nenhum)* | Lista todas as fontes `stream_media` registradas (`uuid`, `obsUuid`, `sourceName`, `inProgram`, `inPreview`, `itemCount`) |
 
 ### 1.2 Eventos Emitidos (`VendorEvent`)
 
@@ -59,6 +62,7 @@ Referência completa de integrações externas do **StreamMedia Engine** (`strea
 | `MediaStateChanged` | `uuid`, `sourceName`, `state`, `filePath` | Transição de estado de mídia (`PLAYING`, `PAUSED`, `STOPPED`, `ENDED`, `ERROR`) |
 | `OverlayStateChanged` | `uuid`, `sourceName`, `visible`, `url` | Mudança de visibilidade, URL ou recarregamento do Browser Layer |
 | `TemplateStateChanged` | `uuid`, `sourceName`, `state` (`itemId`), `message` (`templateId\|revision`) | Alteração ao vivo de qualquer slot, vínculo ou opção do Template de Overlay |
+| `PlaylistChanged` | `uuid`, `sourceName`, `state` (`itemCount`), `message` (`revision`) | Qualquer adição, importação, Watch Folder, edição, reordenação ou remoção na playlist |
 | `AutomationTriggered` | `uuid`, `sourceName`, `state: "STOP_STREAM_REQUESTED"` | Encerramento automático da transmissão disparado com segurança |
 | `MediaCuePointReached` | `uuid`, `sourceName`, `state` (`itemId`), `message` (`remainingMs`) | Disparo único quando tempo restante atinge `cue_remaining_ms` |
 | `MediaError` | `uuid`, `sourceName`, `state: "ERROR"`, `message` | Arquivo ausente, incompatível ou falha de mídia |

@@ -26,7 +26,7 @@ Frontend / Global Singletons
  ├── Drop Handler & Dock (sm_drop_dock_widget_t) ── Dock Compact Pro (Auto/Fixo/Abas + Blocos + Watch Folder BG)
  ├── Media Probe Cache (sm_media_probe_cache_t)── Worker assíncrono Windows Shell + cache disco (<= 500)
  ├── OBS Hotkeys (plugin-main.cpp)            ── 17 atalhos nativos (obs_hotkey_register_frontend)
- └── WebSocket API (sm_websocket_router_t)    ── Vendor obs-websocket 5.x "stream_media" (38 cmds) <-> Web Remote
+ └── WebSocket API (sm_websocket_router_t)    ── Vendor obs-websocket 5.x "stream_media" (41 cmds) <-> Web Remote
 ```
 
 ---
@@ -57,7 +57,7 @@ Frontend / Global Singletons
 
 ### 2.3 Video Engine (`src/video/video-engine.h`, `src/video/video-engine.cpp`)
 - Mantém **dois slots privados** `ffmpeg_source` (`slots_[2]`) com contextos de sinal isolados (`slot_ctx_[2]`) para ignorar eventos de slots inativos/antigos, e proteção contra reentrância via `std::recursive_mutex` + `owner_active_` / `owner_showing_` em `std::atomic<bool>`.
-- **Double-buffering sem quadros pretos**: ao trocar de arquivo enquanto há um vídeo renderizado (`width > 0`), o novo arquivo é carregado no slot inativo (`pending_slot_`). Assim que o primeiro quadro decodifica (`width > 0 && height > 0`) ou ao atingir o limite de segurança (`450 ms`), `commit_pending_slot_locked()` promove o novo slot para `active_slot_` e inicia o crossfade (`fading_slot_`, `transition_alpha_` de `0.0` a `1.0` ao longo de `crossfade_ms`).
+- **Double-buffering & Pré-carregamento Antecipado (`NEXT`)**: ao trocar de arquivo enquanto há um vídeo renderizado (`width > 0`), o novo arquivo é carregado no slot inativo (`pending_slot_`). Quando `preload_next_video` está ativo (padrão), o `NEXT` já é pré-carregado pausado em `trim_in_ms` no slot inativo ~5 s antes do fim do vídeo atual (`preload_next()`) sem encaminhar áudio, permitindo promoção praticamente instantânea em `commit_pending_slot_locked()` e início do crossfade (`fading_slot_`, `transition_alpha_` de `0.0` a `1.0` ao longo de `crossfade_ms`).
 - **Carregamento tardio (`slot_loaded_file_[2]`)**: quando `autoplay == false`, alterar o caminho do arquivo apenas prepara o estado em memória sem chamar `obs_source_update` no `ffmpeg_source`, evitando que o vídeo comece a tocar ao ser configurado; o arquivo é carregado efetivamente em `play()` ou `restart()`.
 - **Trim In / Trim Out (`sm_video_evaluate_trim`)**: aplica seek para `trim_in_ms` no início, respeita o intervalo `[trim_in_ms, trim_out_ms]` inclusive durante o loop individual (`should_loop_to_in`), e dispara o encerramento natural ao atingir `trim_out_ms` quando fora de loop (`should_end_at_out`).
 - **Comportamento ao terminar (`sm_end_behavior_t`)**: `SM_END_FREEZE_LAST_FRAME` (padrão) ou `SM_END_CLEAR_SCREEN`.
@@ -112,7 +112,7 @@ Frontend / Global Singletons
 ### 2.10 Persistência & Configurações (`src/settings/settings.h`, `src/settings/settings.cpp`)
 - Persistência por fonte/cena via `obs_data_t` (`playlist_json`, `active_item_id`, `sequential_playback`, `playlist_loop`, propriedades de vídeo, browser e automação).
 - Persistência global em `%APPDATA%\obs-studio\plugin_config\stream-media-plugin\stream-media-config.json` (`drop_mode`, `preview_drop_action`, `prefer_stream_media`, `safety_strict_mode`).
-- Exportação/importação portátil de playlists em JSON (`sm_playlist_export_to_file`, `sm_playlist_import_from_file`).
+- Exportação/importação portátil de playlists em JSON (`sm_playlist_export_to_file`, `sm_playlist_import_from_file` com resolução automática de caminhos relativos) e exportação de **Pacote Portátil (*Collect Files*)** (`sm_playlist_export_portable_package`, copiando mídias em `media/` e templates customizados em `templates/`).
 
 ---
 

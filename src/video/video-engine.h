@@ -107,6 +107,9 @@ public:
 	void tick(float seconds);
 	void apply_settings(const sm_video_settings_t &settings);
 	bool set_file(const std::string &file_path);
+	bool preload_next(const sm_video_settings_t &next_settings);
+	void clear_preloaded();
+	std::string preloaded_file_path() const;
 	bool play();
 	bool pause();
 	bool stop();
@@ -194,6 +197,11 @@ private:
 	bool slot_is_image_[2]{false, false};
 	int pending_slot_ = -1;
 	int fading_slot_ = -1;
+	int preloaded_slot_ = -1;
+	bool preloaded_is_image_ = false;
+	std::string preloaded_file_path_;
+	int64_t preloaded_trim_in_ms_ = 0;
+	int preloaded_speed_percent_ = 100;
 	float transition_alpha_ = 1.0f;
 	sm_transition_type_t active_transition_type_ = sm_transition_type_t::SM_TRANSITION_CROSSFADE;
 	sm_transition_type_t pending_transition_type_ = sm_transition_type_t::SM_TRANSITION_CROSSFADE;

@@ -207,6 +207,8 @@ bool sm_target_set_playlist_modes(const sm_dock_target_t &target, bool has_seque
 bool sm_target_relocate_item_file(const sm_dock_target_t &target, const std::string &item_id,
 				  const std::string &new_file_path);
 bool sm_target_export_playlist(const sm_dock_target_t &target, const std::string &file_path);
+sm_portable_package_result_t sm_target_export_portable_package(const sm_dock_target_t &target,
+							       const std::string &dest_dir_utf8);
 bool sm_target_import_playlist(const sm_dock_target_t &target, const std::string &file_path, bool append);
 
 // Active-scene orchestration helpers (Hotkeys and Preview Drop Handler)

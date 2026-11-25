@@ -6,6 +6,30 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ---
 
+## [1.4.8] — 2026-11-24
+
+### Adicionado & Melhorado
+- **Compatibilidade Nativa OBS Studio 33+ (Fim do alerta *Legacy*)**:
+  - Artefatos CMake, instalador Windows e pacote portátil `.zip` (`stream-media-plugin-1.4.8-windows-x64.zip`) atualizados para o layout plano oficial do OBS 33+ (`stream-media-plugin.dll` diretamente ao lado de `data\`).
+  - O instalador detecta automaticamente a versão de `obs64.exe` (`>= 33` vs `< 33`), mantendo compatibilidade com OBS 30–32 e removendo automaticamente a pasta legada `bin\64bit\` (ou `obs-plugins\64bit\` no Portable) durante atualizações no OBS 33+.
+- **Pré-carregamento Antecipado do Próximo Vídeo (`NEXT`)**:
+  - Pré-carrega automaticamente o próximo vídeo/imagem da fila no slot inativo do *double-buffer* ~5 s antes do término do vídeo atual (pausado em `trim_in_ms`, sem vazamento de áudio), reduzindo a latência de transição a praticamente `0 ms`.
+  - Configurável em **Configurações Globais → Geral → Segurança e Automação** (ativado por padrão).
+- **Edição Rápida de GC ao Vivo pelo Painel Web Remoto**:
+  - Novos comandos WebSocket 5.x (`UpsertTemplateEntry` e `DeleteTemplateEntry`) e modal responsivo no Painel Remoto (`data/remote/index.html`) para criar, editar e excluir registros de GC por slot direto do celular/tablet, atualizando o overlay no ar instantaneamente sem recarregar o HTML.
+- **Exportação e Importação de Pacote Portátil (*Collect Files*)**:
+  - Nova ação `⋯ → Lista → Exportar pacote portátil (Collect Files)...` que copia mídias (com deduplicação) para `media/`, templates customizados/overlays locais para `templates/` e gera `playlist.json` com caminhos relativos.
+  - `Importar lista...` resolve automaticamente caminhos relativos e registra templates customizados incluídos no pacote.
+
+### Corrigido & UX
+- **Painel Web Remoto sincronizado em tempo real**:
+  - Corrigido o desencontro de UUID entre `GetInputList` (`inputUuid` nativo do OBS) e o `instance_uuid` interno do plugin (`sm_websocket_router_t` agora resolve `instance_uuid`, `obs_uuid` e `sourceName`, além do novo comando `ListInstances`).
+  - Adicionado evento `VendorEvent` `PlaylistChanged` emitido em todas as alterações da playlist (arrastar, importar, Watch Folder, reordenar, editar), atualizando o Painel Remoto instantaneamente.
+- **Remoção do duplo clique para dar play no PGM**:
+  - Removido o disparo de reprodução por duplo clique nos cards da playlist (e a opção correspondente em Configurações Globais); cliques rápidos agora apenas expandem/recolhem o card com segurança, evitando disparos acidentais no Programa.
+
+---
+
 ## [1.4.7] — 2026-11-24
 
 ### Adicionado & Melhorado

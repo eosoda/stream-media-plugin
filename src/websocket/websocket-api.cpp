@@ -410,6 +410,62 @@ void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, 
 				req.has_secondary_string_arg = true;
 				req.secondary_string_arg = sk;
 			}
+		} else if (req.command == "UpsertTemplateEntry") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			if (const char *sk = obs_data_get_string(request_data, "slotKey"); sk && sk[0]) {
+				req.has_secondary_string_arg = true;
+				req.secondary_string_arg = sk;
+			}
+			if (const char *eid = obs_data_get_string(request_data, "entryId"); eid && eid[0]) {
+				req.has_tertiary_string_arg = true;
+				req.tertiary_string_arg = eid;
+			}
+			if (const char *lo = obs_data_get_string(request_data, "labelOverride"); lo && lo[0])
+				req.label_override = lo;
+			if (obs_data_has_user_value(request_data, "activate")) {
+				req.has_bool_arg = true;
+				req.bool_arg = obs_data_get_bool(request_data, "activate");
+			}
+			if (obs_data_t *vals = obs_data_get_obj(request_data, "values")) {
+				for (obs_data_item_t *di = obs_data_first(vals); di != nullptr;
+				     obs_data_item_next(&di)) {
+					const char *k = obs_data_item_get_name(di);
+					if (!k || !k[0])
+						continue;
+					std::string v;
+					switch (obs_data_item_gettype(di)) {
+					case OBS_DATA_STRING:
+						if (const char *sv = obs_data_item_get_string(di))
+							v = sv;
+						break;
+					case OBS_DATA_BOOLEAN:
+						v = obs_data_item_get_bool(di) ? "true" : "false";
+						break;
+					case OBS_DATA_NUMBER:
+						if (obs_data_item_numtype(di) == OBS_DATA_NUM_INT)
+							v = std::to_string(obs_data_item_get_int(di));
+						else
+							v = std::to_string(obs_data_item_get_double(di));
+						break;
+					default:
+						break;
+					}
+					req.key_values.emplace_back(k, v);
+				}
+				obs_data_release(vals);
+			}
+		} else if (req.command == "DeleteTemplateEntry") {
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			if (const char *sk = obs_data_get_string(request_data, "slotKey"); sk && sk[0]) {
+				req.has_secondary_string_arg = true;
+				req.secondary_string_arg = sk;
+			}
+			if (const char *eid = obs_data_get_string(request_data, "entryId"); eid && eid[0]) {
+				req.has_tertiary_string_arg = true;
+				req.tertiary_string_arg = eid;
+			}
 		}
 	}
 
@@ -425,6 +481,26 @@ void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, 
 		obs_data_set_string(response_data, "sourceName", res.source_name.c_str());
 	if (!res.error.empty())
 		obs_data_set_string(response_data, "error", res.error.c_str());
+	if (!res.entry_id.empty()) {
+		obs_data_set_string(response_data, "entryId", res.entry_id.c_str());
+		obs_data_set_bool(response_data, "created", res.entry_created);
+	}
+	if (res.has_instances) {
+		obs_data_array_t *arr = obs_data_array_create();
+		for (const auto &inst : res.instances) {
+			obs_data_t *obj = obs_data_create();
+			obs_data_set_string(obj, "uuid", inst.uuid.c_str());
+			obs_data_set_string(obj, "obsUuid", inst.obs_uuid.c_str());
+			obs_data_set_string(obj, "sourceName", inst.source_name.c_str());
+			obs_data_set_bool(obj, "inProgram", inst.in_program);
+			obs_data_set_bool(obj, "inPreview", inst.in_preview);
+			obs_data_set_int(obj, "itemCount", inst.item_count);
+			obs_data_array_push_back(arr, obj);
+			obs_data_release(obj);
+		}
+		obs_data_set_array(response_data, "instances", arr);
+		obs_data_array_release(arr);
+	}
 
 	if (res.has_media_status) {
 		obs_data_t *media_obj = obs_data_create();
@@ -471,6 +547,7 @@ void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, 
 		obs_data_set_string(response_data, "queuedNextItemId", res.full_state.queued_next_item_id.c_str());
 		obs_data_set_string(response_data, "resolvedNextItemId", res.full_state.resolved_next_item_id.c_str());
 		obs_data_set_string(response_data, "resolvedNextTitle", res.full_state.resolved_next_title.c_str());
+		obs_data_set_string(response_data, "sourceTemplateId", res.full_state.source_template_id.c_str());
 
 		obs_data_t *media_obj = obs_data_create();
 		write_media_status_to_obs_data(res.full_state.media, media_obj);
@@ -565,6 +642,9 @@ const std::vector<std::string> &sm_websocket_router_t::supported_commands()
 		"ActivateTemplateEntry",
 		"SetTemplateLinksEnabled",
 		"ClearTemplateOverlay",
+		"UpsertTemplateEntry",
+		"DeleteTemplateEntry",
+		"ListInstances",
 	};
 	return cmds;
 }
@@ -598,8 +678,13 @@ std::vector<std::string> sm_websocket_router_t::registered_uuids() const
 sm_ws_target_t *sm_websocket_router_t::resolve_target_locked(const sm_ws_request_t &req) const
 {
 	if (!req.uuid.empty()) {
-		const auto it = instances_.find(req.uuid);
-		return (it != instances_.end()) ? it->second : nullptr;
+		if (const auto it = instances_.find(req.uuid); it != instances_.end())
+			return it->second;
+		// Also accept OBS's native source UUID (returned by GetInputList -> inputUuid)
+		for (const auto &kv : instances_) {
+			if (kv.second && !kv.second->obs_uuid().empty() && kv.second->obs_uuid() == req.uuid)
+				return kv.second;
+		}
 	}
 	if (!req.source_name.empty()) {
 		for (const auto &kv : instances_) {
@@ -608,6 +693,8 @@ sm_ws_target_t *sm_websocket_router_t::resolve_target_locked(const sm_ws_request
 		}
 		return nullptr;
 	}
+	if (!req.uuid.empty())
+		return nullptr;
 	if (instances_.size() == 1)
 		return instances_.begin()->second;
 	return nullptr;
@@ -617,6 +704,36 @@ sm_ws_response_t sm_websocket_router_t::dispatch(const sm_ws_request_t &req)
 {
 	sm_ws_response_t res;
 	res.command = req.command;
+
+	if (req.command == "ListInstances") {
+		std::vector<sm_ws_target_t *> targets;
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			targets.reserve(instances_.size());
+			for (const auto &kv : instances_) {
+				if (kv.second)
+					targets.push_back(kv.second);
+			}
+		}
+		res.ok = true;
+		res.has_instances = true;
+		for (sm_ws_target_t *t : targets) {
+			const sm_stream_media_state_t st = t->ws_get_full_state();
+			sm_ws_instance_info_t info;
+			info.uuid = t->uuid();
+			info.obs_uuid = t->obs_uuid();
+			info.source_name = t->source_name();
+			info.in_program = st.in_program;
+			info.in_preview = st.in_preview;
+			info.item_count = static_cast<int>(st.playlist.size());
+			res.instances.push_back(std::move(info));
+		}
+		std::sort(res.instances.begin(), res.instances.end(),
+			  [](const sm_ws_instance_info_t &a, const sm_ws_instance_info_t &b) {
+				  return a.source_name < b.source_name;
+			  });
+		return res;
+	}
 
 	sm_ws_target_t *target = nullptr;
 	{
@@ -768,6 +885,24 @@ sm_ws_response_t sm_websocket_router_t::dispatch(const sm_ws_request_t &req)
 		res.ok = target->ws_clear_template_overlay(req.string_arg, req.secondary_string_arg);
 		if (!res.ok)
 			res.error = "Item ou fonte não encontrado.";
+	} else if (req.command == "UpsertTemplateEntry") {
+		std::string out_id;
+		bool out_created = false;
+		const bool activate = req.has_bool_arg && req.bool_arg;
+		res.ok = target->ws_upsert_template_entry(req.string_arg, req.secondary_string_arg,
+							  req.tertiary_string_arg, req.label_override, req.key_values,
+							  activate, &out_id, &out_created);
+		if (res.ok) {
+			res.entry_id = out_id;
+			res.entry_created = out_created;
+		} else {
+			res.error = "Não foi possível salvar o registro de GC (verifique itemId e slotKey).";
+		}
+	} else if (req.command == "DeleteTemplateEntry") {
+		res.ok = target->ws_delete_template_entry(req.string_arg, req.secondary_string_arg,
+							  req.tertiary_string_arg);
+		if (!res.ok)
+			res.error = "Registro de GC não encontrado.";
 	} else {
 		res.ok = false;
 		res.error = "Comando WebSocket desconhecido: " + req.command;
@@ -922,6 +1057,19 @@ void sm_websocket_emit_template_state(const std::string &uuid, const std::string
 	evt.source_name = source_name;
 	evt.state = item_id;
 	evt.message = template_id + "|" + std::to_string(revision);
+	evt.bool_value = true;
+	sm_websocket_router_t::instance().emit_event(evt);
+}
+
+void sm_websocket_emit_playlist_changed(const std::string &uuid, const std::string &source_name, size_t item_count,
+					uint64_t revision)
+{
+	sm_ws_event_t evt;
+	evt.event_name = "PlaylistChanged";
+	evt.uuid = uuid;
+	evt.source_name = source_name;
+	evt.state = std::to_string(item_count);
+	evt.message = std::to_string(revision);
 	evt.bool_value = true;
 	sm_websocket_router_t::instance().emit_event(evt);
 }

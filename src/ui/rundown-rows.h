@@ -67,7 +67,7 @@ public:
 				 bool is_selected, bool is_expanded, const sm_dock_appearance_t &appear,
 				 const sm_media_probe_result_t &probe,
 				 std::function<void(Qt::KeyboardModifiers)> on_select,
-				 std::function<void()> on_double_click, std::function<void()> on_play_program,
+				 std::function<void()> on_play_program,
 				 std::function<void()> on_cue_preview, std::function<void()> on_rename,
 				 std::function<void()> on_edit, std::function<void()> on_relocate,
 				 std::function<void()> on_remove, std::function<void(const QPoint &)> on_context_menu,
@@ -166,7 +166,6 @@ private:
 	QString last_progress_color_;
 	QPoint drag_start_pos_;
 	std::function<void(Qt::KeyboardModifiers)> on_select_;
-	std::function<void()> on_double_click_;
 	std::function<void(const QPoint &)> on_context_menu_;
 };
 

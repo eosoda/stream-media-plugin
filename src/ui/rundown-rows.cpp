@@ -160,7 +160,7 @@ sm_playlist_row_widget_t::sm_playlist_row_widget_t(
 	sm_item_color_t block_color, bool want_thumbs, sm_row_tally_state_t tally_state, bool is_playing, bool is_next,
 	bool is_queued_next, bool is_selected, bool is_expanded, const sm_dock_appearance_t &appear,
 	const sm_media_probe_result_t &probe, std::function<void(Qt::KeyboardModifiers)> on_select,
-	std::function<void()> on_double_click, std::function<void()> on_play_program,
+	std::function<void()> on_play_program,
 	std::function<void()> on_cue_preview, std::function<void()> on_rename, std::function<void()> on_edit,
 	std::function<void()> on_relocate, std::function<void()> on_remove,
 	std::function<void(const QPoint &)> on_context_menu, const sm_row_overlay_callbacks_t &overlay_cbs,
@@ -194,7 +194,6 @@ sm_playlist_row_widget_t::sm_playlist_row_widget_t(
 	  on_clear_tpl_overlay_(overlay_cbs.on_clear_overlay),
 	  on_toggle_tpl_overlay_visible_(overlay_cbs.on_toggle_overlay_visible),
 	  on_select_(std::move(on_select)),
-	  on_double_click_(std::move(on_double_click)),
 	  on_context_menu_(std::move(on_context_menu))
 {
 	if (overlay_cbs.resolved_template)
@@ -745,13 +744,8 @@ void sm_playlist_row_widget_t::mouseReleaseEvent(QMouseEvent *event)
 
 void sm_playlist_row_widget_t::mouseDoubleClickEvent(QMouseEvent *event)
 {
-	drag_armed_ = false;
-	if (event && event->button() == Qt::LeftButton && on_double_click_) {
-		on_double_click_();
-		event->accept();
-		return;
-	}
-	QFrame::mouseDoubleClickEvent(event);
+	// Treat rapid second click as a normal single click (expand/collapse/select) instead of playing to PGM
+	mousePressEvent(event);
 }
 
 void sm_playlist_row_widget_t::contextMenuEvent(QContextMenuEvent *event)

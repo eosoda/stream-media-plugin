@@ -379,7 +379,7 @@ public:
 			browser_.dispatch_js_event("streammedia:cue", sm_browser_build_js_event_json(cue_evt));
 		}
 
-		// Dispatch periodic 250ms streammedia:time event to Browser Layer
+		// Dispatch periodic 250ms streammedia:time event to Browser Layer + evaluate NEXT video preload
 		time_event_accum_ms_ += static_cast<double>(seconds) * 1000.0;
 		if (time_event_accum_ms_ >= 250.0) {
 			time_event_accum_ms_ = 0.0;
@@ -391,6 +391,59 @@ public:
 			const sm_browser_js_event_t time_evt = build_js_payload(
 				vst, item_id, title, note, color_tag, next_title, trim.effective_remaining_ms);
 			browser_.dispatch_js_event("streammedia:time", sm_browser_build_js_event_json(time_evt));
+
+			// Preload NEXT video ~5s before the end of the active video (when enabled globally)
+			const bool want_preload = sm_global_config_get().preload_next_video && !vst.looping &&
+						  trim.effective_remaining_ms > 0 &&
+						  trim.effective_remaining_ms <= 5000;
+			if (want_preload) {
+				sm_playlist_item_t next_item;
+				bool found_next = false;
+				{
+					std::lock_guard<std::mutex> lock(state_mutex_);
+					std::string next_id;
+					resolve_next_item_locked(&next_id, nullptr);
+					if (!next_id.empty() && next_id != settings_.active_item_id) {
+						for (const auto &it : settings_.playlist) {
+							if (it.id == next_id &&
+							    it.item_type != sm_item_type_t::SM_ITEM_HEADER &&
+							    !it.file_path.empty()) {
+								next_item = it;
+								found_next = true;
+								break;
+							}
+						}
+					}
+				}
+				if (found_next) {
+					if (preloaded_item_id_ != next_item.id ||
+					    video_.preloaded_file_path() != next_item.file_path) {
+						sm_video_settings_t nvs;
+						nvs.file_path = next_item.file_path;
+						nvs.item_type = next_item.item_type;
+						nvs.still_duration_ms = std::max<int64_t>(0, next_item.still_duration_ms);
+						nvs.speed_percent = sm_clamp_speed_percent(next_item.speed_percent);
+						nvs.transition_type = next_item.transition_type;
+						nvs.volume_percent = 100.0;
+						nvs.loop = next_item.loop;
+						nvs.scale_mode = next_item.scale_mode;
+						nvs.end_behavior = next_item.end_behavior;
+						nvs.trim_in_ms = std::max<int64_t>(0, next_item.trim_in_ms);
+						nvs.trim_out_ms = std::max<int64_t>(0, next_item.trim_out_ms);
+						nvs.crossfade_ms = sm_clamp_crossfade_ms(next_item.crossfade_ms);
+						if (video_.preload_next(nvs))
+							preloaded_item_id_ = next_item.id;
+					}
+				} else if (!preloaded_item_id_.empty()) {
+					video_.clear_preloaded();
+					preloaded_item_id_.clear();
+				}
+			} else if (!preloaded_item_id_.empty() &&
+				   (!sm_global_config_get().preload_next_video || vst.looping ||
+				    trim.effective_remaining_ms > 6000)) {
+				video_.clear_preloaded();
+				preloaded_item_id_.clear();
+			}
 		}
 	}
 
@@ -1152,11 +1205,26 @@ public:
 		return sm_playlist_export_to_file(file_path, copy);
 	}
 
+	sm_portable_package_result_t export_portable_package(const std::string &dest_dir_utf8) const
+	{
+		std::vector<sm_playlist_item_t> copy;
+		std::string default_tpl_id;
+		{
+			std::lock_guard<std::mutex> lock(state_mutex_);
+			copy = settings_.playlist;
+			if (base_browser_settings_.overlay_mode == sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE)
+				default_tpl_id = base_browser_settings_.template_id;
+		}
+		const auto all_tpls = sm_get_all_overlay_templates();
+		return sm_playlist_export_portable_package(dest_dir_utf8, copy, all_tpls, default_tpl_id);
+	}
+
 	bool import_playlist(const std::string &file_path, bool append)
 	{
 		std::vector<sm_playlist_item_t> imported;
 		if (!sm_playlist_import_from_file(file_path, &imported))
 			return false;
+		sm_playlist_register_package_templates(file_path);
 		{
 			std::lock_guard<std::mutex> lock(state_mutex_);
 			if (!append) {
@@ -1560,6 +1628,16 @@ public:
 		return settings_.instance_uuid;
 	}
 
+	std::string obs_uuid() const override
+	{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+		const char *u = owner_ ? obs_source_get_uuid(owner_) : nullptr;
+		return u ? std::string(u) : std::string();
+#else
+		return {};
+#endif
+	}
+
 	std::string source_name() const override
 	{
 		const char *n = owner_ ? obs_source_get_name(owner_) : nullptr;
@@ -1790,6 +1868,8 @@ public:
 			st.queued_next_item_id = settings_.queued_next_item_id;
 			st.sequential_playback = settings_.sequential_playback;
 			st.playlist_loop = settings_.playlist_loop;
+			if (base_browser_settings_.overlay_mode == sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE)
+				st.source_template_id = base_browser_settings_.template_id;
 			resolve_next_item_locked(&st.resolved_next_item_id, &st.resolved_next_title);
 		}
 		st.in_program = in_program();
@@ -2454,6 +2534,164 @@ public:
 		return clear_template_overlay(target_id, optional_slot_key);
 	}
 
+	bool ws_upsert_template_entry(const std::string &item_id, const std::string &slot_key,
+				      const std::string &entry_id, const std::string &label_override,
+				      const std::vector<std::pair<std::string, std::string>> &values, bool activate,
+				      std::string *out_entry_id, bool *out_created) override
+	{
+		if (slot_key.empty())
+			return false;
+
+		std::string target_id = item_id;
+		std::string resolved_entry_id = entry_id;
+		bool created = false;
+		bool found_target = false;
+		bool is_live_visible = false;
+		bool links_enabled_copy = true;
+		{
+			std::lock_guard<std::mutex> lock(state_mutex_);
+			if (target_id.empty())
+				target_id = settings_.active_item_id;
+
+			sm_template_data_t *td = nullptr;
+			bool is_active_item = false;
+			if (target_id.empty()) {
+				td = &base_browser_settings_.template_data;
+				is_active_item = true;
+				found_target = true;
+			} else {
+				for (auto &it : settings_.playlist) {
+					if (it.id == target_id) {
+						td = &it.overlay_template_data;
+						is_active_item = (!settings_.active_item_id.empty() &&
+								  settings_.active_item_id == target_id);
+						found_target = true;
+						break;
+					}
+				}
+			}
+			if (!found_target || !td)
+				return false;
+
+			links_enabled_copy = td->links_enabled;
+			sm_template_slot_data_t *slot = nullptr;
+			for (auto &s : td->slot_list) {
+				if (s.slot_key == slot_key) {
+					slot = &s;
+					break;
+				}
+			}
+			if (!slot) {
+				sm_template_slot_data_t created_slot;
+				created_slot.slot_key = slot_key;
+				td->slot_list.push_back(std::move(created_slot));
+				slot = &td->slot_list.back();
+			}
+
+			sm_template_entry_t *entry = nullptr;
+			if (!resolved_entry_id.empty()) {
+				for (auto &e : slot->entries) {
+					if (e.id == resolved_entry_id) {
+						entry = &e;
+						break;
+					}
+				}
+			}
+			if (!entry) {
+				sm_template_entry_t ne;
+				ne.id = resolved_entry_id.empty() ? sm_generate_uuid() : resolved_entry_id;
+				resolved_entry_id = ne.id;
+				slot->entries.push_back(std::move(ne));
+				entry = &slot->entries.back();
+				created = true;
+			}
+			entry->label_override = label_override;
+			entry->values = values;
+
+			if (created && sm_global_config_get().overlay_auto_link_on_create)
+				sm_template_auto_link_new_entry(td, slot_key, resolved_entry_id);
+
+			if (is_active_item && slot->visible && slot->active_entry_id == resolved_entry_id)
+				is_live_visible = true;
+		}
+
+		if (out_entry_id)
+			*out_entry_id = resolved_entry_id;
+		if (out_created)
+			*out_created = created;
+
+		if (activate) {
+			click_template_entry(target_id, slot_key, resolved_entry_id, links_enabled_copy, false);
+		} else {
+			if (is_live_visible)
+				dispatch_template_event(false);
+			sync_settings_to_obs_data();
+			schedule_dock_refresh();
+		}
+		return true;
+	}
+
+	bool ws_delete_template_entry(const std::string &item_id, const std::string &slot_key,
+				      const std::string &entry_id) override
+	{
+		if (slot_key.empty() || entry_id.empty())
+			return false;
+
+		bool removed = false;
+		bool was_live_visible = false;
+		{
+			std::lock_guard<std::mutex> lock(state_mutex_);
+			std::string target_id = item_id.empty() ? settings_.active_item_id : item_id;
+			sm_template_data_t *td = nullptr;
+			bool is_active_item = false;
+			if (target_id.empty()) {
+				td = &base_browser_settings_.template_data;
+				is_active_item = true;
+			} else {
+				for (auto &it : settings_.playlist) {
+					if (it.id == target_id) {
+						td = &it.overlay_template_data;
+						is_active_item = (!settings_.active_item_id.empty() &&
+								  settings_.active_item_id == target_id);
+						break;
+					}
+				}
+			}
+			if (!td)
+				return false;
+
+			for (auto &slot : td->slot_list) {
+				if (slot.slot_key != slot_key)
+					continue;
+				const auto before = slot.entries.size();
+				slot.entries.erase(
+					std::remove_if(slot.entries.begin(), slot.entries.end(),
+						       [&](const sm_template_entry_t &e) { return e.id == entry_id; }),
+					slot.entries.end());
+				if (slot.entries.size() != before) {
+					removed = true;
+					if (slot.active_entry_id == entry_id) {
+						if (is_active_item && slot.visible)
+							was_live_visible = true;
+						slot.active_entry_id.clear();
+						slot.visible = false;
+					}
+				}
+				break;
+			}
+			if (removed)
+				sm_template_cleanup_dangling_links(td);
+		}
+		if (!removed)
+			return false;
+
+		if (was_live_visible)
+			dispatch_template_event(false);
+		sync_settings_to_obs_data();
+		schedule_dock_refresh();
+		return true;
+	}
+
 	obs_media_state media_state_for_obs() const { return to_obs_media_state(video_.get_status().state); }
 	int64_t media_duration_ms() const { return video_.get_status().duration_ms; }
 	int64_t media_position_ms() const { return video_.get_status().position_ms; }
@@ -2622,6 +2860,7 @@ private:
 			cue_fired_for_playback_ = false;
 			overlay_reset_on_stop_ = false;
 			template_auto_hide_ms_ = 0.0;
+			preloaded_item_id_.clear();
 
 			// Apply configured template start behavior for the item being started
 			if (bs.overlay_mode == sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE && bs.enabled) {
@@ -3188,6 +3427,8 @@ private:
 		obs_data_t *data = obs_source_get_settings(owner_);
 		if (!data)
 			return;
+		std::string emit_uuid;
+		size_t item_count = 0;
 		{
 			std::lock_guard<std::mutex> lock(state_mutex_);
 			sm_source_settings_t to_save = settings_;
@@ -3197,8 +3438,14 @@ private:
 				to_save.video.restart_on_activate = false;
 			}
 			sm_settings_save_to_data(to_save, data);
+			emit_uuid = settings_.instance_uuid;
+			item_count = settings_.playlist.size();
 		}
 		obs_data_release(data);
+
+		const uint64_t rev = ++playlist_revision_;
+		if (!emit_uuid.empty())
+			sm_websocket_emit_playlist_changed(emit_uuid, source_name(), item_count, rev);
 	}
 
 	obs_source_t *owner_ = nullptr;
@@ -3223,6 +3470,8 @@ private:
 	double template_auto_hide_ms_ = 0.0;
 	std::string active_block_id_;
 	bool block_replaying_opener_once_ = false;
+	std::string preloaded_item_id_;
+	std::atomic<uint64_t> playlist_revision_{0};
 };
 
 std::string build_unique_scene_source_name(const std::string &scene_name)
@@ -4701,6 +4950,19 @@ bool sm_target_export_playlist(const sm_dock_target_t &target, const std::string
 	(void)target;
 	(void)file_path;
 	return false;
+#endif
+}
+
+sm_portable_package_result_t sm_target_export_portable_package(const sm_dock_target_t &target,
+							       const std::string &dest_dir_utf8)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	sm_source_instance_t *inst = find_or_create_target_instance(target, false);
+	return inst ? inst->export_portable_package(dest_dir_utf8) : sm_portable_package_result_t{};
+#else
+	(void)target;
+	(void)dest_dir_utf8;
+	return {};
 #endif
 }
 

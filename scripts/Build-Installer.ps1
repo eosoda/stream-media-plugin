@@ -25,7 +25,7 @@ if (-not $compiler) {
 
 $pluginName = $buildSpec.name
 $pluginVersion = $buildSpec.version
-$payloadDll = Join-Path $projectRoot "release\$Configuration\$pluginName\bin\64bit\$pluginName.dll"
+$payloadDll = Join-Path $projectRoot "release\$Configuration\$pluginName\$pluginName.dll"
 if (-not (Test-Path -LiteralPath $payloadDll)) {
     throw "Payload do plugin nao encontrado em '$payloadDll'. Compile e instale o plugin antes de gerar o instalador."
 }
@@ -70,3 +70,30 @@ if (-not (Test-Path -LiteralPath $installerPath)) {
 }
 
 Write-Host "[OK] Instalador gerado com sucesso: $installerPath"
+
+# Gerar tambem pacote .zip portatil no layout oficial OBS 33+ (stream-media-plugin/stream-media-plugin.dll + data/)
+$zipPath = Join-Path $projectRoot "release\$pluginName-$pluginVersion-windows-x64.zip"
+$stageRoot = Join-Path $projectRoot "release\_zip_stage"
+$stagePluginDir = Join-Path $stageRoot $pluginName
+if (Test-Path -LiteralPath $stageRoot) {
+    Remove-Item -LiteralPath $stageRoot -Recurse -Force
+}
+if (Test-Path -LiteralPath $zipPath) {
+    Remove-Item -LiteralPath $zipPath -Force
+}
+New-Item -ItemType Directory -Path $stagePluginDir -Force | Out-Null
+Copy-Item -LiteralPath $payloadDll -Destination $stagePluginDir -Force
+$payloadDataDir = Join-Path $projectRoot "release\$Configuration\$pluginName\data"
+if (Test-Path -LiteralPath $payloadDataDir) {
+    Copy-Item -LiteralPath $payloadDataDir -Destination (Join-Path $stagePluginDir 'data') -Recurse -Force
+}
+$changelogPath = Join-Path $projectRoot 'CHANGELOG.md'
+if (Test-Path -LiteralPath $changelogPath) {
+    Copy-Item -LiteralPath $changelogPath -Destination $stagePluginDir -Force
+}
+Compress-Archive -Path $stagePluginDir -DestinationPath $zipPath -CompressionLevel Optimal -Force
+Remove-Item -LiteralPath $stageRoot -Recurse -Force
+if (-not (Test-Path -LiteralPath $zipPath)) {
+    throw "Pacote portatil .zip esperado nao encontrado em '$zipPath'."
+}
+Write-Host "[OK] Pacote portatil OBS 33+ gerado com sucesso: $zipPath"

@@ -2,6 +2,29 @@
   StreamMedia Engine — Version History (Changelog)
 ====================================================================
 
+[v1.4.8] — Native OBS 33+ Layout, Preload, Live Remote CG & Collect Files
+--------------------------------------------------------------------
+* OBS Studio 33+ Compatibility & Packaging:
+  - Native OBS 33+ flat plugin layout (clears "Legacy" warning in
+    Plugin Manager), with automatic OBS version detection (30-32 vs
+    33+) and automatic cleanup of legacy bin\64bit\ on upgrade.
+  - New official portable .zip package in OBS 33+ layout.
+* Next-Video Anticipatory Preload (NEXT):
+  - Automatically preloads the next queued video ~5s before the end
+    into the inactive double-buffer slot (paused, zero audio leak) for
+    instant transitions; toggleable in Global Settings.
+* Real-Time Web Remote Fix & Live Quick CG Editing:
+  - Fixed imported/added videos not appearing in real time in the Web
+    Remote (OBS native obs_uuid resolution, new ListInstances command,
+    and instant PlaylistChanged VendorEvent push).
+  - Added mobile/tablet modal editor to create, edit, and delete CG
+    entries live (updating on-air overlays without page reload).
+* Portable Package ("Collect Files") & Dock Safety:
+  - New portable package export (playlist.json with relative paths +
+    media/ + templates/) with automatic relative resolution on import.
+  - Removed double-click-to-PGM on playlist cards so rapid clicks
+    safely expand/collapse cards without accidental on-air triggers.
+
 [v1.4.7] — Dock & Overlay Optimization, Pairing Tools & PGM Here
 --------------------------------------------------------------------
 * Dock & On-Air Controls:

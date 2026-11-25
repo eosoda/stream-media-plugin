@@ -50,11 +50,6 @@ enum class sm_preview_drop_action_t : int {
 	SM_PREVIEW_DROP_ADD_ONLY = 1,
 };
 
-enum class sm_double_click_action_t : int {
-	SM_DBLCLICK_PLAY_PROGRAM = 0,
-	SM_DBLCLICK_PLAY_PREVIEW = 1,
-};
-
 enum class sm_audio_monitoring_t : int {
 	SM_AUDIO_MONITOR_OFF = 0,
 	SM_AUDIO_MONITOR_ONLY = 1,
@@ -304,9 +299,9 @@ struct sm_global_config_t {
 	sm_preview_drop_action_t preview_drop_action = sm_preview_drop_action_t::SM_PREVIEW_DROP_ADD_ONLY;
 	bool prefer_stream_media = true;
 	bool safety_strict_mode = true;
-	sm_double_click_action_t double_click_action = sm_double_click_action_t::SM_DBLCLICK_PLAY_PROGRAM;
 	bool confirm_destructive_actions = true;
 	bool stop_on_scene_leave = true;
+	bool preload_next_video = true;
 	bool dock_keyboard_shortcuts = true;
 	bool hotkey_play_to_program = false;
 	int countdown_warn_sec = 15;
@@ -353,7 +348,6 @@ const char *sm_drop_mode_to_string(sm_drop_mode_t mode);
 sm_drop_mode_t sm_drop_mode_from_int(int value);
 
 sm_preview_drop_action_t sm_preview_drop_action_from_int(int value);
-sm_double_click_action_t sm_double_click_action_from_int(int value);
 sm_audio_monitoring_t sm_audio_monitoring_from_int(int value);
 sm_dock_density_t sm_dock_density_from_int(int value);
 sm_item_color_t sm_item_color_from_int(int value);
@@ -465,8 +459,23 @@ std::string sm_playlist_normalize_path_key(const std::string &file_path);
 bool sm_playlist_contains_file(const std::vector<sm_playlist_item_t> &items, const std::string &file_path);
 std::string sm_playlist_serialize_json(const std::vector<sm_playlist_item_t> &items);
 bool sm_playlist_deserialize_json(const std::string &json, std::vector<sm_playlist_item_t> *out_items);
+struct sm_portable_package_result_t {
+	bool ok = false;
+	std::string manifest_path;
+	int media_copied = 0;
+	int media_missing = 0;
+	int templates_copied = 0;
+	int templates_missing = 0;
+	std::string error_message;
+};
+
 bool sm_playlist_export_to_file(const std::string &path, const std::vector<sm_playlist_item_t> &items);
 bool sm_playlist_import_from_file(const std::string &path, std::vector<sm_playlist_item_t> *out_items);
+sm_portable_package_result_t
+sm_playlist_export_portable_package(const std::string &dest_dir_utf8, const std::vector<sm_playlist_item_t> &items,
+				    const std::vector<sm_overlay_template_def_t> &all_templates,
+				    const std::string &source_default_template_id = "");
+int sm_playlist_register_package_templates(const std::string &json_file_path_utf8);
 int sm_playlist_compute_next_index(int current_index, int total_count, bool sequential_playback, bool playlist_loop);
 int sm_playlist_find_next_playable_index(const std::vector<sm_playlist_item_t> &items, int current_index,
 					 bool sequential_playback, bool playlist_loop,

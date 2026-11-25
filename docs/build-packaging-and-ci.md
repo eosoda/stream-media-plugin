@@ -44,7 +44,11 @@ powershell -ExecutionPolicy Bypass -File ".\build-windows.ps1" -Mode installer -
 ## 3. Instalador Windows (`installer/stream-media-plugin.iss`)
 
 ### Por que instala em `C:\ProgramData\obs-studio\plugins\stream-media-plugin`
-- É o diretório oficial do OBS Studio 28+ para plugins de terceiros (`bin\64bit\` + `data\`).
+- É o diretório oficial do OBS Studio para plugins de terceiros:
+  - **OBS Studio 33.0+ (formato moderno — sem aviso *Legacy* no Plugin Manager):** `stream-media-plugin.dll` diretamente na raiz da pasta do plugin ao lado de `data\` (`C:\ProgramData\obs-studio\plugins\stream-media-plugin\stream-media-plugin.dll` e `data\`).
+  - **OBS Studio 30–32 (compatibilidade automática):** detecta a versão de `obs64.exe` via `GetVersionNumbers` e instala em `bin\64bit\stream-media-plugin.dll` + `data\`.
+  - **OBS Portable:** instala em `<OBS>\plugins\stream-media-plugin\` no OBS 33+ (ou `<OBS>\obs-plugins\64bit\` + `<OBS>\data\obs-plugins\stream-media-plugin\` no OBS < 33).
+- **Migração automática (`[InstallDelete]`):** ao atualizar no OBS 33+, remove automaticamente a DLL legada em `bin\64bit\` (ou `obs-plugins\64bit\` no Portable) e diretórios vazios antigos para eliminar a tag **Legacy** no Plugin Manager.
 - Mantém a instalação original do OBS (`C:\Program Files\obs-studio`) completamente intocada.
 - Sobrevive a atualizações/reinstalações do OBS Studio e funciona mesmo se o OBS estiver em outro disco.
 - Permite que o desinstalador (`unins000.exe`) remova apenas a pasta exclusiva do plugin.
@@ -53,7 +57,7 @@ powershell -ExecutionPolicy Bypass -File ".\build-windows.ps1" -Mode installer -
 - **`AppId` fixo**: `{9E5A3B71-4D8C-4F2A-A91E-8C72D15B6043}` (garante atualização in-place e registro único em *Aplicativos instalados*).
 - **Sem diálogo de escopo de usuário**: `PrivilegesRequired=admin` sem `PrivilegesRequiredOverridesAllowed` (não pergunta entre "todos os usuários" ou "apenas para mim").
 - **Detecção automática de atualização (`IsUpgradeInstall`)**:
-  - Verifica a chave de desinstalação em `HKLM`/`HKCU` ou a existência da DLL instalada em `ProgramData`.
+  - Verifica a chave de desinstalação em `HKLM`/`HKCU` ou a existência da DLL instalada em `ProgramData` (tanto no layout OBS 33+ quanto no layout legado `bin\64bit`).
   - Quando detecta instalação prévia, **pula a seleção de OBS Portable (`wpSelectTasks`)**, preserva o modo/pasta anteriores (`UsePreviousAppDir=yes`, `UsePreviousTasks=yes`) e exibe **"Pronto para Atualizar"** com o botão **Atualizar**.
   - Na primeira instalação limpa, oferece a tarefa opcional *"Instalar em uma pasta do OBS Portable"*.
 - **Proteção com OBS aberto**: verifica o mutex `OBSStudio` antes de instalar, atualizar ou desinstalar.
@@ -71,4 +75,4 @@ powershell -ExecutionPolicy Bypass -File ".\build-windows.ps1" -Mode installer -
 
 ### Pipeline CI (`.github/workflows/build-windows.yml`)
 - Acionado em `push` (`main`/`master`, tags `v*`), `pull_request` e `workflow_dispatch` em `windows-latest`.
-- Mantém cache de `.deps` pela chave `hashFiles('buildspec.json')`, garante Inno Setup 6, executa `.\build-windows.ps1 -Mode all -Configuration RelWithDebInfo` e publica a DLL + instalador `.exe` como artefatos do workflow.
+- Mantém cache de `.deps` pela chave `hashFiles('buildspec.json')`, garante Inno Setup 6, executa `.\build-windows.ps1 -Mode all -Configuration RelWithDebInfo` e publica a DLL, o instalador `.exe` e o pacote portátil `.zip` (layout OBS 33+) como artefatos do workflow.

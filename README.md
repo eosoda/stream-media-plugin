@@ -23,7 +23,7 @@ stream-media-plugin/
 │   ├── compositor/compositor.{h,cpp}   # Renderização combinada (FIT / COVER / STRETCH)
 │   ├── audio/audio-manager.{h,cpp}     # Mixagem de áudio sem duplicação e mute padrão do browser
 │   ├── canvas/canvas-manager.{h,cpp}   # Sincronização automática com `base_width` × `base_height`
-│   ├── websocket/websocket-api.{h,cpp} # Vendor `stream_media` no OBS WebSocket 5.x (38 cmds)
+│   ├── websocket/websocket-api.{h,cpp} # Vendor `stream_media` no OBS WebSocket 5.x (41 cmds)
 │   ├── automation/stream-automation.{h,cpp} # Encerramento seguro da transmissão ao término
 │   ├── dragdrop/drop-handler.{h,cpp}   # Interceptação Qt na pré-visualização + ponte Dock
 │   ├── ui/                             # Dock Compact Pro, Cards expansíveis, Modais e Gerenciador GC
@@ -51,15 +51,15 @@ stream-media-plugin/
 3. **Encerramento automático e Automações por Vídeo (`Stream Automation`)**
    - Opção individual por vídeo/fonte: *Encerrar transmissão ao terminar o vídeo* (`Stop Stream`), **Trocar cena ao terminar** (`target_scene_on_end`, prioridade `Stop Stream > Troca de cena > Próximo vídeo sequencial`) e **Cue Points** configuráveis por tempo restante (`cue_remaining_ms`) com opção de exibir o Browser Layer automaticamente.
    - Protegido contra disparos em pausa, parada manual, reinício, loop, gravação local ou disparos duplicados por reprodução.
-4. **StreamMedia Dock Compact Pro, Multi-Fonte & Blocos Executáveis (`v1.4.7`)**
+4. **StreamMedia Dock Compact Pro, Multi-Fonte & Blocos Executáveis (`v1.4.8`)**
    - **3 Modos da Dock (`Automático`, `Fixo`, `Abas`)**: barra de abas rolável com Mini-Tally em tempo real, abas fixadas por **Fonte** ou **Bloco específico** com resolução resiliente por `source_uuid`, criação de fontes nomeadas e atalho 1-clique de Modo/Pin.
    - **Blocos / Intervalos Executáveis (`SM_ITEM_HEADER`)**: movimentação atômica de blocos inteiros, drop externo direcionado ao bloco, contador `2/5 · 01:45`, contagem `Bloco: -MM:SS` no Player Card, remoção segura (escolher só separador vs. bloco + vídeos), submenu **Mover para o bloco**, Templates reutilizáveis e 7 ações ao fim do bloco.
-   - **Double-buffering + Crossfade GPU**: alternância sem quadros pretos entre vídeos e imagens/cartelas (`.png`/`.jpg`/`.webp`/`.bmp`) com 4 transições GPU (`Crossfade`, `Dip to Black`, `Slide`, `Wipe`) e velocidade (`50%–200%`).
-   - **Produtividade & Modais Unificados**: **Audio Mixer nativo** (`OBS_SOURCE_AUDIO`), **Monitor de Prévia (Cue)** isolado em GPU com botões `PGM` e `PGM ⏵ daqui`, split button `[ OVL | ▾ ]` com animação, botão dinâmico de overlay no card, preview oculto no ar, toolbar de vinculação (por ordem, editor de pares, auto-vincular), janela unificada `[⚙ Fonte]` (4 abas) e editor de vídeo (4 abas com dados de GC no topo e CTA dinâmico).
+   - **Double-buffering, Pré-carregamento Antecipado (`NEXT`) & Crossfade GPU**: alternância sem quadros pretos entre vídeos e imagens/cartelas (`.png`/`.jpg`/`.webp`/`.bmp`) com pré-carregamento automático do próximo vídeo (~5 s antes do fim no slot inativo pausado, sem vazar áudio), 4 transições GPU (`Crossfade`, `Dip to Black`, `Slide`, `Wipe`) e velocidade (`50%–200%`).
+   - **Pacote Portátil (*Collect Files*) & Produtividade**: exportação completa (`⋯ → Lista → Exportar pacote portátil`) com `playlist.json` em caminhos relativos + `media/` + `templates/` e resolução automática na importação; **Audio Mixer nativo** (`OBS_SOURCE_AUDIO`), **Monitor de Prévia (Cue)** isolado em GPU com `PGM` e `PGM ⏵ daqui`, split button `[ OVL | ▾ ]` com animação, cards seguros sem duplo clique acidental para o PGM, janela unificada `[⚙ Fonte]` (4 abas) e editor de vídeo (4 abas).
    - **Atalhos Nativos do OBS (Hotkeys)**: 17 atalhos configuráveis em *Configurações → Teclas de Atalho* (Play/Pause, Stop, Restart, Next, Previous, Toggle/Reload Browser Layer e `Tocar vídeo #1..#10`).
-5. **Eventos JavaScript & Painel Web Remoto**
+5. **Eventos JavaScript & Painel Web Remoto em Tempo Real**
    - Dispara eventos nativos `javascript_event`: `streammedia:state`, `streammedia:time` (~250 ms), `streammedia:cue` e `streammedia:template` (incluindo `templates/` prontos em 1 clique).
-   - Inclui [Painel Web Remoto](data/remote/index.html) autocontido via `obs-websocket 5.x` para celular/tablet/2º monitor com controle de blocos, próximo item automático, contagem do bloco ativo e controles ao vivo de **Templates / GC**.
+   - Inclui [Painel Web Remoto](data/remote/index.html) autocontido via `obs-websocket 5.x` para celular/tablet/2º monitor com sincronização instantânea (`ListInstances`, resolução por `obs_uuid` e push `PlaylistChanged`), controle de blocos, próximo item automático e **edição rápida de GC ao vivo** (criar, editar e excluir registros de GC direto do celular/tablet sem recarregar o overlay).
 
 ## API OBS WebSocket 5.x (`CallVendorRequest`)
 
@@ -82,8 +82,9 @@ Envie requisições `CallVendorRequest` com `"vendorName": "stream_media"` e ide
 - `ReloadOverlay`
 - `GetOverlayStatus`
 
-### Comandos de Automação, Lista da Cena, Blocos, Templates/GC e Estado (38 comandos no total)
+### Comandos de Automação, Lista da Cena, Blocos, Templates/GC, Descoberta e Estado (41 comandos no total)
 - `SetStopStreamOnVideoEnd` (`{"uuid": "...", "enabled": true}`)
+- `ListInstances` (descoberta de todas as fontes `StreamMedia` com `uuid`, `obsUuid` e `sourceName`)
 - `GetStreamMediaState`
 - `GetPlaylist`
 - `PlayPlaylistItem` (`{"uuid": "...", "itemId": "..."}` ou `{"uuid": "...", "index": 0}`)
@@ -95,15 +96,40 @@ Envie requisições `CallVendorRequest` com `"vendorName": "stream_media"` e ide
 - `SetItemPlayed` / `ResetPlayed` / `SetItemColor` / `SetItemNote`
 - `ReorderItem` / `SetNextItem` / `SetItemSpeed` / `SetItemTransition`
 - `PlayBlock` / `PlayBlockToProgram` / `DuplicateItem`
-- `GetOverlayTemplates` / `GetItemTemplateState` / `ActivateTemplateEntry` / `SetTemplateLinksEnabled` / `ClearTemplateOverlay`
+- `GetOverlayTemplates` / `GetItemTemplateState` / `ActivateTemplateEntry` / `SetTemplateLinksEnabled` / `ClearTemplateOverlay` / `UpsertTemplateEntry` / `DeleteTemplateEntry`
 
 ### Eventos Emitidos
 - `MediaStateChanged`
 - `OverlayStateChanged`
 - `TemplateStateChanged`
+- `PlaylistChanged`
 - `AutomationTriggered`
 - `MediaCuePointReached`
 - `MediaError`
+
+## Instalação (Windows x64 — OBS Studio 30–33+)
+
+### Opção 1 — Instalador Automático (`.exe`, Recomendado)
+Baixe `stream-media-plugin-<versão>-windows-x64-installer.exe` na página de **Releases** do GitHub, feche o OBS Studio e execute o instalador:
+- **OBS Studio 33.0+ (nativo, sem alerta *Legacy*):** instala automaticamente em `C:\ProgramData\obs-studio\plugins\stream-media-plugin\` (`stream-media-plugin.dll` ao lado de `data\`) e remove a estrutura antiga `bin\64bit\` durante atualizações.
+- **OBS Studio 30–32:** detecta automaticamente a versão do `obs64.exe` e instala no layout `bin\64bit\` compatível.
+- **OBS Portable:** suportado via tarefa opcional durante a instalação limpa (layout `plugins\stream-media-plugin\` no OBS 33+ ou `obs-plugins\64bit\` no OBS < 33).
+
+### Opção 2 — Instalação Manual (`.zip` — OBS Studio 33+)
+Baixe `stream-media-plugin-<versão>-windows-x64.zip` na página de **Releases** e extraia a pasta `stream-media-plugin\` para:
+- **OBS Studio padrão (Windows):** `C:\ProgramData\obs-studio\plugins\` *(atalho `Win + R` → `%ProgramData%\obs-studio\plugins`)*
+- **OBS Studio Portable:** `<pasta-do-obs-portable>\plugins\`
+
+Estrutura esperada após extrair:
+```text
+C:\ProgramData\obs-studio\plugins\stream-media-plugin\
+├── stream-media-plugin.dll
+└── data\
+    ├── locale\
+    ├── remote\
+    └── templates\
+```
+> **Observação:** se você estiver migrando manualmente de uma versão anterior no OBS 33+, remova a subpasta antiga `bin\` dentro de `C:\ProgramData\obs-studio\plugins\stream-media-plugin\` para eliminar o aviso *Legacy* no Plugin Manager.
 
 ## Compilação e Testes
 
@@ -125,12 +151,14 @@ Caso `cmake` não esteja registrado no `PATH` global da sua sessão PowerShell, 
 .\build-windows.ps1 -Mode tests
 ```
 
-### Instalador, Atualizações e Desinstalação (Windows x64)
+### Instalador, Pacote `.zip`, Atualizações e Desinstalação (Windows x64)
 
-O script [scripts/Build-Installer.ps1](scripts/Build-Installer.ps1) e a definição [installer/stream-media-plugin.iss](installer/stream-media-plugin.iss) geram o pacote `release\stream-media-plugin-<versão>-windows-x64-installer.exe` via **Inno Setup 6**:
+O script [scripts/Build-Installer.ps1](scripts/Build-Installer.ps1) e a definição [installer/stream-media-plugin.iss](installer/stream-media-plugin.iss) geram:
+- `release\stream-media-plugin-<versão>-windows-x64-installer.exe` via **Inno Setup 6**
+- `release\stream-media-plugin-<versão>-windows-x64.zip` (pacote portátil no layout plano oficial OBS 33+)
 
-- **Instalação padrão e OBS Portable**: instala por padrão em `%ProgramData%\obs-studio\plugins\stream-media-plugin\` ou em uma pasta escolhida do **OBS Portable**.
-- **Compatível com atualizações**: mantém um `AppId` fixo (`{9E5A3B71-4D8C-4F2A-A91E-8C72D15B6043}`), preserva o diretório e o modo de instalação anteriores, substitui binários/traduções com `ignoreversion` e verifica se o OBS Studio está fechado antes de atualizar.
+- **Instalação padrão e OBS Portable**: instala por padrão em `%ProgramData%\obs-studio\plugins\stream-media-plugin\` (adaptando automaticamente entre OBS 33+ e OBS 30–32) ou em uma pasta escolhida do **OBS Portable**.
+- **Compatível com atualizações**: mantém um `AppId` fixo (`{9E5A3B71-4D8C-4F2A-A91E-8C72D15B6043}`), preserva o diretório e o modo de instalação anteriores, migra automaticamente de `bin\64bit\` no OBS 33+ e verifica se o OBS Studio está fechado antes de atualizar.
 - **Desinstalador integrado**: registra o aplicativo em **Aplicativos instalados** do Windows e gera `unins000.exe` no diretório de instalação para remoção limpa do plugin sem modificar arquivos do OBS Studio.
 
 Se preferir rodar os comandos `cmake` diretamente no PowerShell atual, adicione primeiro o diretório do CMake do Visual Studio ao `$env:PATH`:
@@ -155,16 +183,15 @@ cmake --build --preset windows-x64 --config RelWithDebInfo
 cmake --install build_x64 --prefix release/RelWithDebInfo --config RelWithDebInfo
 ```
 
-Para instalar em uma instalação padrão do OBS Studio sem modificar arquivos internos do programa, copie o diretório gerado `release\RelWithDebInfo\stream-media-plugin\` (`bin\64bit\stream-media-plugin.dll` e `data\`) para a pasta oficial de plugins do OBS:
-- Por usuário: `%APPDATA%\obs-studio\plugins\stream-media-plugin\`
-- Global: `%ProgramData%\obs-studio\plugins\stream-media-plugin\`
+Para instalar manualmente a partir do build local no OBS Studio 33+ sem modificar arquivos internos do programa, copie o diretório gerado `release\RelWithDebInfo\stream-media-plugin\` (`stream-media-plugin.dll` e `data\`) para:
+- Global (recomendado): `%ProgramData%\obs-studio\plugins\stream-media-plugin\`
 
 ## Documentação Técnica e Padrões
 
 - [`AGENTS.md`](AGENTS.md) (e [`CLAUDE.md`](CLAUDE.md)) — Guia de entrada, invariantes obrigatórias e comandos de verificação para agentes de codificação (Claude Code, Codex, Antigravity, Cursor, etc.).
-- [`docs/architecture.md`](docs/architecture.md) — Arquitetura dos 9 módulos, double-buffering, shader GPU, áudio, modelo de threads e Modo Estúdio.
+- [`docs/architecture.md`](docs/architecture.md) — Arquitetura dos 9 módulos, double-buffering, pré-carregamento, shader GPU, áudio, modelo de threads e Modo Estúdio.
 - [`docs/standards.md`](docs/standards.md) — Padrões de nomenclatura, armadilhas de `libobs`/Qt6/`Yami`, regras `/WX` e checklist de revisão.
-- [`docs/api-and-integrations.md`](docs/api-and-integrations.md) — Referência completa da WebSocket API 5.x (38 comandos), eventos JavaScript no Browser Layer, 17 Hotkeys nativas e schemas JSON.
+- [`docs/api-and-integrations.md`](docs/api-and-integrations.md) — Referência completa da WebSocket API 5.x (41 comandos), eventos JavaScript no Browser Layer, 17 Hotkeys nativas e schemas JSON.
 - [`docs/overlay-templates.md`](docs/overlay-templates.md) — Especificação completa de Templates de Overlay (GC / Lower Thirds), schema `sm-template-manifest`, evento `streammedia:template` e guia de criação/clonagem offline.
-- [`docs/build-packaging-and-ci.md`](docs/build-packaging-and-ci.md) — Build local, suítes CTest, instalador/atualizador Inno Setup 6, assinatura Authenticode e GitHub Actions CI.
-- [`docs/changelog.md`](docs/changelog.md) — Histórico completo de funcionalidades e correções (`v1.0.0` → `v1.4.7`).
+- [`docs/build-packaging-and-ci.md`](docs/build-packaging-and-ci.md) — Build local, suítes CTest, instalador/atualizador Inno Setup 6, pacote `.zip` OBS 33+, assinatura Authenticode e GitHub Actions CI.
+- [`docs/changelog.md`](docs/changelog.md) — Histórico completo de funcionalidades e correções (`v1.0.0` → `v1.4.8`).
