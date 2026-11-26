@@ -19,6 +19,8 @@ Copyright (C) 2026 StreamMedia Contributors
 
 namespace sm {
 
+class sm_audio_mixer_t;
+
 enum class sm_playback_state_t : int {
 	SM_MEDIA_STATE_NONE = 0,
 	SM_MEDIA_STATE_OPENING = 1,
@@ -153,6 +155,7 @@ public:
 
 	void set_callbacks(sm_video_callbacks_t callbacks);
 	void set_check_disk_exists(bool check_disk);
+	void set_audio_mixer(sm_audio_mixer_t *mixer) { audio_mixer_ = mixer; }
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	bool initialize(obs_source_t *owner);
@@ -266,7 +269,10 @@ private:
 	// Double-buffer & GPU transition state (shared seamlessly across video & still slots)
 	int active_slot_ = 0;
 	std::atomic<int> active_slot_atomic_{0};
+	std::atomic<int> fading_slot_atomic_{-1};
+	std::atomic<float> transition_alpha_atomic_{1.0f};
 	std::atomic<bool> active_is_image_atomic_{false};
+	sm_audio_mixer_t *audio_mixer_ = nullptr;
 	bool slot_is_image_[2]{false, false};
 	int pending_slot_ = -1;
 	int fading_slot_ = -1;

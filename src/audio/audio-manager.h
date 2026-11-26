@@ -48,9 +48,6 @@ public:
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	void sync_sources(obs_source_t *video_child, obs_source_t *fading_child, obs_source_t *browser_child) const;
-	bool render_audio(obs_source_t *video_child, obs_source_t *fading_video_child, float transition_alpha,
-			  obs_source_t *browser_child, uint64_t *ts_out, struct obs_source_audio_mix *audio_output,
-			  uint32_t mixers, size_t channels, size_t sample_rate);
 #endif
 
 private:

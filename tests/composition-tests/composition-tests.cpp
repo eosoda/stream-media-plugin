@@ -3,6 +3,7 @@ StreamMedia Engine - Canvas, Scaling, Audio & Composition Unit Tests
 */
 
 #include "audio/audio-manager.h"
+#include "audio/audio-mixer.h"
 #include "canvas/canvas-manager.h"
 #include "compositor/compositor.h"
 
@@ -205,6 +206,66 @@ int main()
 		SM_CHECK(audio.monitoring_mode() == sm_audio_monitoring_t::SM_AUDIO_MONITOR_AND_OUTPUT);
 		audio.set_monitoring_mode(sm_audio_monitoring_t::SM_AUDIO_MONITOR_ONLY);
 		SM_CHECK(audio.monitoring_mode() == sm_audio_monitoring_t::SM_AUDIO_MONITOR_ONLY);
+	}
+
+	// 7. Lock-free unified Audio Mixer (SPSC ring, crossfade weighting, browser summing, soft-clipping, monotonic TS)
+	{
+		// Soft-clipper: bit-exact up to 0.95f, smooth saturation above
+		SM_CHECK(approx_eq(sm_audio_soft_clip(0.5f), 0.5f, 0.0001f));
+		SM_CHECK(approx_eq(sm_audio_soft_clip(-0.95f), -0.95f, 0.0001f));
+		const float clipped_pos = sm_audio_soft_clip(2.0f);
+		const float clipped_neg = sm_audio_soft_clip(-2.0f);
+		SM_CHECK(clipped_pos > 0.95f && clipped_pos <= 1.0f);
+		SM_CHECK(clipped_neg < -0.95f && clipped_neg >= -1.0f);
+
+		// Lock-free SPSC ring wrap-around & clear
+		sm_lockfree_audio_ring_t ring;
+		float ch0[4] = {0.2f, 0.4f, 0.6f, 0.8f};
+		float ch1[4] = {-0.2f, -0.4f, -0.6f, -0.8f};
+		const float *in_planes[2] = {ch0, ch1};
+		SM_CHECK(ring.push(in_planes, 2, 4) == 4);
+		SM_CHECK(ring.available() == 4);
+		float out0[4]{};
+		float out1[4]{};
+		float *out_planes[2] = {out0, out1};
+		SM_CHECK(ring.pop_add(out_planes, 2, 4, 0.5f) == 4);
+		SM_CHECK(ring.available() == 0);
+		SM_CHECK(approx_eq(out0[0], 0.1f, 0.001f));
+		SM_CHECK(approx_eq(out0[3], 0.4f, 0.001f));
+		SM_CHECK(approx_eq(out1[3], -0.4f, 0.001f));
+
+		// Unified mixer: active (0.4) * 0.25 + fading (0.8) * 0.75 + browser (0.1) = 0.80
+		sm_audio_mixer_t mixer;
+		float act_l[4] = {0.4f, 0.4f, 0.4f, 0.4f};
+		float act_r[4] = {0.4f, 0.4f, 0.4f, 0.4f};
+		float fad_l[4] = {0.8f, 0.8f, 0.8f, 0.8f};
+		float fad_r[4] = {0.8f, 0.8f, 0.8f, 0.8f};
+		float brw_l[4] = {0.1f, 0.1f, 0.1f, 0.1f};
+		float brw_r[4] = {0.1f, 0.1f, 0.1f, 0.1f};
+		const float *act_p[2] = {act_l, act_r};
+		const float *fad_p[2] = {fad_l, fad_r};
+		const float *brw_p[2] = {brw_l, brw_r};
+		SM_CHECK(mixer.push_fading(fad_p, 2, 4) == 4);
+		SM_CHECK(mixer.push_browser(brw_p, 2, 4) == 4);
+
+		float mix_l[4]{};
+		float mix_r[4]{};
+		float *mix_p[2] = {mix_l, mix_r};
+		float peak = 0.0f;
+		mixer.mix_block(act_p, mix_p, 2, 4, 0.25f, true, &peak);
+		SM_CHECK(approx_eq(mix_l[0], 0.80f, 0.001f));
+		SM_CHECK(approx_eq(mix_r[3], 0.80f, 0.001f));
+		SM_CHECK(approx_eq(peak, 0.80f, 0.001f));
+		SM_CHECK(mixer.fading_available() == 0);
+		SM_CHECK(mixer.browser_available() == 0);
+
+		// Monotonic timestamp guard
+		const uint64_t t1 = mixer.ensure_monotonic_timestamp(1000);
+		const uint64_t t2 = mixer.ensure_monotonic_timestamp(900);
+		const uint64_t t3 = mixer.ensure_monotonic_timestamp(2000);
+		SM_CHECK(t1 == 1000);
+		SM_CHECK(t2 == 1001);
+		SM_CHECK(t3 == 2000);
 	}
 
 	std::cout << "[PASS] composition-tests\n";

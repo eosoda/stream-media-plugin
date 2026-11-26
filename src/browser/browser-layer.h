@@ -19,6 +19,8 @@ Copyright (C) 2026 StreamMedia Contributors
 
 namespace sm {
 
+class sm_audio_mixer_t;
+
 struct sm_browser_status_t {
 	bool available = false;
 	bool enabled = true;
@@ -69,6 +71,7 @@ public:
 	sm_browser_layer_t &operator=(const sm_browser_layer_t &) = delete;
 
 	void set_on_state_changed(std::function<void(const sm_browser_status_t &)> cb);
+	void set_audio_mixer(sm_audio_mixer_t *mixer) { audio_mixer_ = mixer; }
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	bool initialize(obs_source_t *owner);
@@ -117,6 +120,7 @@ private:
 	std::string last_event_name_;
 	std::string last_event_payload_;
 	bool available_ = true;
+	sm_audio_mixer_t *audio_mixer_ = nullptr;
 	std::function<void(const sm_browser_status_t &)> on_state_changed_;
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)

@@ -284,7 +284,7 @@ struct sm_dock_appearance_t {
 	// Granular expanded-card details (shown when clicking a playlist item)
 	bool expand_show_thumbnail = true;
 	bool expand_full_title = true;
-	bool expand_show_tech_info = true;
+	bool expand_show_tech_info = false;
 	bool expand_show_timing_audio = true;
 	bool expand_show_automations = true;
 	bool expand_show_note = true;
@@ -484,6 +484,20 @@ bool sm_playlist_move_block(std::vector<sm_playlist_item_t> *playlist, const std
 			    bool by_block_step);
 bool sm_playlist_move_items_to_block(std::vector<sm_playlist_item_t> *playlist, const std::vector<std::string> &item_ids,
 				     const std::string &target_block_id);
+
+struct sm_preflight_summary_t {
+	int total_playable = 0;
+	int unplayed_count = 0;
+	int offline_count = 0;
+	int stop_stream_count = 0;
+	int gc_configured_count = 0;
+	int64_t remaining_duration_ms = 0;
+};
+
+sm_preflight_summary_t sm_playlist_compute_preflight_summary(
+	const std::vector<sm_playlist_item_t> &items, const std::string &active_item_id, int64_t active_remaining_ms,
+	const std::function<bool(const std::string &file_path)> &is_missing_fn,
+	const std::function<int64_t(const std::string &file_path)> &duration_lookup);
 
 sm_global_config_t sm_global_config_get();
 void sm_global_config_set(const sm_global_config_t &config);

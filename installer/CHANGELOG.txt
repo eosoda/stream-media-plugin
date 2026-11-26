@@ -2,6 +2,32 @@
   StreamMedia Engine — Histórico de Versões (Changelog)
 ====================================================================
 
+[v1.5.0] — StreamMedia Overlay, 4 Novos Templates, Audio Mixer & UI High-DPI
+--------------------------------------------------------------------
+* Nova Fonte "StreamMedia Overlay" & Dock Dedicada "StreamMedia Overlays":
+  - Fonte independente dedicada a GC/Overlays HTML (sem vídeo/mídia),
+    com suporte opcional a áudio de efeitos sonoros no Mixer do OBS.
+  - Nova Dock opcional "StreamMedia Overlays" para operar e editar
+    fontes de overlay lado a lado com a Dock principal.
+* 4 Novos Templates HTML Nativos & CSV:
+  - Plantão/Última Hora (ticker), Selo de Canto/Placar, Crédito de
+    Entrevistado/Palestrante e Cartão de Pauta/Agenda.
+  - Importação e exportação CSV de entradas de GC no editor.
+* Audio Mixer Lock-Free Unificado:
+  - Crossfade real de áudio entre vídeos em transição, soma simultânea
+    com áudio do Browser Layer, soft-clipping e timestamp monotônico.
+* Operação ao Vivo, Hotkeys, Web Remote & Pre-Flight:
+  - 8 novos OBS Hotkeys para GC/Overlay (limpar, vínculos, slots 1-5).
+  - Toggle "🔗 Vínculos: ON/OFF" e "+ Adicionar GC" no card expandido.
+  - Web Remote com controle de Volume, Parar Live, Recarregar Overlay
+    e atalhos Enter/Escape no modal de GC.
+  - Rodapé com Backtiming (~HH:MM:SS), contagem de arquivos offline e
+    reconexão automática de Watch Folders offline.
+* Padronização de UI, High-DPI & Miniaturas:
+  - Ícones vetoriais 3x DPR, botões de cor no padrão do dropdown,
+    split buttons unificados, diálogos sem corte em 125%-150% DPI e
+    miniaturas em modo FIT sem recorte em vídeos verticais.
+
 [v1.4.8] — OBS 33+ Nativo, Pré-carregamento, GC Remoto & Collect Files
 --------------------------------------------------------------------
 * Compatibilidade OBS Studio 33+ & Distribuição:

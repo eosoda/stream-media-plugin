@@ -344,7 +344,7 @@ QString format_ms_precise(int64_t ms)
 
 QIcon make_dock_icon(sm_dock_icon_t type, const QColor &color, int size)
 {
-	const int scale = 2;
+	const int scale = 3;
 	QPixmap pm(size * scale, size * scale);
 	pm.fill(Qt::transparent);
 	pm.setDevicePixelRatio(static_cast<qreal>(scale));
@@ -555,22 +555,27 @@ QIcon make_dock_icon(sm_dock_icon_t type, const QColor &color, int size)
 	return QIcon(pm);
 }
 
-QIcon make_color_swatch_icon(sm_item_color_t color, bool is_dark)
+QIcon make_color_swatch_icon(sm_item_color_t color, bool is_dark, int size)
 {
-	QPixmap pm(24, 24);
-	pm.setDevicePixelRatio(2.0);
+	const int sz = std::max(10, size);
+	const int scale = 3;
+	QPixmap pm(sz * scale, sz * scale);
+	pm.setDevicePixelRatio(static_cast<qreal>(scale));
 	pm.fill(Qt::transparent);
 	QPainter p(&pm);
 	p.setRenderHint(QPainter::Antialiasing, true);
+	const qreal inset = 1.5;
+	const qreal side = static_cast<qreal>(sz) - inset * 2.0;
+	const qreal rad = std::max<qreal>(2.5, side * 0.24);
 	const char *hex = sm_item_color_hex(color);
 	if (hex && hex[0] != '\0') {
 		p.setPen(QPen(is_dark ? QColor(255, 255, 255, 70) : QColor(0, 0, 0, 70), 1.0));
 		p.setBrush(QColor(QString::fromLatin1(hex)));
-		p.drawRoundedRect(QRectF(1.5, 1.5, 9.0, 9.0), 2.5, 2.5);
+		p.drawRoundedRect(QRectF(inset, inset, side, side), rad, rad);
 	} else {
-		p.setPen(QPen(QColor(is_dark ? "#6e7787" : "#4a5568"), 1.0, Qt::DashLine));
+		p.setPen(QPen(QColor(is_dark ? "#8b95a7" : "#4a5568"), 1.25, Qt::DashLine, Qt::RoundCap, Qt::RoundJoin));
 		p.setBrush(Qt::NoBrush);
-		p.drawRoundedRect(QRectF(1.5, 1.5, 9.0, 9.0), 2.5, 2.5);
+		p.drawRoundedRect(QRectF(inset, inset, side, side), rad, rad);
 	}
 	p.end();
 	return QIcon(pm);
@@ -578,7 +583,7 @@ QIcon make_color_swatch_icon(sm_item_color_t color, bool is_dark)
 
 QIcon make_tally_dot_icon(const QColor &color, int size)
 {
-	const int scale = 2;
+	const int scale = 3;
 	QPixmap pm(size * scale, size * scale);
 	pm.fill(Qt::transparent);
 	pm.setDevicePixelRatio(static_cast<qreal>(scale));
@@ -619,7 +624,7 @@ QString make_slim_slider_style(const QString &accent_color, const sm_theme_token
 QString make_dialog_seg_btn_style(const sm_theme_tokens_t &th)
 {
 	return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-		       "color: %3; font-size: 11px; font-weight: 600; padding: 2px 10px; min-width: 0px; }"
+		       "color: %3; font-size: 11px; font-weight: 600; padding: 3px 8px; min-width: 0px; min-height: 0px; }"
 		       "QPushButton:hover { background-color: %4; }"
 		       "QPushButton:checked { background-color: %5; border: 1px solid %6; color: %7; }")
 		.arg(sm_qs(th.surface_pill), sm_qs(th.border_subtle), sm_qs(th.text_secondary),
@@ -630,12 +635,38 @@ QString make_dialog_seg_btn_style(const sm_theme_tokens_t &th)
 QString make_dialog_primary_btn_style(const sm_theme_tokens_t &th)
 {
 	return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-		       "color: %3; font-weight: 700; padding: 4px 16px; min-width: 0px; }"
+		       "color: %3; font-weight: 700; padding: 4px 16px; min-width: 0px; min-height: 0px; }"
 		       "QPushButton:hover { background-color: %4; }"
 		       "QPushButton:disabled { background-color: %5; border-color: %6; color: %7; }")
 		.arg(sm_qs(th.is_dark ? "rgba(43, 108, 176, 0.55)" : "#2563eb"), sm_qs(th.accent_border),
 		     sm_qs(th.text_on_accent), sm_qs(th.is_dark ? "rgba(43, 108, 176, 0.78)" : "#1d4ed8"),
 		     sm_qs(th.surface_pill), sm_qs(th.border_subtle), sm_qs(th.text_dim));
+}
+
+QString make_compact_icon_btn_style(const sm_theme_tokens_t &th)
+{
+	return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
+		       "color: %3; padding: 0px; min-width: 0px; min-height: 0px; }"
+		       "QPushButton:hover { background-color: %4; border-color: %5; color: %6; }"
+		       "QPushButton:checked { background-color: %7; border-color: %8; color: %6; }"
+		       "QPushButton:disabled { opacity: 0.4; }")
+		.arg(sm_qs(th.surface_pill), sm_qs(th.border_subtle), sm_qs(th.text_secondary),
+		     sm_qs(th.surface_pill_hover), sm_qs(th.accent), sm_qs(th.text_primary), sm_qs(th.accent_bg),
+		     sm_qs(th.accent));
+}
+
+QString make_pill_btn_style(const sm_theme_tokens_t &th, int font_px, int h_pad)
+{
+	return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
+		       "color: %3; font-size: %4px; font-weight: 600; padding: 0px %5px; "
+		       "min-width: 0px; min-height: 0px; }"
+		       "QPushButton:hover { background-color: %6; border-color: %7; color: %8; }"
+		       "QPushButton:checked { background-color: %9; border-color: %10; color: %11; }")
+		.arg(sm_qs(th.surface_pill), sm_qs(th.border), sm_qs(th.text_secondary))
+		.arg(font_px)
+		.arg(h_pad)
+		.arg(sm_qs(th.surface_pill_hover), sm_qs(th.accent), sm_qs(th.text_primary), sm_qs(th.accent_bg),
+		     sm_qs(th.accent), sm_qs(th.accent_text));
 }
 
 void populate_color_tag_combo(QComboBox *combo, bool is_dark)
@@ -824,7 +855,7 @@ QHBoxLayout *create_color_pills_row(QWidget *parent, QButtonGroup *group, sm_ite
 {
 	auto *row = new QHBoxLayout();
 	row->setContentsMargins(0, 0, 0, 0);
-	row->setSpacing(5);
+	row->setSpacing(4);
 	struct color_opt_t {
 		sm_item_color_t color;
 		const char *key;
@@ -837,36 +868,27 @@ QHBoxLayout *create_color_pills_row(QWidget *parent, QButtonGroup *group, sm_ite
 		{sm_item_color_t::SM_COLOR_GREEN, "ColorTagGreen"},
 		{sm_item_color_t::SM_COLOR_AMBER, "ColorTagAmber"},
 	};
-	const int rad = pill_size / 2;
+	const int sz = std::max(22, pill_size);
+	const int icon_px = std::max(12, sz - 8);
 	const QString sel_border = th.is_dark ? "#ffffff" : "#111827";
+	const QString pill_style =
+		QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 5px; "
+			"padding: 0px; margin: 0px; min-width: 0px; min-height: 0px; }"
+			"QPushButton:hover { background-color: %3; border-color: %4; }"
+			"QPushButton:checked { background-color: %5; border: 2px solid %6; }"
+			"QPushButton:disabled { opacity: 0.35; }")
+			.arg(sm_qs(th.surface_pill), sm_qs(th.border_subtle), sm_qs(th.surface_pill_hover),
+			     sm_qs(th.border_hover), sm_qs(th.accent_bg), sel_border);
 	for (const auto &opt : kColorOpts) {
 		auto *cb = new QPushButton(parent);
 		cb->setCheckable(true);
-		cb->setFixedSize(pill_size, pill_size);
+		cb->setFixedSize(sz, sz);
+		cb->setFocusPolicy(Qt::NoFocus);
 		cb->setCursor(Qt::PointingHandCursor);
 		cb->setToolTip(QString::fromUtf8(obs_module_text(opt.key)));
-		const char *hex = sm_item_color_hex(opt.color);
-		if (hex && hex[0] != '\0') {
-			cb->setStyleSheet(
-				QString("QPushButton { background-color: %1; border: 2px solid %2; "
-					"border-radius: %3px; padding: 0px; min-width: 0px; }"
-					"QPushButton:hover { border: 2px solid %4; }"
-					"QPushButton:checked { border: 2px solid %5; }"
-					"QPushButton:disabled { opacity: 0.35; }")
-					.arg(hex, sm_qs(th.border_subtle))
-					.arg(rad)
-					.arg(sm_qs(th.border_hover), sel_border));
-		} else {
-			cb->setText("×");
-			cb->setStyleSheet(
-				QString("QPushButton { background-color: %1; color: %2; "
-					"border: 1px dashed %3; border-radius: %4px; padding: 0px; min-width: 0px; "
-					"font-size: 10px; font-weight: 700; }"
-					"QPushButton:checked { border: 2px solid %5; color: %6; }")
-					.arg(sm_qs(th.surface_pill), sm_qs(th.text_muted), sm_qs(th.border_dashed))
-					.arg(rad)
-					.arg(sel_border, sm_qs(th.text_primary)));
-		}
+		cb->setIcon(make_color_swatch_icon(opt.color, th.is_dark, icon_px));
+		cb->setIconSize(QSize(icon_px, icon_px));
+		cb->setStyleSheet(pill_style);
 		group->addButton(cb, static_cast<int>(opt.color));
 		if (opt.color == initial_color)
 			cb->setChecked(true);

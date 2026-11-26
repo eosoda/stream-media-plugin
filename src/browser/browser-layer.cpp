@@ -4,6 +4,7 @@ Copyright (C) 2026 StreamMedia Contributors
 */
 
 #include "browser/browser-layer.h"
+#include "audio/audio-mixer.h"
 
 #include <algorithm>
 #include <cctype>
@@ -296,6 +297,12 @@ void sm_browser_layer_t::on_obs_browser_audio_capture(void *param, obs_source_t 
 	const struct audio_output_info *oai = audio_output_get_info(obs_get_audio());
 	if (!oai)
 		return;
+
+	if (self->audio_mixer_) {
+		const size_t ch = get_audio_channels(oai->speakers);
+		self->audio_mixer_->on_browser_audio(self->owner_, audio_data, oai->speakers, oai->samples_per_sec, ch);
+		return;
+	}
 
 	struct obs_source_audio out {};
 	for (size_t ch = 0; ch < MAX_AV_PLANES; ++ch)

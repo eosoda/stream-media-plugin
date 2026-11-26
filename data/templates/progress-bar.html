@@ -153,7 +153,7 @@
     } else if (cueTriggered || remMs <= 15000) {
       document.documentElement.style.setProperty("--bar-color", "#f59e0b");
       countdown.classList.add("warn");
-    } else {
+    } else if (CSS.supports("color", baseColor)) {
       document.documentElement.style.setProperty("--bar-color", baseColor);
     }
 

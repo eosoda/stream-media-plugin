@@ -58,17 +58,18 @@ QPixmap make_card_thumb_pixmap(const QImage &src)
 		return {};
 	constexpr int kTargetW = 188;
 	constexpr int kTargetH = 104;
-	QImage img = src;
-	if (img.width() != kTargetW || img.height() != kTargetH) {
-		img = img.scaled(kTargetW, kTargetH, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-		if (img.width() > kTargetW || img.height() > kTargetH) {
-			const int cx = std::max(0, (img.width() - kTargetW) / 2);
-			const int cy = std::max(0, (img.height() - kTargetH) / 2);
-			img = img.copy(cx, cy, kTargetW, kTargetH);
-		}
-	}
-	img.setDevicePixelRatio(2.0);
-	QPixmap pm = QPixmap::fromImage(img);
+	QImage fitted = src.scaled(kTargetW, kTargetH, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+	fitted.setDevicePixelRatio(1.0);
+	QImage canvas(kTargetW, kTargetH, QImage::Format_ARGB32_Premultiplied);
+	canvas.setDevicePixelRatio(1.0);
+	canvas.fill(QColor(13, 17, 23));
+	QPainter p(&canvas);
+	p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+	const int x = (kTargetW - fitted.width()) / 2;
+	const int y = (kTargetH - fitted.height()) / 2;
+	p.drawImage(QRect(x, y, fitted.width(), fitted.height()), fitted);
+	p.end();
+	QPixmap pm = QPixmap::fromImage(canvas);
 	pm.setDevicePixelRatio(2.0);
 	return pm;
 }
@@ -391,7 +392,7 @@ sm_playlist_row_widget_t::sm_playlist_row_widget_t(
 		reloc_btn->setCursor(Qt::PointingHandCursor);
 		reloc_btn->setStyleSheet(
 			QString("QPushButton { background-color: %1; color: #fff; padding: 2px 6px; "
-				"min-width: 0px; border: none; border-radius: 4px; font-size: 10px; font-weight: 600; }"
+				"min-width: 0px; min-height: 0px; border: none; border-radius: 4px; font-size: 10px; font-weight: 600; }"
 				"QPushButton:hover { background-color: %2; }")
 				.arg(sm_qs(th.danger), sm_qs(th.pgm_hover)));
 		QObject::connect(reloc_btn, &QPushButton::clicked, std::move(on_relocate));
@@ -470,14 +471,14 @@ sm_playlist_row_widget_t::sm_playlist_row_widget_t(
 	detail_queue_lbl_->setVisible(false);
 	details_col->addWidget(detail_queue_lbl_);
 
-	details_col->addStretch(1);
-	details_row->addWidget(details_col_widget_, 1);
-	drawer_col->addWidget(details_section_);
-
-	// 1b. Live Overlay Template (GC) Controls Panel (shown when item has template entries)
+	// 1a. Live Overlay Template (GC) Controls Panel — placed first so GC pills are immediately accessible
 	overlay_controls_section_ = new QWidget(actions_drawer_);
 	overlay_controls_section_->setVisible(false);
 	drawer_col->addWidget(overlay_controls_section_);
+
+	details_col->addStretch(1);
+	details_row->addWidget(details_col_widget_, 1);
+	drawer_col->addWidget(details_section_);
 
 	// 2. Action Bar ([PGM] [👁 Preview] [GC]   [⚙] [✕])
 	auto *drawer_row = new QHBoxLayout();
@@ -777,13 +778,15 @@ void sm_playlist_row_widget_t::update_drawer_style()
 	if (expand_thumb_btn_) {
 		if (has_cue_preview_ && !file_missing_) {
 			expand_thumb_btn_->setStyleSheet(
-				QString("QPushButton { padding: 0px; min-width: 0px; border-radius: 4px; "
+				QString("QPushButton { padding: 0px; min-width: 96px; max-width: 96px; "
+					"min-height: 54px; max-height: 54px; border-radius: 4px; "
 					"border: 1px solid %1; background-color: %2; }"
 					"QPushButton:hover { border-color: %3; }")
 					.arg(sm_qs(th.border_subtle), sm_qs(th.thumb_bg), sm_qs(th.prv_border)));
 		} else {
 			expand_thumb_btn_->setStyleSheet(
-				QString("QPushButton { padding: 0px; min-width: 0px; border-radius: 4px; "
+				QString("QPushButton { padding: 0px; min-width: 96px; max-width: 96px; "
+					"min-height: 54px; max-height: 54px; border-radius: 4px; "
 					"border: 1px solid %1; background-color: %2; }")
 					.arg(sm_qs(th.border_subtle), sm_qs(th.thumb_bg)));
 		}
@@ -872,7 +875,7 @@ void sm_playlist_row_widget_t::update_expanded_details(const sm_playlist_item_t 
 					parts << QString("%1 %2 → %3")
 							 .arg(QString::fromUtf8(obs_module_text("DockExpandTrimLabel")),
 							      format_ms(item.trim_in_ms), out_str);
-				} else if (probe.duration_ms > 0) {
+				} else if (appear_.expand_show_tech_info && probe.duration_ms > 0) {
 					parts << QString("%1 %2")
 							 .arg(QString::fromUtf8(obs_module_text("DockExpandDurationLabel")),
 							      format_ms(probe.duration_ms));
@@ -974,8 +977,30 @@ void sm_playlist_row_widget_t::update_expanded_details(const sm_playlist_item_t 
 	}
 
 	const bool show_thumb = (expand_thumb_btn_ != nullptr && appear_.expand_show_thumbnail);
-	if (expand_thumb_btn_)
+	if (expand_thumb_btn_) {
 		expand_thumb_btn_->setVisible(show_thumb);
+		// Keep resolution / FPS / duration in the thumbnail tooltip
+		QStringList tip_parts;
+		const std::string tech_str =
+			sm_format_media_tech_info(probe.video_width, probe.video_height, probe.fps_x100, is_img);
+		if (!tech_str.empty())
+			tip_parts << QString::fromUtf8(tech_str.c_str());
+		if (is_img) {
+			if (item.still_duration_ms > 0)
+				tip_parts << format_ms(item.still_duration_ms);
+			else
+				tip_parts << QString::fromUtf8(obs_module_text("ItemStillManualBtn"));
+		} else if (probe.duration_ms > 0) {
+			tip_parts << format_ms(probe.duration_ms);
+		}
+		QString thumb_tip = tip_parts.join(QString::fromUtf8(" · "));
+		if (!file_missing_) {
+			const QString cue_hint = QString::fromUtf8(obs_module_text("DockCueBtnTooltip"));
+			thumb_tip = thumb_tip.isEmpty() ? cue_hint : QString("%1\n%2").arg(thumb_tip, cue_hint);
+		}
+		if (!thumb_tip.isEmpty())
+			expand_thumb_btn_->setToolTip(thumb_tip);
+	}
 	if (details_col_widget_)
 		details_col_widget_->setVisible(any_text);
 	if (details_section_)
@@ -1004,14 +1029,30 @@ void sm_playlist_row_widget_t::rebuild_overlay_controls(const sm_playlist_item_t
 	const bool allow_tpl = (item.overlay_mode != sm_item_overlay_mode_t::SM_ITEM_OVERLAY_DISABLED &&
 				item.overlay_mode != sm_item_overlay_mode_t::SM_ITEM_OVERLAY_BROWSER);
 	const size_t total_entries = sm_template_data_total_entries(item.overlay_template_data);
+	const sm_theme_tokens_t th = sm_theme_from_widget(this);
 	if (!appear_.expand_show_overlay_controls || !allow_tpl || total_entries == 0) {
 		overlay_controls_section_->setVisible(false);
-		if (ovl_toggle_btn_)
-			ovl_toggle_btn_->setVisible(false);
+		if (ovl_toggle_btn_) {
+			const bool show_add_gc = (appear_.expand_show_overlay_controls && allow_tpl &&
+						  total_entries == 0 && static_cast<bool>(on_edit_gc_));
+			ovl_toggle_btn_->setVisible(show_add_gc);
+			if (show_add_gc) {
+				ovl_toggle_btn_->setText(QString::fromUtf8(obs_module_text("DockExpandAddGcBtn")));
+				ovl_toggle_btn_->setToolTip(QString::fromUtf8(obs_module_text("DockBtnItemGCTooltip")));
+				ovl_toggle_btn_->setStyleSheet(
+					QString("QPushButton { background-color: %1; color: %2; border: 1px dashed %3; "
+						"border-radius: 4px; padding: 0px 8px; font-weight: 600; font-size: 10px; min-width: 0px; min-height: 0px; }"
+						"QPushButton:hover { background-color: %4; color: %5; border-style: solid; border-color: %6; }")
+						.arg(sm_qs(th.surface_pill), sm_qs(th.text_muted), sm_qs(th.border),
+						     sm_qs(th.surface_pill_hover), sm_qs(th.text_primary),
+						     sm_qs(th.accent)));
+				ovl_toggle_btn_->disconnect();
+				QObject::connect(ovl_toggle_btn_, &QPushButton::clicked, [cb = on_edit_gc_]() { cb(); });
+			}
+		}
 		return;
 	}
 
-	const sm_theme_tokens_t th = sm_theme_from_widget(this);
 	overlay_controls_section_->setStyleSheet(
 		QString("QWidget#smOverlayControlsBox { background-color: %1; border: 1px solid %2; border-radius: 5px; }")
 			.arg(sm_qs(th.surface_card), sm_qs(th.border_subtle)));
@@ -1038,24 +1079,45 @@ void sm_playlist_row_widget_t::rebuild_overlay_controls(const sm_playlist_item_t
 	hdr->addWidget(hdr_lbl, 1);
 
 	const bool has_links = sm_template_data_has_any_links(item.overlay_template_data);
+	const bool links_on = item.overlay_template_data.links_enabled;
 	if (has_links && on_toggle_tpl_links_) {
-		const bool links_on = item.overlay_template_data.links_enabled;
-		auto *link_btn = new QPushButton(QString::fromUtf8(links_on ? "🔗" : "🔗 Off"),
-						 overlay_controls_section_);
-		link_btn->setFixedHeight(20);
+		auto *link_btn = new QPushButton(
+			QString::fromUtf8(obs_module_text(links_on ? "DockGcLinksOnBtn" : "DockGcLinksOffBtn")),
+			overlay_controls_section_);
+		link_btn->setCheckable(true);
+		link_btn->setChecked(links_on);
+		link_btn->setFixedHeight(22);
 		link_btn->setFocusPolicy(Qt::NoFocus);
 		link_btn->setCursor(Qt::PointingHandCursor);
-		link_btn->setToolTip(QString::fromUtf8(obs_module_text("DockGcLinksToggleTooltip")));
+		link_btn->setToolTip(
+			QString::fromUtf8(obs_module_text(links_on ? "DockGcLinksOnTooltip" : "DockGcLinksOffTooltip")));
 		link_btn->setStyleSheet(
-			QString("QPushButton { background-color: %1; border: 1px solid %2; color: %3; "
-				"border-radius: 4px; padding: 0px 6px; min-width: 0px; font-size: 10px; font-weight: 700; }")
-				.arg(links_on ? sm_qs(th.accent_bg) : sm_qs(th.surface_pill),
-				     links_on ? sm_qs(th.accent) : sm_qs(th.border),
-				     links_on ? sm_qs(th.accent_text) : sm_qs(th.text_muted)));
+			links_on ? QString("QPushButton { background-color: %1; border: 1px solid %2; color: %3; "
+					   "border-radius: 4px; padding: 0px 7px; min-width: 0px; min-height: 0px; font-size: 10px; font-weight: 700; }"
+					   "QPushButton:hover { background-color: %4; color: #ffffff; }")
+					   .arg(sm_qs(th.accent_bg), sm_qs(th.accent), sm_qs(th.accent_text), sm_qs(th.accent))
+				 : QString("QPushButton { background-color: %1; border: 1px solid %2; color: %3; "
+					   "border-radius: 4px; padding: 0px 7px; min-width: 0px; min-height: 0px; font-size: 10px; font-weight: 600; }"
+					   "QPushButton:hover { background-color: %4; color: %5; }")
+					   .arg(sm_qs(th.surface_pill), sm_qs(th.border), sm_qs(th.text_muted),
+						sm_qs(th.surface_pill_hover), sm_qs(th.text_primary)));
 		QObject::connect(link_btn, &QPushButton::clicked, [cb = on_toggle_tpl_links_, links_on]() {
 			cb(!links_on);
 		});
 		hdr->addWidget(link_btn);
+	}
+
+	if (on_edit_gc_) {
+		auto *edit_gc_btn = new QPushButton(overlay_controls_section_);
+		edit_gc_btn->setFixedSize(22, 22);
+		edit_gc_btn->setIcon(make_dock_icon(sm_dock_icon_t::Pencil, QColor(sm_qs(th.text_secondary)), 12));
+		edit_gc_btn->setIconSize(QSize(12, 12));
+		edit_gc_btn->setFocusPolicy(Qt::NoFocus);
+		edit_gc_btn->setCursor(Qt::PointingHandCursor);
+		edit_gc_btn->setToolTip(QString::fromUtf8(obs_module_text("DockBtnItemGCTooltip")));
+		edit_gc_btn->setStyleSheet(make_compact_icon_btn_style(th));
+		QObject::connect(edit_gc_btn, &QPushButton::clicked, [cb = on_edit_gc_]() { cb(); });
+		hdr->addWidget(edit_gc_btn);
 	}
 
 	box->addLayout(hdr);
@@ -1068,11 +1130,11 @@ void sm_playlist_row_widget_t::rebuild_overlay_controls(const sm_playlist_item_t
 			ovl_toggle_btn_->setText(QString::fromUtf8(obs_module_text(has_vis ? "DockOverlayHideBtn" : "DockOverlayShowBtn")));
 			ovl_toggle_btn_->setStyleSheet(
 				has_vis ? QString("QPushButton { background-color: %1; color: %2; border: 1px solid %3; "
-						  "border-radius: 4px; padding: 0px 8px; font-weight: 700; font-size: 11px; min-width: 0px; }"
+						  "border-radius: 4px; padding: 0px 8px; font-weight: 700; font-size: 11px; min-width: 0px; min-height: 0px; }"
 						  "QPushButton:hover { background-color: %4; color: #ffffff; }")
 						  .arg(sm_qs(th.amber_bg), sm_qs(th.amber_text), sm_qs(th.amber_border), sm_qs(th.amber))
 					: QString("QPushButton { background-color: %1; color: %2; border: 1px solid %3; "
-						  "border-radius: 4px; padding: 0px 8px; font-weight: 600; font-size: 11px; min-width: 0px; }"
+						  "border-radius: 4px; padding: 0px 8px; font-weight: 600; font-size: 11px; min-width: 0px; min-height: 0px; }"
 						  "QPushButton:hover { background-color: %4; color: %5; }")
 						  .arg(sm_qs(th.surface_pill), sm_qs(th.text_secondary), sm_qs(th.border), sm_qs(th.surface_pill_hover), sm_qs(th.text_primary)));
 			ovl_toggle_btn_->disconnect();
@@ -1097,19 +1159,19 @@ void sm_playlist_row_widget_t::rebuild_overlay_controls(const sm_playlist_item_t
 
 	const QString style_idle =
 		QString("QPushButton { background-color: %1; border: 1px solid %2; color: %3; border-radius: 4px; "
-			"padding: 2px 8px; min-width: 0px; font-size: 11px; font-weight: 500; }"
+			"padding: 2px 8px; min-width: 0px; min-height: 0px; font-size: 11px; font-weight: 500; }"
 			"QPushButton:hover { background-color: %4; border-color: %5; }")
 			.arg(sm_qs(th.surface_pill), sm_qs(th.border), sm_qs(th.text_primary),
 			     sm_qs(th.prv_soft_bg), sm_qs(th.accent));
 	const QString style_armed =
 		QString("QPushButton { background-color: %1; border: 1px solid %2; color: %3; border-radius: 4px; "
-			"padding: 2px 8px; min-width: 0px; font-size: 11px; font-weight: 700; }"
+			"padding: 2px 8px; min-width: 0px; min-height: 0px; font-size: 11px; font-weight: 700; }"
 			"QPushButton:hover { border-color: %4; }")
 			.arg(sm_qs(th.prv_soft_bg), sm_qs(th.prv_border), sm_qs(th.prv_soft_text),
 			     sm_qs(th.accent));
 	const QString style_live =
 		QString("QPushButton { background-color: %1; border: 1px solid %2; color: #ffffff; border-radius: 4px; "
-			"padding: 2px 8px; min-width: 0px; font-size: 11px; font-weight: 700; }"
+			"padding: 2px 8px; min-width: 0px; min-height: 0px; font-size: 11px; font-weight: 700; }"
 			"QPushButton:hover { background-color: %3; }")
 			.arg(sm_qs(th.accent), sm_qs(th.accent), sm_qs(th.accent_hover));
 
@@ -1155,7 +1217,7 @@ void sm_playlist_row_widget_t::rebuild_overlay_controls(const sm_playlist_item_t
 			QString btn_txt = QString::fromUtf8(sm_template_format_entry_label(sdef, entry).c_str());
 			if (btn_txt.size() > 38)
 				btn_txt = btn_txt.left(37) + QString::fromUtf8("…");
-			if (linked)
+			if (linked && links_on)
 				btn_txt += QString::fromUtf8(" 🔗");
 
 			auto *ebtn = new QPushButton(btn_txt, flow_holder);
@@ -1191,7 +1253,7 @@ void sm_playlist_row_widget_t::update_secondary_icons()
 	if (pgm_btn_) {
 		pgm_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; color: #ffffff; font-weight: 700; "
-				"font-size: 10px; padding: 0px 10px; min-width: 0px; border: none; border-radius: 4px; }"
+				"font-size: 10px; padding: 0px 10px; min-width: 0px; min-height: 0px; border: none; border-radius: 4px; }"
 				"QPushButton:hover { background-color: %2; }")
 				.arg(sm_qs(th.pgm), sm_qs(th.pgm_hover)));
 	}
@@ -1199,7 +1261,7 @@ void sm_playlist_row_widget_t::update_secondary_icons()
 		cue_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Eye, eye_col, 14));
 		cue_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; color: %3; "
-				"border-radius: 4px; padding: 0px 8px; min-width: 0px; font-size: 11px; font-weight: 600; }"
+				"border-radius: 4px; padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; font-weight: 600; }"
 				"QPushButton:hover { background-color: %4; border-color: %5; }")
 				.arg(sm_qs(th.surface_pill), sm_qs(th.border), sm_qs(th.prv_soft_text),
 				     sm_qs(th.prv_soft_bg), sm_qs(th.prv_border)));
@@ -1208,7 +1270,7 @@ void sm_playlist_row_widget_t::update_secondary_icons()
 		cfg_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Gear, muted_col, 16));
 		cfg_btn_->setStyleSheet(
 			QString("QPushButton { background: transparent; border: 1px solid transparent; "
-				"border-radius: 4px; padding: 0px; min-width: 0px; }"
+				"border-radius: 4px; padding: 0px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %1; border-color: %2; }")
 				.arg(sm_qs(th.surface_pill_hover), sm_qs(th.border_hover)));
 	}
@@ -1216,7 +1278,7 @@ void sm_playlist_row_widget_t::update_secondary_icons()
 		del_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Close, muted_col, 16));
 		del_btn_->setStyleSheet(
 			QString("QPushButton { background: transparent; border: 1px solid transparent; "
-				"border-radius: 4px; padding: 0px; min-width: 0px; }"
+				"border-radius: 4px; padding: 0px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %1; border-color: %2; }")
 				.arg(sm_qs(th.danger_bg), sm_qs(th.danger_border)));
 	}
@@ -1418,7 +1480,7 @@ sm_header_row_widget_t::sm_header_row_widget_t(
 	chevron_btn_->setCursor(Qt::PointingHandCursor);
 	chevron_btn_->setStyleSheet(
 		QString("QPushButton { border: none; background: transparent; color: %1; font-size: 11px; "
-			"font-weight: 700; padding: 0px; min-width: 0px; border-radius: 3px; }"
+			"font-weight: 700; padding: 0px; min-width: 0px; min-height: 0px; border-radius: 3px; }"
 			"QPushButton:hover { background-color: %2; }")
 			.arg(sm_qs(th.text_muted), sm_qs(th.surface_pill_hover)));
 	QObject::connect(chevron_btn_, &QPushButton::clicked,
@@ -1571,7 +1633,7 @@ void sm_header_row_widget_t::refresh_theme()
 	if (chevron_btn_) {
 		chevron_btn_->setStyleSheet(
 			QString("QPushButton { border: none; background: transparent; color: %1; font-size: 11px; "
-				"font-weight: 700; padding: 0px; min-width: 0px; border-radius: 3px; }"
+				"font-weight: 700; padding: 0px; min-width: 0px; min-height: 0px; border-radius: 3px; }"
 				"QPushButton:hover { background-color: %2; }")
 				.arg(sm_qs(th.text_muted), sm_qs(th.surface_pill_hover)));
 	}
@@ -1671,7 +1733,7 @@ void sm_header_row_widget_t::update_icons()
 		play_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Play, QColor(sm_qs(th.accent_text)), 13));
 		play_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-				"padding: 0px 8px; min-width: 0px; color: %3; font-size: 11px; font-weight: 600; }"
+				"padding: 0px 8px; min-width: 0px; min-height: 0px; color: %3; font-size: 11px; font-weight: 600; }"
 				"QPushButton:hover { background-color: %4; }"
 				"QPushButton:disabled { background-color: %5; color: %6; border-color: %7; }")
 				.arg(sm_qs(th.accent_bg), sm_qs(th.accent_border), sm_qs(th.accent_text),
@@ -1681,7 +1743,7 @@ void sm_header_row_widget_t::update_icons()
 	if (pgm_btn_) {
 		pgm_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; color: #ffffff; font-weight: 700; "
-				"font-size: 10px; padding: 0px 8px; min-width: 0px; border: none; border-radius: 4px; }"
+				"font-size: 10px; padding: 0px 8px; min-width: 0px; min-height: 0px; border: none; border-radius: 4px; }"
 				"QPushButton:hover { background-color: %2; }"
 				"QPushButton:disabled { background-color: %3; color: %4; }")
 				.arg(sm_qs(th.pgm), sm_qs(th.pgm_hover), sm_qs(th.surface_pill), sm_qs(th.text_dim)));
@@ -1690,7 +1752,7 @@ void sm_header_row_widget_t::update_icons()
 		add_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Plus, QColor(sm_qs(th.accent_text)), 13));
 		add_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-				"padding: 0px; min-width: 0px; }"
+				"padding: 0px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %3; }")
 				.arg(sm_qs(th.accent_bg), sm_qs(th.accent_border), sm_qs(th.accent_hover)));
 	}
@@ -1698,7 +1760,7 @@ void sm_header_row_widget_t::update_icons()
 		edit_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Gear, QColor(sm_qs(th.icon_muted)), 13));
 		edit_btn_->setStyleSheet(
 			QString("QPushButton { background: transparent; border: 1px solid transparent; "
-				"border-radius: 4px; padding: 0px; min-width: 0px; }"
+				"border-radius: 4px; padding: 0px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %1; border-color: %2; }")
 				.arg(sm_qs(th.surface_pill_hover), sm_qs(th.border_hover)));
 	}
@@ -1706,7 +1768,7 @@ void sm_header_row_widget_t::update_icons()
 		del_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Close, QColor(sm_qs(th.icon_muted)), 13));
 		del_btn_->setStyleSheet(
 			QString("QPushButton { background: transparent; border: 1px solid transparent; "
-				"border-radius: 4px; padding: 0px; min-width: 0px; }"
+				"border-radius: 4px; padding: 0px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %1; border-color: %2; }")
 				.arg(sm_qs(th.danger_bg), sm_qs(th.danger_border)));
 	}
@@ -1777,6 +1839,13 @@ void sm_header_row_widget_t::apply_frame_style()
 				      "QFrame#smHeaderRow:hover { background-color: %4; }")
 				      .arg(sm_qs(th.amber_border), left_col, sm_qs(th.amber_bg),
 					   sm_qs(th.amber_bg_hover)));
+	} else if (is_selected_) {
+		const QString left_col = has_color ? QString::fromLatin1(tag_hex) : sm_qs(th.accent);
+		setStyleSheet(QString("QFrame#smHeaderRow { border: 1px solid %1; "
+				      "border-left: 3px solid %2; border-radius: 4px; background-color: %3; }"
+				      "QFrame#smHeaderRow:hover { background-color: %4; }")
+				      .arg(sm_qs(th.accent_border), left_col, sm_qs(th.accent_bg),
+					   sm_qs(th.accent_bg)));
 	} else if (has_color) {
 		setStyleSheet(QString("QFrame#smHeaderRow { border: 1px solid %1; "
 				      "border-left: 3px solid %2; border-radius: 4px; background-color: %3; }"

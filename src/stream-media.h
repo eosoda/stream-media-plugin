@@ -64,7 +64,33 @@ struct sm_scene_dock_snapshot_t {
 	sm_video_status_t media;
 	sm_browser_status_t overlay;
 	sm_browser_settings_t base_browser;
+	uint64_t playlist_revision = 0;
 	std::vector<sm_playlist_item_t> playlist;
+};
+
+// Lightweight 10 Hz playback polling payload (avoids deep-copying playlist/templates)
+struct sm_playback_poll_t {
+	bool has_source = false;
+	bool in_program = false;
+	bool in_preview = false;
+	bool studio_mode_active = false;
+	bool has_configured_overlay = false;
+	bool source_muted = false;
+	bool overlay_is_lit = false;
+	float audio_peak_level = 0.0f;
+	uint64_t playlist_revision = 0;
+	size_t playlist_size = 0;
+	int64_t active_cue_remaining_ms = 0;
+	std::string scene_name;
+	std::string source_uuid;
+	std::string active_item_id;
+	std::string active_item_title;
+	std::string active_block_id;
+	std::string queued_next_item_id;
+	std::string resolved_next_item_id;
+	std::string resolved_next_title;
+	sm_video_status_t media;
+	sm_browser_status_t overlay;
 };
 
 void sm_register_source();
@@ -112,6 +138,7 @@ std::string sm_create_named_source_in_scene(const std::string &scene_name, const
 
 // Target-aware orchestration helpers for the StreamMedia Dock
 sm_scene_dock_snapshot_t sm_target_get_snapshot(const sm_dock_target_t &target);
+sm_playback_poll_t sm_target_get_playback_poll(const sm_dock_target_t &target);
 bool sm_target_ensure_source(const sm_dock_target_t &target);
 sm_add_videos_result_t sm_target_add_videos_ex(const sm_dock_target_t &target,
 					       const std::vector<std::string> &file_paths, bool play_immediately);
@@ -239,5 +266,10 @@ bool sm_active_scene_set_playlist_modes(bool has_sequential, bool sequential, bo
 bool sm_active_scene_relocate_item_file(const std::string &item_id, const std::string &new_file_path);
 bool sm_active_scene_export_playlist(const std::string &file_path);
 bool sm_active_scene_import_playlist(const std::string &file_path, bool append);
+
+// Active-scene GC / Overlay hotkey helpers
+bool sm_active_scene_toggle_gc_slot_by_index(int slot_index);
+bool sm_active_scene_clear_gc_overlay();
+bool sm_active_scene_toggle_gc_links();
 
 } // namespace sm

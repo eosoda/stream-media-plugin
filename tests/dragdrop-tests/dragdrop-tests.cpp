@@ -698,7 +698,7 @@ int main()
 		const sm_dock_appearance_t full = sm_dock_appearance_preset_full();
 		SM_CHECK(full.expand_show_thumbnail);
 		SM_CHECK(full.expand_full_title);
-		SM_CHECK(full.expand_show_tech_info);
+		SM_CHECK(!full.expand_show_tech_info);
 		SM_CHECK(full.expand_show_timing_audio);
 		SM_CHECK(full.expand_show_automations);
 		SM_CHECK(full.expand_show_note);
@@ -746,7 +746,7 @@ int main()
 		SM_CHECK(sm_global_config_deserialize_json("{\"drop_mode\": 0}", &legacy));
 		SM_CHECK(legacy.dock_appearance.expand_show_thumbnail);
 		SM_CHECK(legacy.dock_appearance.expand_full_title);
-		SM_CHECK(legacy.dock_appearance.expand_show_tech_info);
+		SM_CHECK(!legacy.dock_appearance.expand_show_tech_info);
 		SM_CHECK(legacy.dock_appearance.expand_show_timing_audio);
 		SM_CHECK(legacy.dock_appearance.expand_show_automations);
 		SM_CHECK(legacy.dock_appearance.expand_show_note);

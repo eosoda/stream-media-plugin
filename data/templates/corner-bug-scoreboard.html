@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StreamMedia — Bug de Canto &amp; Placar</title>
+
+<script type="application/json" id="sm-template-manifest">
+{
+  "id": "builtin_corner_bug",
+  "name": "Bug de Canto — AO VIVO & Placar",
+  "description": "Selo de canto com indicador AO VIVO, localização/relógio opcional e placar esportivo ou de votação independente.",
+  "version": "1.0.0",
+  "author": "StreamMedia Engine",
+  "defaultStartBehavior": "manual",
+  "defaultAutoHideSec": 0,
+  "defaultHideOnStop": false,
+  "slots": [
+    {
+      "key": "status",
+      "label": "Selo / Localização",
+      "displayFormat": "{etiqueta} · {local}",
+      "allowMultiple": true,
+      "clearable": true,
+      "subfields": [
+        { "key": "etiqueta", "label": "Etiqueta", "type": "text", "placeholder": "AO VIVO", "default": "AO VIVO", "required": true },
+        { "key": "local", "label": "Local / Canal (opcional)", "type": "text", "placeholder": "Ex: SÃO PAULO", "default": "", "required": false }
+      ]
+    },
+    {
+      "key": "placar",
+      "label": "Placar",
+      "displayFormat": "{timeA} {ptsA} x {ptsB} {timeB}",
+      "allowMultiple": true,
+      "clearable": true,
+      "subfields": [
+        { "key": "timeA", "label": "Time / Lado A", "type": "text", "placeholder": "Ex: BRA", "default": "", "required": true },
+        { "key": "ptsA", "label": "Pontos A", "type": "text", "placeholder": "0", "default": "0", "required": false },
+        { "key": "timeB", "label": "Time / Lado B", "type": "text", "placeholder": "Ex: ARG", "default": "", "required": true },
+        { "key": "ptsB", "label": "Pontos B", "type": "text", "placeholder": "0", "default": "0", "required": false },
+        { "key": "periodo", "label": "Período / Info", "type": "text", "placeholder": "1º TEMPO", "default": "", "required": false }
+      ]
+    }
+  ],
+  "options": [
+    { "key": "accentColor", "label": "Cor de destaque", "type": "color", "default": "#ef4444" },
+    { "key": "corner", "label": "Canto da tela", "type": "select", "default": "top-left", "options": [
+      { "value": "top-left", "label": "Superior Esquerdo" },
+      { "value": "top-right", "label": "Superior Direito" },
+      { "value": "bottom-left", "label": "Inferior Esquerdo" },
+      { "value": "bottom-right", "label": "Inferior Direito" }
+    ]},
+    { "key": "showClock", "label": "Exibir relógio local", "type": "bool", "default": "true" }
+  ]
+}
+</script>
+
+<style>
+  :root { --accent: #ef4444; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden; background: transparent;
+    font-family: "Segoe UI", "Inter", system-ui, sans-serif;
+  }
+  .stage {
+    position: fixed; inset: 0; pointer-events: none; padding: 32px 44px;
+    display: flex; flex-direction: column; gap: 10px;
+    align-items: flex-start; justify-content: flex-start;
+  }
+  .stage.top-right { align-items: flex-end; justify-content: flex-start; }
+  .stage.bottom-left { align-items: flex-start; justify-content: flex-end; }
+  .stage.bottom-right { align-items: flex-end; justify-content: flex-end; }
+  .pill {
+    display: inline-flex; align-items: center; border-radius: 7px; overflow: hidden;
+    background: rgba(12, 16, 24, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    opacity: 0; transform: scale(0.95);
+    transition: opacity 220ms ease, transform 240ms ease;
+  }
+  .pill.visible { opacity: 1; transform: scale(1); }
+  .live-tag {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: var(--accent); color: #fff;
+    padding: 7px 13px; font-size: 13px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #fff; }
+  .loc-text, .clock-text {
+    padding: 7px 12px; color: #f1f5f9; font-size: 13px; font-weight: 700;
+  }
+  .clock-text {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    border-left: 1px solid rgba(255, 255, 255, 0.14); color: #cbd5e1;
+  }
+  .hidden { display: none !important; }
+  .score-box {
+    display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px;
+    color: #f8fafc; font-size: 16px; font-weight: 800;
+  }
+  .score-pts {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    background: rgba(255, 255, 255, 0.12); border-radius: 4px;
+    padding: 2px 8px; font-size: 18px; color: #fff;
+  }
+  .score-period {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+    color: #cbd5e1; padding-left: 8px; border-left: 1px solid rgba(255, 255, 255, 0.16);
+  }
+</style>
+</head>
+<body>
+  <div id="stage" class="stage">
+    <div id="statusPill" class="pill">
+      <span class="live-tag"><span class="dot"></span><span id="liveLabel">AO VIVO</span></span>
+      <span id="locText" class="loc-text hidden"></span>
+      <span id="clockText" class="clock-text">00:00</span>
+    </div>
+    <div id="scorePill" class="pill">
+      <div class="score-box">
+        <span id="teamA"></span>
+        <span id="ptsA" class="score-pts">0</span>
+        <span style="opacity:.6">×</span>
+        <span id="ptsB" class="score-pts">0</span>
+        <span id="teamB"></span>
+        <span id="periodText" class="score-period hidden"></span>
+      </div>
+    </div>
+  </div>
+<script>
+(() => {
+  const stage = document.getElementById("stage");
+  const statusPill = document.getElementById("statusPill");
+  const liveLabel = document.getElementById("liveLabel");
+  const locText = document.getElementById("locText");
+  const clockText = document.getElementById("clockText");
+  const scorePill = document.getElementById("scorePill");
+  const teamA = document.getElementById("teamA");
+  const ptsA = document.getElementById("ptsA");
+  const teamB = document.getElementById("teamB");
+  const ptsB = document.getElementById("ptsB");
+  const periodText = document.getElementById("periodText");
+  let lastRevision = -1;
+
+  function updateClock() {
+    const d = new Date();
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    clockText.textContent = hh + ":" + mm;
+  }
+  updateClock();
+  setInterval(updateClock, 5000);
+
+  function applyOptions(opts) {
+    if (!opts) return;
+    if (opts.accentColor && CSS.supports("color", String(opts.accentColor))) {
+      document.documentElement.style.setProperty("--accent", String(opts.accentColor));
+    }
+    stage.classList.remove("top-right", "bottom-left", "bottom-right");
+    const c = String(opts.corner || "top-left");
+    if (c === "top-right" || c === "bottom-left" || c === "bottom-right") stage.classList.add(c);
+    const showClk = (opts.showClock !== "false" && opts.showClock !== false && opts.showClock !== "0");
+    clockText.classList.toggle("hidden", !showClk);
+  }
+
+  function handle(detail) {
+    if (!detail || typeof detail !== "object") return;
+    if (typeof detail.revision === "number") {
+      if (detail.revision > 1 && detail.revision <= lastRevision) return;
+      lastRevision = detail.revision;
+    }
+    applyOptions(detail.options);
+    if (detail.active === false) {
+      statusPill.classList.remove("visible");
+      scorePill.classList.remove("visible");
+      return;
+    }
+    const slots = detail.slots || {};
+    const st = slots.status;
+    const sv = (st && st.values) || {};
+    const etq = String(sv.etiqueta || "").trim();
+    const loc = String(sv.local || "").trim();
+    if (st && st.visible && etq) {
+      liveLabel.textContent = etq;
+      locText.textContent = loc;
+      locText.classList.toggle("hidden", !loc);
+      statusPill.classList.add("visible");
+    } else {
+      statusPill.classList.remove("visible");
+    }
+
+    const sc = slots.placar;
+    const pv = (sc && sc.values) || {};
+    const a = String(pv.timeA || "").trim();
+    const b = String(pv.timeB || "").trim();
+    if (sc && sc.visible && (a || b)) {
+      teamA.textContent = a;
+      ptsA.textContent = String(pv.ptsA ?? "0");
+      teamB.textContent = b;
+      ptsB.textContent = String(pv.ptsB ?? "0");
+      const per = String(pv.periodo || "").trim();
+      periodText.textContent = per;
+      periodText.classList.toggle("hidden", !per);
+      scorePill.classList.add("visible");
+    } else {
+      scorePill.classList.remove("visible");
+    }
+  }
+
+  window.addEventListener("streammedia:template", (ev) => handle(ev.detail));
+})();
+</script>
+</body>
+</html>

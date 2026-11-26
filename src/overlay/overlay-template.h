@@ -196,4 +196,10 @@ std::string sm_template_build_js_event_json(uint64_t revision, const std::string
 // Stable UI signature for Dock incremental updates
 std::string sm_template_data_signature(const sm_template_data_t &data);
 
+// CSV / TSV import & export for GC entries (standalone-testable).
+// Format: slot_key,label_override,field1,field2,... (auto-detects ',' or ';' or '\t').
+std::string sm_template_export_csv(const sm_overlay_template_def_t &tpl_def, const sm_template_data_t &data);
+int sm_template_import_csv(const sm_overlay_template_def_t &tpl_def, const std::string &csv_text,
+			   sm_template_data_t *in_out_data, bool auto_link_rows = false);
+
 } // namespace sm

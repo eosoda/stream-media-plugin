@@ -1846,6 +1846,41 @@ std::vector<sm_playlist_item_t> sm_block_instantiate_from_template(const sm_bloc
 	return out;
 }
 
+sm_preflight_summary_t sm_playlist_compute_preflight_summary(
+	const std::vector<sm_playlist_item_t> &items, const std::string &active_item_id, int64_t active_remaining_ms,
+	const std::function<bool(const std::string &file_path)> &is_missing_fn,
+	const std::function<int64_t(const std::string &file_path)> &duration_lookup)
+{
+	sm_preflight_summary_t out;
+	for (const auto &it : items) {
+		if (it.item_type == sm_item_type_t::SM_ITEM_HEADER)
+			continue;
+		++out.total_playable;
+		if (!it.played)
+			++out.unplayed_count;
+		if (it.stop_stream_on_end)
+			++out.stop_stream_count;
+		if (sm_template_data_total_entries(it.overlay_template_data) > 0)
+			++out.gc_configured_count;
+		const bool missing = (is_missing_fn && !it.file_path.empty() && is_missing_fn(it.file_path));
+		if (missing)
+			++out.offline_count;
+
+		if (!active_item_id.empty() && it.id == active_item_id) {
+			if (active_remaining_ms > 0)
+				out.remaining_duration_ms += active_remaining_ms;
+		} else if (!it.played && !missing) {
+			const int64_t raw_dur = duration_lookup ? duration_lookup(it.file_path) : 0;
+			const int64_t eff = sm_compute_item_effective_duration_ms(
+				raw_dur, it.trim_in_ms, it.trim_out_ms, it.speed_percent, it.item_type,
+				it.still_duration_ms);
+			if (eff > 0)
+				out.remaining_duration_ms += eff;
+		}
+	}
+	return out;
+}
+
 std::atomic<bool> g_audio_forward_browser_fast{false};
 
 sm_global_config_t sm_global_config_get()
@@ -2119,7 +2154,7 @@ bool sm_global_config_deserialize_json(const std::string &json, sm_global_config
 	parsed.dock_appearance.show_next_indicator = parse_json_bool(top, "dock_show_next_indicator", true);
 	parsed.dock_appearance.expand_show_thumbnail = parse_json_bool(top, "dock_expand_show_thumbnail", true);
 	parsed.dock_appearance.expand_full_title = parse_json_bool(top, "dock_expand_full_title", true);
-	parsed.dock_appearance.expand_show_tech_info = parse_json_bool(top, "dock_expand_show_tech_info", true);
+	parsed.dock_appearance.expand_show_tech_info = parse_json_bool(top, "dock_expand_show_tech_info", false);
 	parsed.dock_appearance.expand_show_timing_audio = parse_json_bool(top, "dock_expand_show_timing_audio", true);
 	parsed.dock_appearance.expand_show_automations = parse_json_bool(top, "dock_expand_show_automations", true);
 	parsed.dock_appearance.expand_show_note = parse_json_bool(top, "dock_expand_show_note", true);

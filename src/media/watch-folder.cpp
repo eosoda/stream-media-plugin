@@ -203,8 +203,15 @@ struct sm_watch_folder_monitor_t::impl_t {
 		if (!config.enabled || config.folder_path.empty())
 			return;
 		const QDir dir(QString::fromUtf8(config.folder_path.c_str()));
-		if (!dir.exists())
+		if (!dir.exists()) {
+			// Keep timer running at slow 5s cadence so NAS/USB folders auto-reattach when back online;
+			// never emit auto_remove_missing while the root folder itself is offline.
+			sync_poll_interval();
 			return;
+		}
+		const QString qpath = QString::fromUtf8(config.folder_path.c_str());
+		if (watcher && !watcher->directories().contains(qpath))
+			watcher->addPath(qpath);
 
 		const QFileInfoList entries = dir.entryInfoList(QDir::Files | QDir::Readable | QDir::NoDotAndDotDot,
 								QDir::Name);
@@ -298,22 +305,25 @@ void sm_watch_folder_monitor_t::configure(const sm_watch_folder_config_t &cfg,
 	impl_->on_ready = std::move(on_ready_files);
 	impl_->on_missing = std::move(on_missing_paths);
 
-	if (!cfg.enabled || cfg.folder_path.empty() || !QDir(QString::fromUtf8(cfg.folder_path.c_str())).exists()) {
+	if (!cfg.enabled || cfg.folder_path.empty()) {
 		stop();
 		return;
 	}
 
+	const QString qpath = QString::fromUtf8(cfg.folder_path.c_str());
+	const bool exists_now = QDir(qpath).exists();
 	if (path_changed || state_changed) {
 		impl_->tracker.reset();
 		if (!impl_->watcher->directories().isEmpty())
 			impl_->watcher->removePaths(impl_->watcher->directories());
-		impl_->watcher->addPath(QString::fromUtf8(cfg.folder_path.c_str()));
+		if (exists_now)
+			impl_->watcher->addPath(qpath);
 	}
 	impl_->tracker.mark_known_paths(existing_paths);
 
 	if (!impl_->scan_timer->isActive())
 		impl_->scan_timer->start();
-	if (path_changed || state_changed)
+	if ((path_changed || state_changed) && exists_now)
 		impl_->scan_now();
 }
 

@@ -16,6 +16,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include "automation/stream-automation.h"
 #include "dragdrop/drop-handler.h"
 #include "media/media-probe-cache.h"
+#include "overlay/overlay-source.h"
 #include "plugin-support.h"
 #include "settings/settings.h"
 #include "stream-media.h"
@@ -39,6 +40,14 @@ enum sm_hotkey_action_t : intptr_t {
 	SM_HK_PREVIOUS = -5,
 	SM_HK_TOGGLE_OVERLAY = -6,
 	SM_HK_RELOAD_OVERLAY = -7,
+	SM_HK_GC_CLEAR_ALL = -8,
+	SM_HK_GC_TOGGLE_LINKS = -9,
+	SM_HK_OVERLAY_SOURCE_TOGGLE = -10,
+	SM_HK_GC_SLOT_1 = -11,
+	SM_HK_GC_SLOT_2 = -12,
+	SM_HK_GC_SLOT_3 = -13,
+	SM_HK_GC_SLOT_4 = -14,
+	SM_HK_GC_SLOT_5 = -15,
 	// Non-negative values 0..9 map directly to playlist item index
 };
 
@@ -78,6 +87,30 @@ void sm_hotkey_ui_task(void *param)
 	case SM_HK_RELOAD_OVERLAY:
 		sm::sm_active_scene_reload_overlay();
 		break;
+	case SM_HK_GC_CLEAR_ALL:
+		sm::sm_active_scene_clear_gc_overlay();
+		break;
+	case SM_HK_GC_TOGGLE_LINKS:
+		sm::sm_active_scene_toggle_gc_links();
+		break;
+	case SM_HK_OVERLAY_SOURCE_TOGGLE:
+		sm::sm_overlay_toggle_first_in_active_scene();
+		break;
+	case SM_HK_GC_SLOT_1:
+		sm::sm_active_scene_toggle_gc_slot_by_index(0);
+		break;
+	case SM_HK_GC_SLOT_2:
+		sm::sm_active_scene_toggle_gc_slot_by_index(1);
+		break;
+	case SM_HK_GC_SLOT_3:
+		sm::sm_active_scene_toggle_gc_slot_by_index(2);
+		break;
+	case SM_HK_GC_SLOT_4:
+		sm::sm_active_scene_toggle_gc_slot_by_index(3);
+		break;
+	case SM_HK_GC_SLOT_5:
+		sm::sm_active_scene_toggle_gc_slot_by_index(4);
+		break;
 	}
 }
 
@@ -106,6 +139,14 @@ void sm_register_hotkeys()
 		{"sm_previous", "HotkeyPrevious", SM_HK_PREVIOUS},
 		{"sm_toggle_overlay", "HotkeyToggleOverlay", SM_HK_TOGGLE_OVERLAY},
 		{"sm_reload_overlay", "HotkeyReloadOverlay", SM_HK_RELOAD_OVERLAY},
+		{"sm_gc_clear_all", "HotkeyGcClearAll", SM_HK_GC_CLEAR_ALL},
+		{"sm_gc_toggle_links", "HotkeyGcToggleLinks", SM_HK_GC_TOGGLE_LINKS},
+		{"sm_overlay_source_toggle", "HotkeyOverlaySourceToggle", SM_HK_OVERLAY_SOURCE_TOGGLE},
+		{"sm_gc_slot_1", "HotkeyGcSlot1", SM_HK_GC_SLOT_1},
+		{"sm_gc_slot_2", "HotkeyGcSlot2", SM_HK_GC_SLOT_2},
+		{"sm_gc_slot_3", "HotkeyGcSlot3", SM_HK_GC_SLOT_3},
+		{"sm_gc_slot_4", "HotkeyGcSlot4", SM_HK_GC_SLOT_4},
+		{"sm_gc_slot_5", "HotkeyGcSlot5", SM_HK_GC_SLOT_5},
 	};
 
 	for (const auto &entry : kEntries) {
@@ -230,9 +271,11 @@ bool obs_module_load(void)
 		bfree(thumb_cache_dir);
 	}
 	sm::sm_register_source();
+	sm::sm_register_overlay_source();
 
 	g_drop_handler = new sm::sm_drop_handler_t();
 	sm::sm_refresh_drop_ui_callback_set(&sm_refresh_drop_ui);
+	sm::sm_overlay_refresh_ui_callback_set(&sm_refresh_drop_ui);
 
 	obs_frontend_add_event_callback(sm_frontend_event_cb, nullptr);
 
@@ -258,6 +301,7 @@ void obs_module_unload(void)
 	sm_unregister_hotkeys();
 	sm::sm_websocket_api_unregister();
 	sm::sm_refresh_drop_ui_callback_set(nullptr);
+	sm::sm_overlay_refresh_ui_callback_set(nullptr);
 
 	if (!g_frontend_shutting_down)
 		obs_frontend_remove_event_callback(sm_frontend_event_cb, nullptr);

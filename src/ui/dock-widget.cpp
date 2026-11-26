@@ -11,7 +11,9 @@ Copyright (C) 2026 StreamMedia Contributors
 #include "dragdrop/drop-handler.h"
 #include "media/media-probe-cache.h"
 #include "media/watch-folder.h"
+#include "overlay/overlay-source.h"
 #include "ui/dialogs.h"
+#include "ui/overlay-dock-widget.h"
 #include "ui/overlay-template-dialogs.h"
 #include "ui/rundown-rows.h"
 #include "ui/theme.h"
@@ -41,6 +43,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QTime>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -339,25 +342,31 @@ sm_drop_dock_widget_t::sm_drop_dock_widget_t(bool preview_hook_active, QWidget *
 	auto *overlay_row = new QHBoxLayout(overlay_row_widget_);
 	overlay_row->setContentsMargins(2, 0, 0, 0);
 	overlay_row->setSpacing(3);
+	auto *ovl_split = new QHBoxLayout();
+	ovl_split->setContentsMargins(0, 0, 0, 0);
+	ovl_split->setSpacing(0);
 	overlay_vis_btn_ =
 		new QPushButton(QString::fromUtf8(obs_module_text("DockBtnOverlayShort")), overlay_row_widget_);
 	overlay_vis_btn_->setCheckable(true);
 	overlay_vis_btn_->setChecked(true);
 	overlay_vis_btn_->setFixedHeight(24);
 	overlay_vis_btn_->setFocusPolicy(Qt::NoFocus);
+	overlay_vis_btn_->setCursor(Qt::PointingHandCursor);
 	overlay_vis_btn_->setToolTip(QString::fromUtf8(obs_module_text("DockOverlayToggle")));
 	QObject::connect(overlay_vis_btn_, &QPushButton::clicked,
 			 [this]() { sm_target_toggle_overlay_smart(current_target()); });
-	overlay_row->addWidget(overlay_vis_btn_);
+	ovl_split->addWidget(overlay_vis_btn_);
 
-	overlay_menu_btn_ = new QPushButton(QString::fromUtf8("▾"), overlay_row_widget_);
-	overlay_menu_btn_->setFixedSize(16, 24);
+	overlay_menu_btn_ = new QPushButton(overlay_row_widget_);
+	overlay_menu_btn_->setFixedSize(18, 24);
+	overlay_menu_btn_->setIconSize(QSize(10, 10));
 	overlay_menu_btn_->setFocusPolicy(Qt::NoFocus);
 	overlay_menu_btn_->setCursor(Qt::PointingHandCursor);
 	overlay_menu_btn_->setToolTip(QString::fromUtf8(obs_module_text("DockBtnOverlayGcTooltip")));
 	QObject::connect(overlay_menu_btn_, &QPushButton::clicked,
 			 [this]() { open_quick_source_overlay_menu(overlay_menu_btn_); });
-	overlay_row->addWidget(overlay_menu_btn_);
+	ovl_split->addWidget(overlay_menu_btn_);
+	overlay_row->addLayout(ovl_split);
 
 	overlay_reload_btn_ = new QPushButton(overlay_row_widget_);
 	overlay_reload_btn_->setFixedSize(24, 24);
@@ -436,20 +445,27 @@ sm_drop_dock_widget_t::sm_drop_dock_widget_t(bool preview_hook_active, QWidget *
 	toolbar_row->setContentsMargins(0, 0, 0, 0);
 	toolbar_row->setSpacing(3);
 
+	auto *add_split = new QHBoxLayout();
+	add_split->setContentsMargins(0, 0, 0, 0);
+	add_split->setSpacing(0);
+
 	add_btn_ = new QPushButton(deck_controls_widget_);
 	add_btn_->setFixedSize(26, 26);
 	add_btn_->setFocusPolicy(Qt::NoFocus);
 	add_btn_->setIconSize(QSize(14, 14));
 	add_btn_->setToolTip(QString::fromUtf8(obs_module_text("DockBtnAdd")));
 	QObject::connect(add_btn_, &QPushButton::clicked, [this]() { prompt_and_add_videos(); });
-	toolbar_row->addWidget(add_btn_);
+	add_split->addWidget(add_btn_);
 
-	add_menu_btn_ = new QPushButton(QString::fromUtf8("▾"), deck_controls_widget_);
+	add_menu_btn_ = new QPushButton(deck_controls_widget_);
 	add_menu_btn_->setFixedSize(18, 26);
 	add_menu_btn_->setFocusPolicy(Qt::NoFocus);
+	add_menu_btn_->setIconSize(QSize(10, 10));
 	QObject::connect(add_menu_btn_, &QPushButton::clicked,
 			 [this]() { open_add_dropdown_menu(add_menu_btn_); });
-	toolbar_row->addWidget(add_menu_btn_);
+	add_split->addWidget(add_menu_btn_);
+
+	toolbar_row->addLayout(add_split);
 
 	search_edit_ = new QLineEdit(deck_controls_widget_);
 	search_edit_->setFixedHeight(26);
@@ -936,16 +952,16 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	const QColor icon_fg(sm_qs(th.icon_primary));
 	const QColor icon_muted(sm_qs(th.icon_muted));
 
-	const QString compact_icon_btn_style = "QPushButton { padding: 0px; min-width: 0px; }";
+	const QString compact_icon_btn_style = "QPushButton { padding: 0px; min-width: 0px; min-height: 0px; }";
 	const QString icon_pill_btn_style =
-		QString("QPushButton { padding: 0px; min-width: 0px; border-radius: 4px; "
+		QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
 			"border: 1px solid %1; background-color: %2; }"
 			"QPushButton:hover { background-color: %3; border-color: %4; }"
 			"QPushButton:disabled { background-color: transparent; border-color: %1; }")
 			.arg(sm_qs(th.border_subtle), sm_qs(th.surface_pill), sm_qs(th.surface_pill_hover),
 			     sm_qs(th.border_hover));
 	const QString primary_play_btn_style =
-		QString("QPushButton { padding: 0px; min-width: 0px; border-radius: 4px; "
+		QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
 			"border: 1px solid %1; background-color: %2; }"
 			"QPushButton:hover { background-color: %3; }"
 			"QPushButton:disabled { background-color: %4; border-color: %5; }")
@@ -954,7 +970,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 
 	if (add_tab_btn_) {
 		add_tab_btn_->setStyleSheet(
-			QString("QPushButton { padding: 0px; min-width: 0px; font-weight: 700; border-radius: 4px; "
+			QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; font-weight: 700; border-radius: 4px; "
 				"border: 1px solid %1; background-color: %2; color: %3; }"
 				"QPushButton:hover { background-color: %4; border-color: %5; }")
 				.arg(sm_qs(th.border), sm_qs(th.surface_pill), sm_qs(th.text_primary),
@@ -995,7 +1011,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	if (muted_badge_btn_) {
 		muted_badge_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-				"color: %3; font-size: 10px; font-weight: 700; padding: 1px 6px; min-width: 0px; }"
+				"color: %3; font-size: 10px; font-weight: 700; padding: 1px 6px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %4; color: #ffffff; }")
 				.arg(sm_qs(th.danger_bg), sm_qs(th.danger_border), sm_qs(th.danger_text),
 				     sm_qs(th.pgm)));
@@ -1003,7 +1019,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	if (send_program_btn_) {
 		send_program_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; color: %2; font-weight: 700; "
-				"font-size: 11px; padding: 2px 8px; min-width: 0px; border-radius: 4px; }"
+				"font-size: 11px; padding: 2px 8px; min-width: 0px; min-height: 0px; border-radius: 4px; }"
 				"QPushButton:hover { background-color: %3; }"
 				"QPushButton:disabled { background-color: %4; color: %5; border: 1px solid %6; }")
 				.arg(sm_qs(th.pgm), sm_qs(th.text_on_accent), sm_qs(th.pgm_hover),
@@ -1038,7 +1054,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 
 	if (overlay_vis_btn_) {
 		overlay_vis_btn_->setStyleSheet(
-			QString("QPushButton { font-size: 10px; font-weight: 700; padding: 0px 6px; min-width: 0px; "
+			QString("QPushButton { font-size: 10px; font-weight: 700; padding: 0px 6px; min-width: 0px; min-height: 0px; "
 				"border-top-left-radius: 4px; border-bottom-left-radius: 4px; "
 				"border-top-right-radius: 0px; border-bottom-right-radius: 0px; "
 				"border: 1px solid %1; margin-right: 0px; "
@@ -1048,8 +1064,9 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 				     sm_qs(th.accent_bg), sm_qs(th.accent), sm_qs(th.text_primary)));
 	}
 	if (overlay_menu_btn_) {
+		overlay_menu_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Down, QColor(sm_qs(th.text_secondary)), 10));
 		overlay_menu_btn_->setStyleSheet(
-			QString("QPushButton { font-size: 9px; font-weight: 700; padding: 0px; min-width: 0px; "
+			QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; "
 				"border-top-right-radius: 4px; border-bottom-right-radius: 4px; "
 				"border-top-left-radius: 0px; border-bottom-left-radius: 0px; "
 				"border: 1px solid %1; border-left: none; margin-left: 0px; "
@@ -1083,7 +1100,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 		next_clear_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Close, QColor(sm_qs(th.teal_text)), 12));
 		next_clear_btn_->setStyleSheet(
 			QString("QPushButton { background: transparent; border: none; border-radius: 3px; "
-				"padding: 0px; min-width: 0px; }"
+				"padding: 0px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %1; }")
 				.arg(sm_qs(th.surface_pill_hover)));
 	}
@@ -1098,8 +1115,10 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	}
 
 	const QString add_btn_style =
-		QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-			"color: %3; font-weight: 600; padding: 0px; min-width: 0px; }"
+		QString("QPushButton { background-color: %1; border: 1px solid %2; "
+			"border-top-left-radius: 4px; border-bottom-left-radius: 4px; "
+			"border-top-right-radius: 0px; border-bottom-right-radius: 0px; "
+			"color: %3; font-weight: 600; padding: 0px; min-width: 0px; min-height: 0px; }"
 			"QPushButton:hover { background-color: %4; }")
 			.arg(sm_qs(th.accent_bg), sm_qs(th.accent_border), sm_qs(th.text_primary),
 			     sm_qs(th.accent_hover));
@@ -1108,16 +1127,19 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 		add_btn_->setStyleSheet(add_btn_style);
 	}
 	if (add_menu_btn_) {
+		add_menu_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Down, icon_fg, 10));
 		add_menu_btn_->setStyleSheet(
-			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-				"color: %3; font-weight: 700; padding: 0px; min-width: 0px; }"
+			QString("QPushButton { background-color: %1; border: 1px solid %2; border-left: none; "
+				"border-top-left-radius: 0px; border-bottom-left-radius: 0px; "
+				"border-top-right-radius: 4px; border-bottom-right-radius: 4px; "
+				"color: %3; padding: 0px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %4; }")
 				.arg(sm_qs(th.accent_bg), sm_qs(th.accent_border), sm_qs(th.text_primary),
 				     sm_qs(th.accent_hover)));
 	}
 
 	const QString mode_pill_style =
-		QString("QPushButton { padding: 0px; min-width: 0px; "
+		QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; "
 			"border-radius: 4px; border: 1px solid %1; background-color: %2; color: %3; }"
 			"QPushButton:hover { background-color: %4; }"
 			"QPushButton:checked { background-color: %5; border-color: %6; color: %7; }")
@@ -1148,7 +1170,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	if (unplayed_filter_btn_) {
 		unplayed_filter_btn_->setIcon(make_dock_icon(sm_dock_icon_t::FilterUnplayed, icon_fg, 14));
 		unplayed_filter_btn_->setStyleSheet(
-			QString("QPushButton { padding: 0px; min-width: 0px; "
+			QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; "
 				"border-radius: 4px; border: 1px solid %1; background-color: %2; color: %3; }"
 				"QPushButton:hover { background-color: %4; }"
 				"QPushButton:checked { background-color: %5; border-color: %6; color: %7; }")
@@ -1171,7 +1193,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	if (batch_edit_btn_) {
 		batch_edit_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-				"color: %3; font-size: 10px; font-weight: 600; padding: 0px 8px; min-width: 0px; }"
+				"color: %3; font-size: 10px; font-weight: 600; padding: 0px 8px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %4; }")
 				.arg(sm_qs(th.accent_bg), sm_qs(th.accent_border), sm_qs(th.text_on_accent),
 				     sm_qs(th.accent_hover)));
@@ -1179,7 +1201,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	if (batch_del_btn_) {
 		batch_del_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-				"color: %3; font-size: 10px; font-weight: 600; padding: 0px 8px; min-width: 0px; }"
+				"color: %3; font-size: 10px; font-weight: 600; padding: 0px 8px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %4; color: #ffffff; }")
 				.arg(sm_qs(th.danger_bg), sm_qs(th.danger_border), sm_qs(th.danger_text),
 				     sm_qs(th.pgm)));
@@ -1209,7 +1231,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	if (toast_undo_btn_) {
 		toast_undo_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-				"color: %3; font-size: 10px; font-weight: 700; padding: 0px 8px; min-width: 0px; }"
+				"color: %3; font-size: 10px; font-weight: 700; padding: 0px 8px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %4; }")
 				.arg(sm_qs(th.accent_bg), sm_qs(th.accent_border), sm_qs(th.text_on_accent),
 				     sm_qs(th.accent_hover)));
@@ -1229,7 +1251,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	if (watch_badge_btn_) {
 		watch_badge_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-				"color: %3; font-size: 10px; font-weight: 700; padding: 0px 7px; min-width: 0px; }"
+				"color: %3; font-size: 10px; font-weight: 700; padding: 0px 7px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { opacity: 0.9; }")
 				.arg(sm_qs(th.teal_bg), sm_qs(th.teal_border), sm_qs(th.teal_text)));
 	}
@@ -1256,7 +1278,40 @@ void sm_drop_dock_widget_t::refresh_scene_playlist()
 	last_has_configured_overlay_ = snap.has_configured_overlay;
 	last_scene_name_ = snap.scene_name;
 	last_source_uuid_ = snap.source_uuid;
+	last_playlist_revision_ = snap.playlist_revision;
 	cached_playlist_size_ = snap.playlist.size();
+	cached_in_active_block_ = false;
+	cached_block_following_ms_ = 0;
+	if (!snap.active_block_id.empty() && !snap.active_item_id.empty()) {
+		const int blk_idx = sm_playlist_find_block_index_by_id(snap.playlist, snap.active_block_id);
+		if (blk_idx >= 0) {
+			const sm_block_range_t br = sm_playlist_find_block_range(snap.playlist, blk_idx);
+			int act_idx = -1;
+			for (int i = blk_idx + 1; i < br.end_index; ++i) {
+				if (snap.playlist[static_cast<size_t>(i)].id == snap.active_item_id) {
+					act_idx = i;
+					break;
+				}
+			}
+			if (act_idx > blk_idx) {
+				cached_in_active_block_ = true;
+				auto &pc = sm_media_probe_cache_t::instance();
+				for (int i = act_idx + 1; i < br.end_index; ++i) {
+					const auto &it = snap.playlist[static_cast<size_t>(i)];
+					if (it.item_type == sm_item_type_t::SM_ITEM_HEADER)
+						break;
+					const int64_t src_dur = (it.item_type == sm_item_type_t::SM_ITEM_VIDEO)
+									? pc.cached_duration_ms(it.file_path)
+									: 0;
+					const int64_t eff = sm_compute_item_effective_duration_ms(
+						src_dur, it.trim_in_ms, it.trim_out_ms, it.speed_percent, it.item_type,
+						it.still_duration_ms);
+					if (eff > 0)
+						cached_block_following_ms_ += eff;
+				}
+			}
+		}
+	}
 
 	const sm_global_config_t gcfg = sm_global_config_get();
 	const bool is_tabs_mode = (gcfg.dock_mode == sm_dock_mode_t::SM_DOCK_MODE_TABS);
@@ -1361,6 +1416,28 @@ void sm_drop_dock_widget_t::refresh_scene_playlist()
 			}
 		}
 
+		// Precompute occurrence counts in O(N) instead of O(N^2) per row
+		std::unordered_map<std::string, int> occ_total;
+		std::unordered_map<std::string, int> occ_seen;
+		std::vector<sm_occurrence_info_t> occ_table(snap.playlist.size());
+		for (const auto &it : snap.playlist) {
+			if (it.item_type == sm_item_type_t::SM_ITEM_HEADER || it.file_path.empty())
+				continue;
+			const std::string key = sm_playlist_normalize_path_key(it.file_path);
+			if (!key.empty())
+				++occ_total[key];
+		}
+		for (size_t idx = 0; idx < snap.playlist.size(); ++idx) {
+			const auto &it = snap.playlist[idx];
+			if (it.item_type == sm_item_type_t::SM_ITEM_HEADER || it.file_path.empty())
+				continue;
+			const std::string key = sm_playlist_normalize_path_key(it.file_path);
+			if (!key.empty()) {
+				occ_table[idx].total_occurrences = occ_total[key];
+				occ_table[idx].occurrence_index = ++occ_seen[key];
+			}
+		}
+
 		int playable_num = 0;
 		int total_playable_in_scope = 0;
 		int matched_playable_in_scope = 0;
@@ -1419,7 +1496,7 @@ void sm_drop_dock_widget_t::refresh_scene_playlist()
 			visible_entry_t ve;
 			ve.playlist_index = i;
 			ve.playable_number = playable_num;
-			ve.occ_info = sm_playlist_get_occurrence_info(snap.playlist, i);
+			ve.occ_info = occ_table[i];
 			ve.probe = probe;
 			ve.inside_block = cur_inside_block;
 			ve.block_color = cur_block_color;
@@ -1850,7 +1927,7 @@ void sm_drop_dock_widget_t::refresh_scene_playlist()
 			new QPushButton(QString::fromUtf8(obs_module_text("DockTabCloseBtn")), disc_card);
 		close_tab_btn->setFixedHeight(26);
 		close_tab_btn->setFocusPolicy(Qt::NoFocus);
-		close_tab_btn->setStyleSheet("QPushButton { padding: 4px 12px; min-width: 0px; border-radius: 4px; }");
+		close_tab_btn->setStyleSheet("QPushButton { padding: 4px 12px; min-width: 0px; min-height: 0px; border-radius: 4px; }");
 		QObject::connect(close_tab_btn, &QPushButton::clicked, [this]() { close_pinned_tab(active_tab_id_); });
 		disc_layout->addWidget(close_tab_btn);
 
@@ -1899,7 +1976,7 @@ void sm_drop_dock_widget_t::refresh_scene_playlist()
 			new QPushButton(QString::fromUtf8(obs_module_text("DockBtnCreateAndAddVideos")), cta_card);
 		create_add_btn->setFixedHeight(28);
 		create_add_btn->setFocusPolicy(Qt::NoFocus);
-		create_add_btn->setStyleSheet("QPushButton { padding: 4px 12px; min-width: 0px; border-radius: 4px; }");
+		create_add_btn->setStyleSheet("QPushButton { padding: 4px 12px; min-width: 0px; min-height: 0px; border-radius: 4px; }");
 		QObject::connect(create_add_btn, &QPushButton::clicked, [this]() { prompt_and_add_videos(); });
 		cta_layout->addWidget(create_add_btn);
 
@@ -2448,12 +2525,12 @@ void sm_drop_dock_widget_t::update_color_filter_btn_visual()
 		const char *hex = sm_item_color_hex(filter_color_);
 		const QString bcol = (hex && hex[0] != '\0') ? QString::fromLatin1(hex) : sm_qs(th.accent);
 		color_filter_btn_->setStyleSheet(
-			QString("QPushButton { padding: 0px; min-width: 0px; border-radius: 4px; "
+			QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
 				"border: 1px solid %1; background-color: %2; }")
 				.arg(bcol, sm_qs(th.surface_pill_hover)));
 	} else {
 		color_filter_btn_->setStyleSheet(
-			QString("QPushButton { padding: 0px; min-width: 0px; border-radius: 4px; "
+			QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
 				"border: 1px solid %1; background-color: %2; }"
 				"QPushButton:hover { background-color: %3; }")
 				.arg(sm_qs(th.border), sm_qs(th.surface_pill), sm_qs(th.surface_pill_hover)));
@@ -2867,8 +2944,24 @@ void sm_drop_dock_widget_t::update_rundown_footer(const sm_scene_dock_snapshot_t
 	auto &probe_cache = sm_media_probe_cache_t::instance();
 	const sm_rundown_summary_t sum = sm_compute_rundown_summary(
 		snap.playlist, [&](const std::string &path) { return probe_cache.cached_duration_ms(path); });
+	const sm_preflight_summary_t pf = sm_playlist_compute_preflight_summary(
+		snap.playlist, snap.active_item_id, 0,
+		[&](const std::string &path) { return !path.empty() && !QFileInfo::exists(QString::fromUtf8(path.c_str())); },
+		[&](const std::string &path) { return probe_cache.cached_duration_ms(path); });
 	QString text = QString::fromUtf8(obs_module_text("DockRundownFooterFormat"))
 			       .arg(format_ms(sum.total_effective_ms), format_ms(sum.remaining_effective_ms));
+
+	if (pf.remaining_duration_ms > 0) {
+		const QTime eta = QTime::currentTime().addMSecs(static_cast<int>(
+			std::min<int64_t>(pf.remaining_duration_ms, 24LL * 3600LL * 1000LL)));
+		text += QString::fromUtf8("  ·  ~%1").arg(eta.toString("HH:mm:ss"));
+	}
+	if (pf.offline_count > 0) {
+		text += QString::fromUtf8("  ·  ⚠ %1 offline").arg(pf.offline_count);
+	}
+	if (pf.stop_stream_count > 0) {
+		text += QString::fromUtf8("  ·  ⏹ Stop");
+	}
 
 	const std::string block_id = !active_tab_block_id_.empty() ? active_tab_block_id_ : snap.active_block_id;
 	if (!block_id.empty()) {
@@ -3455,17 +3548,22 @@ void sm_drop_dock_widget_t::open_quick_dock_mode_menu(QPushButton *anchor)
 	menu.exec(anchor->mapToGlobal(QPoint(0, anchor->height())));
 }
 
-QString sm_drop_dock_widget_t::resolve_tally_accent(const sm_scene_dock_snapshot_t &snap) const
+QString sm_drop_dock_widget_t::resolve_tally_accent_from_flags(bool in_program, bool in_preview,
+							       sm_playback_state_t state) const
 {
 	const sm_theme_tokens_t th = sm_theme_from_widget(this);
-	if (snap.in_program)
+	if (in_program)
 		return sm_qs(th.pgm);
-	if (snap.in_preview)
-		return (snap.media.state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING) ? sm_qs(th.amber)
-											 : sm_qs(th.prv);
-	if (snap.media.state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING)
+	if (in_preview)
+		return (state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING) ? sm_qs(th.amber) : sm_qs(th.prv);
+	if (state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING)
 		return sm_qs(th.amber);
 	return sm_qs(th.accent);
+}
+
+QString sm_drop_dock_widget_t::resolve_tally_accent(const sm_scene_dock_snapshot_t &snap) const
+{
+	return resolve_tally_accent_from_flags(snap.in_program, snap.in_preview, snap.media.state);
 }
 
 void sm_drop_dock_widget_t::open_list_overflow_menu(QPushButton *anchor)
@@ -3701,7 +3799,7 @@ void sm_drop_dock_widget_t::confirm_and_remove_block_by_id(const std::string &bl
 				&dlg);
 	with_items_btn->setStyleSheet(
 		QString("QPushButton { background-color: %1; color: %2; font-weight: 700; "
-			"padding: 4px 12px; min-width: 0px; border-radius: 4px; }"
+			"padding: 4px 12px; min-width: 0px; min-height: 0px; border-radius: 4px; }"
 			"QPushButton:hover { background-color: %3; }")
 			.arg(sm_qs(th.pgm), sm_qs(th.text_on_accent), sm_qs(th.pgm_hover)));
 	auto *cancel_btn = new QPushButton(QString::fromUtf8(obs_module_text("ItemCancelBtn")), &dlg);
@@ -4051,7 +4149,33 @@ void sm_drop_dock_widget_t::open_quick_source_overlay_menu(QPushButton *anchor)
 		});
 	}
 
+	const auto standalone_overlays = sm_overlay_list_sources(false);
+	if (!standalone_overlays.empty()) {
+		menu.addSeparator();
+		QMenu *ovl_sub = menu.addMenu(QString::fromUtf8(obs_module_text("DockMenuEditSceneOverlays")));
+		for (const auto &ov : standalone_overlays) {
+			QString lbl = QString::fromUtf8(ov.source_name.c_str());
+			if (ov.in_program)
+				lbl += " [PGM]";
+			else if (ov.in_preview)
+				lbl += " [PRV]";
+			QAction *ed_act = ovl_sub->addAction(lbl);
+			QObject::connect(ed_act, &QAction::triggered, [this, u = ov.uuid]() {
+				sm_modal_guard_t guard(this);
+				sm_open_overlay_source_editor_dialog(u, this);
+			});
+		}
+	}
+
 	menu.addSeparator();
+	QAction *new_ovl_src = menu.addAction(QString::fromUtf8(obs_module_text("DockMenuCreateOverlaySource")));
+	QObject::connect(new_ovl_src, &QAction::triggered, [this]() {
+		sm_modal_guard_t guard(this);
+		const std::string created = sm_prompt_create_overlay_source_dialog(this);
+		if (!created.empty())
+			sm_open_overlay_source_editor_dialog(created, this);
+	});
+
 	QAction *cfg_src_ov = menu.addAction(QString::fromUtf8(obs_module_text("DockMenuSourceOverlaySettings")));
 	QObject::connect(cfg_src_ov, &QAction::triggered, [this]() { open_source_profile_dialog(3); });
 
@@ -4063,18 +4187,52 @@ void sm_drop_dock_widget_t::open_quick_source_overlay_menu(QPushButton *anchor)
 
 void sm_drop_dock_widget_t::update_player_from_snapshot(const sm_scene_dock_snapshot_t &snap)
 {
+	sm_playback_poll_t poll;
+	poll.has_source = snap.has_source;
+	poll.in_program = snap.in_program;
+	poll.in_preview = snap.in_preview;
+	poll.studio_mode_active = snap.studio_mode_active;
+	poll.has_configured_overlay = snap.has_configured_overlay;
+	poll.source_muted = snap.source_muted;
+	poll.audio_peak_level = snap.audio_peak_level;
+	poll.playlist_revision = snap.playlist_revision;
+	poll.playlist_size = snap.playlist.size();
+	poll.scene_name = snap.scene_name;
+	poll.source_uuid = snap.source_uuid;
+	poll.active_item_id = snap.active_item_id;
+	poll.active_block_id = snap.active_block_id;
+	poll.queued_next_item_id = snap.queued_next_item_id;
+	poll.resolved_next_item_id = snap.resolved_next_item_id;
+	poll.resolved_next_title = snap.resolved_next_title;
+	poll.media = snap.media;
+	poll.overlay = snap.overlay;
+	poll.overlay_is_lit = snap.overlay.visible;
+	if (!snap.active_item_id.empty()) {
+		for (const auto &it : snap.playlist) {
+			if (it.id != snap.active_item_id)
+				continue;
+			poll.active_item_title = it.title;
+			poll.active_cue_remaining_ms = it.cue_remaining_ms;
+			const bool is_tpl =
+				(it.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_TEMPLATE ||
+				 (it.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_INHERIT &&
+				  snap.base_browser.overlay_mode == sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE));
+			if (is_tpl)
+				poll.overlay_is_lit = sm_template_data_has_visible_slot(it.overlay_template_data);
+			break;
+		}
+	}
+	update_player_from_poll(poll);
+}
+
+void sm_drop_dock_widget_t::update_player_from_poll(const sm_playback_poll_t &snap)
+{
 	const sm_theme_tokens_t th = sm_theme_from_widget(this);
 	const sm_dock_appearance_t appear = sm_global_config_get().dock_appearance;
 	QString active_title = QString::fromUtf8(obs_module_text("DockNoVideoActive"));
-	int64_t active_cue_remaining_ms = 0;
-	if (!snap.active_item_id.empty()) {
-		for (const auto &it : snap.playlist) {
-			if (it.id == snap.active_item_id) {
-				active_title = QString::fromUtf8(it.title.c_str());
-				active_cue_remaining_ms = it.cue_remaining_ms;
-				break;
-			}
-		}
+	const int64_t active_cue_remaining_ms = snap.active_cue_remaining_ms;
+	if (!snap.active_item_title.empty()) {
+		active_title = QString::fromUtf8(snap.active_item_title.c_str());
 	} else if (!snap.media.file_path.empty()) {
 		active_title = QFileInfo(QString::fromUtf8(snap.media.file_path.c_str())).completeBaseName();
 	}
@@ -4090,7 +4248,7 @@ void sm_drop_dock_widget_t::update_player_from_snapshot(const sm_scene_dock_snap
 
 	if (idle_play_btn_) {
 		idle_play_btn_->setVisible(!player_active);
-		idle_play_btn_->setEnabled(snap.has_source && !snap.playlist.empty());
+		idle_play_btn_->setEnabled(snap.has_source && snap.playlist_size > 0);
 	}
 	if (player_active_row_widget_)
 		player_active_row_widget_->setVisible(player_active);
@@ -4129,40 +4287,10 @@ void sm_drop_dock_widget_t::update_player_from_snapshot(const sm_scene_dock_snap
 		}
 	}
 
-	bool has_block_rem = false;
-	int64_t block_rem_ms = 0;
-	if (!snap.active_block_id.empty() && !snap.active_item_id.empty() && !is_manual_still &&
-	    (is_playing || is_paused)) {
-		const int blk_idx = sm_playlist_find_block_index_by_id(snap.playlist, snap.active_block_id);
-		if (blk_idx >= 0) {
-			const sm_block_range_t br = sm_playlist_find_block_range(snap.playlist, blk_idx);
-			int act_idx = -1;
-			for (int i = blk_idx + 1; i < br.end_index; ++i) {
-				if (snap.playlist[static_cast<size_t>(i)].id == snap.active_item_id) {
-					act_idx = i;
-					break;
-				}
-			}
-			if (act_idx > blk_idx) {
-				block_rem_ms = active_rem_ms;
-				auto &probe_cache = sm_media_probe_cache_t::instance();
-				for (int i = act_idx + 1; i < br.end_index; ++i) {
-					const auto &it = snap.playlist[static_cast<size_t>(i)];
-					if (it.item_type == sm_item_type_t::SM_ITEM_HEADER)
-						break;
-					const int64_t src_dur = (it.item_type == sm_item_type_t::SM_ITEM_VIDEO)
-									? probe_cache.cached_duration_ms(it.file_path)
-									: 0;
-					const int64_t eff = sm_compute_item_effective_duration_ms(
-						src_dur, it.trim_in_ms, it.trim_out_ms, it.speed_percent, it.item_type,
-						it.still_duration_ms);
-					if (eff > 0)
-						block_rem_ms += eff;
-				}
-				has_block_rem = true;
-			}
-		}
-	}
+	const bool has_block_rem =
+		(cached_in_active_block_ && !snap.active_block_id.empty() && !snap.active_item_id.empty() &&
+		 !is_manual_still && (is_playing || is_paused));
+	const int64_t block_rem_ms = has_block_rem ? (active_rem_ms + cached_block_following_ms_) : 0;
 
 	if (next_up_row_widget_ && next_up_label_) {
 		const bool show_next =
@@ -4190,7 +4318,7 @@ void sm_drop_dock_widget_t::update_player_from_snapshot(const sm_scene_dock_snap
 			next_clear_btn_->setVisible(show_next && !snap.queued_next_item_id.empty());
 	}
 
-	const QString tally_accent = resolve_tally_accent(snap);
+	const QString tally_accent = resolve_tally_accent_from_flags(snap.in_program, snap.in_preview, snap.media.state);
 	const int tally_key =
 		(snap.in_program ? 100 : (snap.in_preview ? 50 : 0)) + static_cast<int>(snap.media.state);
 	if (tally_key != last_tally_key_) {
@@ -4290,21 +4418,7 @@ void sm_drop_dock_widget_t::update_player_from_snapshot(const sm_scene_dock_snap
 	}
 
 	if (overlay_vis_btn_) {
-		bool is_lit = snap.overlay.visible;
-		if (!snap.active_item_id.empty()) {
-			for (const auto &act_it : snap.playlist) {
-				if (act_it.id != snap.active_item_id)
-					continue;
-				const bool is_tpl =
-					(act_it.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_TEMPLATE ||
-					 (act_it.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_INHERIT &&
-					  snap.base_browser.overlay_mode == sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE));
-				if (is_tpl)
-					is_lit = sm_template_data_has_visible_slot(act_it.overlay_template_data);
-				break;
-			}
-		}
-		overlay_vis_btn_->setChecked(is_lit);
+		overlay_vis_btn_->setChecked(snap.overlay_is_lit);
 	}
 
 	if (vu_meter_) {
@@ -4335,14 +4449,15 @@ void sm_drop_dock_widget_t::poll_playback_ui()
 	}
 	if (!isVisible())
 		return;
-	const sm_scene_dock_snapshot_t snap = sm_target_get_snapshot(current_target());
+	const sm_playback_poll_t poll = sm_target_get_playback_poll(current_target());
 	const uint64_t probe_rev = sm_media_probe_cache_t::instance().revision();
 	const bool needs_rebuild =
-		deferred_refresh_pending_ || snap.active_item_id != last_active_item_id_ ||
-		snap.queued_next_item_id != last_queued_next_item_id_ ||
-		snap.resolved_next_item_id != last_resolved_next_item_id_ ||
-		snap.has_configured_overlay != last_has_configured_overlay_ || snap.source_uuid != last_source_uuid_ ||
-		snap.scene_name != last_scene_name_ || snap.playlist.size() != cached_playlist_size_ ||
+		deferred_refresh_pending_ || poll.playlist_revision != last_playlist_revision_ ||
+		poll.active_item_id != last_active_item_id_ ||
+		poll.queued_next_item_id != last_queued_next_item_id_ ||
+		poll.resolved_next_item_id != last_resolved_next_item_id_ ||
+		poll.has_configured_overlay != last_has_configured_overlay_ || poll.source_uuid != last_source_uuid_ ||
+		poll.scene_name != last_scene_name_ || poll.playlist_size != cached_playlist_size_ ||
 		probe_rev != last_probe_revision_;
 	if (needs_rebuild) {
 		if (modal_depth_ > 0 || QApplication::mouseButtons() != Qt::NoButton) {
@@ -4352,7 +4467,7 @@ void sm_drop_dock_widget_t::poll_playback_ui()
 			return;
 		}
 	}
-	update_player_from_snapshot(snap);
+	update_player_from_poll(poll);
 	if (++tab_tally_poll_counter_ >= 5) {
 		tab_tally_poll_counter_ = 0;
 		refresh_tab_tallies();
@@ -4382,10 +4497,10 @@ void sm_drop_dock_widget_t::sync_tab_bar_and_mode_visibility()
 			return;
 		btn->setStyleSheet(
 			highlighted
-				? QString("QPushButton { padding: 0px; min-width: 0px; border-radius: 4px; "
+				? QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
 					  "border: 1px solid %1; background-color: %2; }")
 					  .arg(sm_qs(th.accent), sm_qs(th.accent_bg))
-				: QString("QPushButton { padding: 0px; min-width: 0px; }"));
+				: QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; }"));
 	};
 	update_mode_btn_style(tab_mode_btn_, is_tabs);
 	update_mode_btn_style(scene_mode_btn_, cfg.dock_mode == sm_dock_mode_t::SM_DOCK_MODE_FIXED);
@@ -4469,11 +4584,11 @@ void sm_drop_dock_widget_t::sync_tab_bar_and_mode_visibility()
 		if (active) {
 			return QString("QPushButton { background-color: %1; border: 1px solid %2; "
 				       "border-radius: 4px; color: %3; font-size: 11px; font-weight: 700; "
-				       "padding: 0px 8px; min-width: 0px; }")
+				       "padding: 0px 8px; min-width: 0px; min-height: 0px; }")
 				.arg(sm_qs(th.accent_bg), sm_qs(th.accent), sm_qs(th.text_primary));
 		}
 		return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-			       "color: %3; font-size: 11px; font-weight: 500; padding: 0px 8px; min-width: 0px; }"
+			       "color: %3; font-size: 11px; font-weight: 500; padding: 0px 8px; min-width: 0px; min-height: 0px; }"
 			       "QPushButton:hover { background-color: %4; }")
 			.arg(sm_qs(th.surface_pill), sm_qs(th.border_subtle), sm_qs(th.text_secondary),
 			     sm_qs(th.surface_pill_hover));

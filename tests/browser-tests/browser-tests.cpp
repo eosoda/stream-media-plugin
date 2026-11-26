@@ -234,6 +234,7 @@ int main()
 		}
 		SM_CHECK(!found_dir.empty());
 		const auto builtins = sm_template_discover_builtins(found_dir);
+		SM_CHECK(builtins.size() >= 5);
 		const sm_overlay_template_def_t *news = sm_template_find_by_id(builtins, SM_BUILTIN_NEWS_GC_TEMPLATE_ID);
 		SM_CHECK(news != nullptr);
 		SM_CHECK(news->is_builtin);
@@ -241,6 +242,31 @@ int main()
 		SM_CHECK(news->slot_list[0].key == "entrevistado");
 		SM_CHECK(news->slot_list[1].key == "materia");
 		SM_CHECK(news->options.size() >= 3);
+
+		// Verify all 4 new v1.5.0 native templates are discovered and parsed cleanly
+		SM_CHECK(sm_template_find_by_id(builtins, "builtin_breaking_news") != nullptr);
+		SM_CHECK(sm_template_find_by_id(builtins, "builtin_corner_bug") != nullptr);
+		SM_CHECK(sm_template_find_by_id(builtins, "builtin_speaker_credit") != nullptr);
+		SM_CHECK(sm_template_find_by_id(builtins, "builtin_agenda_card") != nullptr);
+
+		// Verify CSV import/export round-trip and sm_template_data_signature link target sensitivity
+		sm_template_data_t csv_data;
+		const std::string csv_in =
+			"slot,label,field1,field2\n"
+			"entrevistado,,Maria Silva,Engenheira\n"
+			"materia,,Inovacao no Broadcast,AO VIVO\n";
+		const int imported = sm_template_import_csv(*news, csv_in, &csv_data, true);
+		SM_CHECK(imported == 2);
+		SM_CHECK(sm_template_data_total_entries(csv_data) == 2);
+		SM_CHECK(sm_template_data_has_any_links(csv_data));
+
+		const std::string csv_out = sm_template_export_csv(*news, csv_data);
+		SM_CHECK(csv_out.find("Maria Silva") != std::string::npos);
+		SM_CHECK(csv_out.find("Inovacao no Broadcast") != std::string::npos);
+
+		const std::string sig_before = sm_template_data_signature(csv_data);
+		csv_data.option_values.push_back({"accentColor", "#ff0000"});
+		SM_CHECK(sm_template_data_signature(csv_data) != sig_before);
 	}
 
 	// 9. Dynamic slot entries, label formatting, optional bidirectional links, toggle off & pre-arm

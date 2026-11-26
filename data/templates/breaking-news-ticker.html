@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StreamMedia — Breaking News &amp; Ticker</title>
+
+<script type="application/json" id="sm-template-manifest">
+{
+  "id": "builtin_breaking_news",
+  "name": "Breaking News — Tarja & Ticker",
+  "description": "Tarja jornalística de última hora com manchete principal e barra ticker rolante independente no rodapé ou topo.",
+  "version": "1.0.0",
+  "author": "StreamMedia Engine",
+  "defaultStartBehavior": "manual",
+  "defaultAutoHideSec": 0,
+  "defaultHideOnStop": true,
+  "slots": [
+    {
+      "key": "manchete",
+      "label": "Manchete Urgente",
+      "displayFormat": "{chapeu}: {texto}",
+      "allowMultiple": true,
+      "clearable": true,
+      "subfields": [
+        { "key": "chapeu", "label": "Etiqueta / Chapéu", "type": "text", "placeholder": "URGENTE", "default": "URGENTE", "required": false },
+        { "key": "texto", "label": "Manchete", "type": "text", "placeholder": "Ex: Coletiva começa em instantes ao vivo", "default": "", "required": true }
+      ]
+    },
+    {
+      "key": "ticker",
+      "label": "Ticker Rolante",
+      "displayFormat": "{mensagem}",
+      "allowMultiple": true,
+      "clearable": true,
+      "subfields": [
+        { "key": "mensagem", "label": "Texto do Ticker", "type": "text", "placeholder": "Ex: Acompanhe a cobertura completa em nossas redes • Envie sua pergunta", "default": "", "required": true }
+      ]
+    }
+  ],
+  "options": [
+    { "key": "accentColor", "label": "Cor de destaque", "type": "color", "default": "#dc2626" },
+    { "key": "position", "label": "Posição", "type": "select", "default": "bottom", "options": [
+      { "value": "bottom", "label": "Rodapé" },
+      { "value": "top", "label": "Topo" }
+    ]},
+    { "key": "tickerSpeed", "label": "Velocidade do Ticker", "type": "select", "default": "22", "options": [
+      { "value": "30", "label": "Lento" },
+      { "value": "22", "label": "Normal" },
+      { "value": "14", "label": "Rápido" }
+    ]}
+  ]
+}
+</script>
+
+<style>
+  :root {
+    --accent: #dc2626;
+    --ticker-sec: 22s;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: transparent;
+    font-family: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .stage {
+    position: fixed; inset: 0; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: flex-end;
+    padding: 0 48px 36px 48px; gap: 8px;
+  }
+  .stage.pos-top { justify-content: flex-start; padding: 32px 48px 0 48px; }
+  .banner {
+    display: flex; align-items: stretch; border-radius: 8px; overflow: hidden;
+    background: rgba(12, 16, 24, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    opacity: 0; transform: translateY(22px);
+    transition: opacity 240ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .stage.pos-top .banner { transform: translateY(-22px); }
+  .banner.visible { opacity: 1; transform: translateY(0); }
+  .badge {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--accent); color: #ffffff;
+    padding: 12px 20px; font-size: 16px; font-weight: 900;
+    letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap;
+  }
+  .pulse {
+    width: 9px; height: 9px; border-radius: 50%; background: #fff;
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.75); } }
+  .headline-text {
+    flex: 1; padding: 12px 22px; color: #f8fafc;
+    font-size: 24px; font-weight: 800; line-height: 1.2;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ticker-bar {
+    display: flex; align-items: center; height: 38px; border-radius: 6px; overflow: hidden;
+    background: rgba(10, 14, 22, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-left: 5px solid var(--accent);
+    opacity: 0; transform: translateY(14px);
+    transition: opacity 220ms ease, transform 240ms ease;
+  }
+  .ticker-bar.visible { opacity: 1; transform: translateY(0); }
+  .ticker-track {
+    display: inline-block; white-space: nowrap;
+    padding-left: 100%; color: #e2e8f0;
+    font-size: 16px; font-weight: 600;
+    animation: marquee var(--ticker-sec) linear infinite;
+  }
+  @keyframes marquee { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
+</style>
+</head>
+<body>
+  <div id="stage" class="stage">
+    <div id="banner" class="banner">
+      <div id="badge" class="badge"><span class="pulse"></span><span id="badgeText">URGENTE</span></div>
+      <div id="headlineText" class="headline-text"></div>
+    </div>
+    <div id="tickerBar" class="ticker-bar">
+      <div id="tickerTrack" class="ticker-track"></div>
+    </div>
+  </div>
+<script>
+(() => {
+  const stage = document.getElementById("stage");
+  const banner = document.getElementById("banner");
+  const badgeText = document.getElementById("badgeText");
+  const headlineText = document.getElementById("headlineText");
+  const tickerBar = document.getElementById("tickerBar");
+  const tickerTrack = document.getElementById("tickerTrack");
+  let lastRevision = -1;
+
+  function applyOptions(opts) {
+    if (!opts) return;
+    if (opts.accentColor && CSS.supports("color", String(opts.accentColor))) {
+      document.documentElement.style.setProperty("--accent", String(opts.accentColor));
+    }
+    stage.classList.toggle("pos-top", String(opts.position || "bottom") === "top");
+    const sp = Number(opts.tickerSpeed || 22);
+    if (Number.isFinite(sp) && sp >= 6 && sp <= 60) {
+      document.documentElement.style.setProperty("--ticker-sec", sp + "s");
+    }
+  }
+
+  function handle(detail) {
+    if (!detail || typeof detail !== "object") return;
+    if (typeof detail.revision === "number") {
+      if (detail.revision > 1 && detail.revision <= lastRevision) return;
+      lastRevision = detail.revision;
+    }
+    applyOptions(detail.options);
+    if (detail.active === false) {
+      banner.classList.remove("visible");
+      tickerBar.classList.remove("visible");
+      return;
+    }
+    const slots = detail.slots || {};
+    const m = slots.manchete;
+    const mVals = (m && m.values) || {};
+    const texto = String(mVals.texto || "").trim();
+    const chapeu = String(mVals.chapeu || "URGENTE").trim() || "URGENTE";
+    if (m && m.visible && texto) {
+      badgeText.textContent = chapeu;
+      headlineText.textContent = texto;
+      banner.classList.add("visible");
+    } else {
+      banner.classList.remove("visible");
+    }
+
+    const t = slots.ticker;
+    const tVals = (t && t.values) || {};
+    const msg = String(tVals.mensagem || "").trim();
+    if (t && t.visible && msg) {
+      if (tickerTrack.textContent !== msg) tickerTrack.textContent = msg;
+      tickerBar.classList.add("visible");
+    } else {
+      tickerBar.classList.remove("visible");
+    }
+  }
+
+  window.addEventListener("streammedia:template", (ev) => handle(ev.detail));
+})();
+</script>
+</body>
+</html>

@@ -749,10 +749,16 @@
       <div class="modes-left">
         <button id="seqBtn" type="button">Sequencial</button>
         <button id="loopListBtn" type="button">Loop da lista</button>
+        <button id="stopStreamBtn" type="button" title="Encerrar transmissão automaticamente ao fim do vídeo">⏹ Parar Live</button>
+        <button id="reloadOverlayBtn" type="button" title="Recarregar camada HTML / GC">↻ Overlay</button>
         <button id="resetPlayedBtn" type="button">Resetar exibidos</button>
         <button id="pgmLockBtn" type="button" title="Exigir confirmação dupla para enviar ao Programa">🔒 Trava PGM</button>
       </div>
-      <button id="refreshBtn" type="button" class="btn-ghost">↻ Atualizar</button>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <label for="volSlider" style="font-size:11px;color:var(--muted);white-space:nowrap;">🔊 <span id="volLabel">100%</span></label>
+        <input id="volSlider" type="range" min="0" max="100" value="100" style="width:90px;accent-color:var(--blue);cursor:pointer;">
+        <button id="refreshBtn" type="button" class="btn-ghost">↻ Atualizar</button>
+      </div>
     </div>
 
     <div class="filter-bar">
@@ -898,6 +904,10 @@
     activeGcPanel: document.getElementById("activeGcPanel"),
     seqBtn: document.getElementById("seqBtn"),
     loopListBtn: document.getElementById("loopListBtn"),
+    stopStreamBtn: document.getElementById("stopStreamBtn"),
+    reloadOverlayBtn: document.getElementById("reloadOverlayBtn"),
+    volSlider: document.getElementById("volSlider"),
+    volLabel: document.getElementById("volLabel"),
     resetPlayedBtn: document.getElementById("resetPlayedBtn"),
     pgmLockBtn: document.getElementById("pgmLockBtn"),
     refreshBtn: document.getElementById("refreshBtn"),
@@ -1342,6 +1352,14 @@
     els.overlayBtn.classList.toggle("btn-active", Boolean(overlay.visible));
     els.seqBtn.classList.toggle("btn-active", Boolean(pl.sequentialPlayback));
     els.loopListBtn.classList.toggle("btn-active", Boolean(pl.playlistLoop));
+    if (els.stopStreamBtn) {
+      els.stopStreamBtn.classList.toggle("btn-pgm", Boolean(st.stopStreamOnVideoEnd));
+    }
+    if (els.volSlider && document.activeElement !== els.volSlider) {
+      const vol = Math.round(Number(media.volumePercent != null ? media.volumePercent : 100));
+      els.volSlider.value = String(Math.max(0, Math.min(100, vol)));
+      if (els.volLabel) els.volLabel.textContent = vol + "%";
+    }
 
     // Compute remaining block duration (even when on the last item of a block)
     let hasBlockRem = false;
@@ -2395,6 +2413,28 @@
     await callVendor("SetPlaylistModes", { playlistLoop: !cur });
     refreshState();
   });
+  if (els.stopStreamBtn) {
+    els.stopStreamBtn.addEventListener("click", async () => {
+      const cur = Boolean(currentState && currentState.stopStreamOnVideoEnd);
+      await callVendor("SetStopStreamOnVideoEnd", { enabled: !cur });
+      refreshState();
+    });
+  }
+  if (els.reloadOverlayBtn) {
+    els.reloadOverlayBtn.addEventListener("click", async () => {
+      await callVendor("ReloadOverlay");
+      refreshState();
+    });
+  }
+  if (els.volSlider) {
+    els.volSlider.addEventListener("input", () => {
+      if (els.volLabel) els.volLabel.textContent = els.volSlider.value + "%";
+    });
+    els.volSlider.addEventListener("change", async () => {
+      await callVendor("SetVolume", { volumePercent: Number(els.volSlider.value) });
+      refreshState();
+    });
+  }
   els.resetPlayedBtn.addEventListener("click", async () => { await callVendor("ResetPlayed"); refreshState(); });
 
   els.seekTrack.addEventListener("click", async (ev) => {
@@ -2408,6 +2448,18 @@
 
   [els.hostInput, els.portInput, els.passInput].forEach(inp => {
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (els.gcModalBackdrop && !els.gcModalBackdrop.classList.contains("hidden")) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeGcModal();
+      } else if (e.key === "Enter" && e.target && e.target.tagName === "INPUT" && e.target.type !== "checkbox") {
+        e.preventDefault();
+        submitGcModal();
+      }
+    }
   });
 })();
 </script>

@@ -27,6 +27,7 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #if defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
 #include <QImageReader>
+#include <QPainter>
 #include <QString>
 #endif
 
@@ -102,14 +103,21 @@ QImage scale_thumbnail_192x108(const QImage &src)
 {
 	if (src.isNull())
 		return {};
-	QImage scaled = src.scaled(192, 108, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-	if (scaled.width() > 192 || scaled.height() > 108) {
-		const int cx = std::max(0, (scaled.width() - 192) / 2);
-		const int cy = std::max(0, (scaled.height() - 108) / 2);
-		scaled = scaled.copy(cx, cy, 192, 108);
-	}
-	scaled.setDevicePixelRatio(2.0);
-	return scaled;
+	constexpr int kW = 192;
+	constexpr int kH = 108;
+	QImage fitted = src.scaled(kW, kH, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+	fitted.setDevicePixelRatio(1.0);
+	QImage canvas(kW, kH, QImage::Format_ARGB32_Premultiplied);
+	canvas.setDevicePixelRatio(1.0);
+	canvas.fill(QColor(13, 17, 23));
+	QPainter p(&canvas);
+	p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+	const int x = (kW - fitted.width()) / 2;
+	const int y = (kH - fitted.height()) / 2;
+	p.drawImage(QRect(x, y, fitted.width(), fitted.height()), fitted);
+	p.end();
+	canvas.setDevicePixelRatio(2.0);
+	return canvas;
 }
 #endif
 

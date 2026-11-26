@@ -2,6 +2,33 @@
   StreamMedia Engine — Version History (Changelog)
 ====================================================================
 
+[v1.5.0] — StreamMedia Overlay, 4 New Templates, Audio Mixer & High-DPI UI
+--------------------------------------------------------------------
+* New "StreamMedia Overlay" Source & Dedicated "StreamMedia Overlays" Dock:
+  - Standalone CG/HTML overlay source independent of video/media items,
+    with optional sound-effect audio output in the OBS Audio Mixer.
+  - New optional "StreamMedia Overlays" Dock to operate and edit
+    overlay sources side by side with the main Rundown Dock.
+* 4 New Built-in HTML Templates & CSV Support:
+  - Breaking News Ticker, Corner Bug / Scoreboard, Speaker Credit, and
+    Agenda / Rundown Card.
+  - CSV import and export for CG entries inside the template editor.
+* Unified Lock-Free Audio Mixer:
+  - Real weighted audio crossfading between transitioning videos,
+    simultaneous Browser Layer audio summing, smooth soft-clipping,
+    and strictly monotonic OBS audio timestamps.
+* Live Operation, Hotkeys, Web Remote & Pre-Flight:
+  - 8 new OBS Hotkeys for CG/Overlay (clear, links toggle, slots 1-5).
+  - Conditional "🔗 Links: ON/OFF" toggle and "+ Add CG" in expanded cards.
+  - Web Remote adds Volume slider, Stop Stream toggle, Reload Overlay
+    button, and Enter/Escape modal shortcuts.
+  - Rundown footer with Backtiming (~HH:MM:SS), offline file count, and
+    automatic Watch Folder reconnection for offline network paths.
+* UI Standardization, High-DPI & Thumbnails:
+  - 3x DPR vector icons, dropdown-style color swatches, unified split
+    buttons, clipping-free dialogs at 125%-150% DPI, and FIT thumbnails
+    without cropping portrait videos.
+
 [v1.4.8] — Native OBS 33+ Layout, Preload, Live Remote CG & Collect Files
 --------------------------------------------------------------------
 * OBS Studio 33+ Compatibility & Packaging:

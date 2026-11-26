@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StreamMedia — Agenda / Pauta</title>
+
+<script type="application/json" id="sm-template-manifest">
+{
+  "id": "builtin_agenda_card",
+  "name": "Agenda — Painel de Pauta",
+  "description": "Painel lateral ou central para exibir a pauta do evento/programa e destacar o tópico atual.",
+  "version": "1.0.0",
+  "author": "StreamMedia Engine",
+  "defaultStartBehavior": "manual",
+  "defaultAutoHideSec": 0,
+  "defaultHideOnStop": false,
+  "slots": [
+    {
+      "key": "bloco",
+      "label": "Cabeçalho da Pauta",
+      "displayFormat": "{titulo}",
+      "allowMultiple": true,
+      "clearable": true,
+      "subfields": [
+        { "key": "titulo", "label": "Título do Programa / Evento", "type": "text", "placeholder": "Ex: PAUTA DE HOJE", "default": "", "required": true },
+        { "key": "subtitulo", "label": "Subtítulo / Horário", "type": "text", "placeholder": "Ex: Edição Especial", "default": "", "required": false }
+      ]
+    },
+    {
+      "key": "topico",
+      "label": "Tópico em Destaque",
+      "displayFormat": "{horario} · {titulo}",
+      "allowMultiple": true,
+      "clearable": true,
+      "subfields": [
+        { "key": "horario", "label": "Horário / Ordem", "type": "text", "placeholder": "Ex: 01", "default": "", "required": false },
+        { "key": "titulo", "label": "Tópico", "type": "text", "placeholder": "Ex: Abertura e Destaques", "default": "", "required": true },
+        { "key": "detalhe", "label": "Detalhe (opcional)", "type": "text", "placeholder": "Ex: Com convidados especiais", "default": "", "required": false }
+      ]
+    }
+  ],
+  "options": [
+    { "key": "accentColor", "label": "Cor de destaque", "type": "color", "default": "#0ea5e9" },
+    { "key": "position", "label": "Posição", "type": "select", "default": "right-panel", "options": [
+      { "value": "right-panel", "label": "Painel Direito" },
+      { "value": "left-panel", "label": "Painel Esquerdo" },
+      { "value": "center-card", "label": "Cartão Central" }
+    ]}
+  ]
+}
+</script>
+
+<style>
+  :root { --accent: #0ea5e9; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden; background: transparent;
+    font-family: "Segoe UI", "Inter", system-ui, sans-serif;
+  }
+  .stage {
+    position: fixed; inset: 0; pointer-events: none; padding: 48px;
+    display: flex; align-items: center; justify-content: flex-end;
+  }
+  .stage.left-panel { justify-content: flex-start; }
+  .stage.center-card { justify-content: center; }
+  .panel {
+    width: 460px; max-width: 90vw; border-radius: 14px; overflow: hidden;
+    background: rgba(11, 16, 28, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    opacity: 0; transform: translateY(20px) scale(0.97);
+    transition: opacity 260ms ease, transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .panel.visible { opacity: 1; transform: translateY(0) scale(1); }
+  .panel-hdr {
+    background: linear-gradient(135deg, var(--accent), rgba(15, 23, 42, 0.95));
+    padding: 18px 22px; color: #fff;
+  }
+  .panel-title { font-size: 22px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; }
+  .panel-sub { font-size: 13px; font-weight: 600; opacity: 0.88; margin-top: 3px; }
+  .panel-body { padding: 18px 22px; }
+  .topic-badge {
+    display: inline-block; font-family: "Cascadia Mono", "Consolas", monospace;
+    font-size: 12px; font-weight: 800; color: #fff;
+    background: var(--accent); border-radius: 4px; padding: 2px 8px; margin-bottom: 8px;
+  }
+  .topic-title { font-size: 24px; font-weight: 800; color: #f8fafc; line-height: 1.25; }
+  .topic-detail { font-size: 15px; color: #cbd5e1; margin-top: 6px; line-height: 1.4; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <div id="stage" class="stage">
+    <div id="panel" class="panel">
+      <div id="panelHdr" class="panel-hdr hidden">
+        <div id="panelTitle" class="panel-title"></div>
+        <div id="panelSub" class="panel-sub hidden"></div>
+      </div>
+      <div id="panelBody" class="panel-body hidden">
+        <div id="topicBadge" class="topic-badge hidden"></div>
+        <div id="topicTitle" class="topic-title"></div>
+        <div id="topicDetail" class="topic-detail hidden"></div>
+      </div>
+    </div>
+  </div>
+<script>
+(() => {
+  const stage = document.getElementById("stage");
+  const panel = document.getElementById("panel");
+  const panelHdr = document.getElementById("panelHdr");
+  const panelTitle = document.getElementById("panelTitle");
+  const panelSub = document.getElementById("panelSub");
+  const panelBody = document.getElementById("panelBody");
+  const topicBadge = document.getElementById("topicBadge");
+  const topicTitle = document.getElementById("topicTitle");
+  const topicDetail = document.getElementById("topicDetail");
+  let lastRevision = -1;
+
+  function applyOptions(opts) {
+    if (!opts) return;
+    if (opts.accentColor && CSS.supports("color", String(opts.accentColor))) {
+      document.documentElement.style.setProperty("--accent", String(opts.accentColor));
+    }
+    stage.classList.remove("left-panel", "center-card");
+    const pos = String(opts.position || "right-panel");
+    if (pos === "left-panel" || pos === "center-card") stage.classList.add(pos);
+  }
+
+  function handle(detail) {
+    if (!detail || typeof detail !== "object") return;
+    if (typeof detail.revision === "number") {
+      if (detail.revision > 1 && detail.revision <= lastRevision) return;
+      lastRevision = detail.revision;
+    }
+    applyOptions(detail.options);
+    if (detail.active === false) {
+      panel.classList.remove("visible");
+      return;
+    }
+    const slots = detail.slots || {};
+    const b = slots.bloco;
+    const bv = (b && b.values) || {};
+    const bTitle = String(bv.titulo || "").trim();
+    const bSub = String(bv.subtitulo || "").trim();
+    const hasHdr = Boolean(b && b.visible && bTitle);
+    panelHdr.classList.toggle("hidden", !hasHdr);
+    if (hasHdr) {
+      panelTitle.textContent = bTitle;
+      panelSub.textContent = bSub;
+      panelSub.classList.toggle("hidden", !bSub);
+    }
+
+    const t = slots.topico;
+    const tv = (t && t.values) || {};
+    const tTitle = String(tv.titulo || "").trim();
+    const tTime = String(tv.horario || "").trim();
+    const tDet = String(tv.detalhe || "").trim();
+    const hasBody = Boolean(t && t.visible && tTitle);
+    panelBody.classList.toggle("hidden", !hasBody);
+    if (hasBody) {
+      topicBadge.textContent = tTime;
+      topicBadge.classList.toggle("hidden", !tTime);
+      topicTitle.textContent = tTitle;
+      topicDetail.textContent = tDet;
+      topicDetail.classList.toggle("hidden", !tDet);
+    }
+
+    panel.classList.toggle("visible", hasHdr || hasBody);
+  }
+
+  window.addEventListener("streammedia:template", (ev) => handle(ev.detail));
+})();
+</script>
+</body>
+</html>

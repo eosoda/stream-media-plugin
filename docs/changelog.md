@@ -4,6 +4,20 @@ Registro consolidado de todas as entregas e correções realizadas no projeto `s
 
 ---
 
+## [1.5.0] — StreamMedia Overlay, 4 Novos Templates, Audio Mixer Lock-Free & Padronização High-DPI
+
+- **Overlays & Templates**:
+  - Nova fonte OBS independente `StreamMedia Overlay` (`stream_media_overlay`) + Dock dedicada `StreamMedia Overlays` (`stream_media_overlay_dock`).
+  - 4 novos templates nativos (`breaking-news-ticker.html`, `corner-bug-scoreboard.html`, `speaker-credit.html`, `agenda-rundown-card.html`), importação/exportação CSV e validação defensiva de cores.
+- **Áudio Lock-Free**:
+  - Novo `sm_audio_mixer_t` + `sm_lockfree_audio_ring_t` (SPSC planar float) com crossfade ponderado de áudio, soma de Browser Layer, soft-clipping suave (`> 0.95f`) e guarda de timestamp monotônico.
+- **Operação, Hotkeys, Web Remote & Performance**:
+  - 8 novos OBS Hotkeys de GC/Overlay, replay burst de 3 estágios (`250/800/1500 ms`), Web Remote com Volume / Stop Stream / Reload Overlay, Pre-Flight & Backtiming no rodapé, poll leve de 10 Hz (`sm_playback_poll_t`), ocorrências em $O(N)$ e reconexão automática de Watch Folder.
+- **UI & High-DPI**:
+  - Padronização completa de botões (`min-height: 0px`), ícones vetoriais `3×` DPR, swatches de cor no padrão do dropdown, split buttons unificados, diálogos sem corte em 125%–150% DPI, miniaturas FIT sem recorte e card expandido priorizando GC.
+
+---
+
 ## [1.4.8] — OBS 33+ Nativo, Pré-carregamento, GC Remoto em Tempo Real & Pacote Portátil
 
 - **OBS Studio 33+ & Distribuição**:

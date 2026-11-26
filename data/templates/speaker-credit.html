@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StreamMedia — Crédito de Palestrante / Música</title>
+
+<script type="application/json" id="sm-template-manifest">
+{
+  "id": "builtin_speaker_credit",
+  "name": "Crédito — Palestrante / Música",
+  "description": "Cartão moderno para identificação de palestrante, convidado, arroba social ou crédito de música/tema.",
+  "version": "1.0.0",
+  "author": "StreamMedia Engine",
+  "defaultStartBehavior": "manual",
+  "defaultAutoHideSec": 8,
+  "defaultHideOnStop": true,
+  "slots": [
+    {
+      "key": "palestrante",
+      "label": "Palestrante / Convidado",
+      "displayFormat": "{nome} — {cargo}",
+      "allowMultiple": true,
+      "clearable": true,
+      "subfields": [
+        { "key": "nome", "label": "Nome", "type": "text", "placeholder": "Ex: Dra. Ana Costa", "default": "", "required": true },
+        { "key": "cargo", "label": "Cargo / Organização", "type": "text", "placeholder": "Ex: Diretora de Engenharia", "default": "", "required": false },
+        { "key": "handle", "label": "@Rede Social (opcional)", "type": "text", "placeholder": "Ex: @anacosta", "default": "", "required": false }
+      ]
+    },
+    {
+      "key": "tema",
+      "label": "Tema / Música",
+      "displayFormat": "{titulo}",
+      "allowMultiple": true,
+      "clearable": true,
+      "subfields": [
+        { "key": "titulo", "label": "Título da Palestra ou Música", "type": "text", "placeholder": "Ex: Futuro da Transmissão ao Vivo", "default": "", "required": true },
+        { "key": "subtitulo", "label": "Subtítulo / Artista (opcional)", "type": "text", "placeholder": "Ex: Painel Principal", "default": "", "required": false }
+      ]
+    }
+  ],
+  "options": [
+    { "key": "accentColor", "label": "Cor de destaque", "type": "color", "default": "#8b5cf6" },
+    { "key": "align", "label": "Alinhamento", "type": "select", "default": "left", "options": [
+      { "value": "left", "label": "Esquerda" },
+      { "value": "right", "label": "Direita" }
+    ]},
+    { "key": "style", "label": "Estilo visual", "type": "select", "default": "glass", "options": [
+      { "value": "glass", "label": "Glass (Translúcido)" },
+      { "value": "solid", "label": "Sólido Escuro" }
+    ]}
+  ]
+}
+</script>
+
+<style>
+  :root { --accent: #8b5cf6; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden; background: transparent;
+    font-family: "Segoe UI", "Inter", system-ui, sans-serif;
+  }
+  .stage {
+    position: fixed; inset: 0; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start;
+    padding: 0 56px 56px 56px; gap: 10px;
+  }
+  .stage.align-right { align-items: flex-end; }
+  .card {
+    max-width: 760px; padding: 14px 22px; border-radius: 12px;
+    background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-left: 5px solid var(--accent);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+    opacity: 0; transform: translateX(-28px);
+    transition: opacity 260ms ease, transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .stage.align-right .card {
+    border-left: 1px solid rgba(255, 255, 255, 0.15);
+    border-right: 5px solid var(--accent);
+    text-align: right; transform: translateX(28px);
+  }
+  body.style-solid .card { background: #0f172a; backdrop-filter: none; }
+  .card.visible { opacity: 1; transform: translateX(0); }
+  .name { font-size: 28px; font-weight: 800; color: #f8fafc; line-height: 1.15; }
+  .meta-line { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 4px; }
+  .stage.align-right .meta-line { justify-content: flex-end; }
+  .role { font-size: 16px; font-weight: 600; color: #cbd5e1; }
+  .handle {
+    font-size: 13px; font-weight: 700; color: #fff;
+    background: var(--accent); border-radius: 999px; padding: 2px 10px;
+  }
+  .topic-title { font-size: 20px; font-weight: 700; color: #f8fafc; }
+  .topic-sub { font-size: 14px; font-weight: 500; color: #94a3b8; margin-top: 2px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <div id="stage" class="stage">
+    <div id="speakerCard" class="card">
+      <div id="speakerName" class="name"></div>
+      <div id="metaLine" class="meta-line">
+        <span id="speakerRole" class="role"></span>
+        <span id="speakerHandle" class="handle hidden"></span>
+      </div>
+    </div>
+    <div id="topicCard" class="card">
+      <div id="topicTitle" class="topic-title"></div>
+      <div id="topicSub" class="topic-sub hidden"></div>
+    </div>
+  </div>
+<script>
+(() => {
+  const stage = document.getElementById("stage");
+  const speakerCard = document.getElementById("speakerCard");
+  const speakerName = document.getElementById("speakerName");
+  const speakerRole = document.getElementById("speakerRole");
+  const speakerHandle = document.getElementById("speakerHandle");
+  const metaLine = document.getElementById("metaLine");
+  const topicCard = document.getElementById("topicCard");
+  const topicTitle = document.getElementById("topicTitle");
+  const topicSub = document.getElementById("topicSub");
+  let lastRevision = -1;
+
+  function applyOptions(opts) {
+    if (!opts) return;
+    if (opts.accentColor && CSS.supports("color", String(opts.accentColor))) {
+      document.documentElement.style.setProperty("--accent", String(opts.accentColor));
+    }
+    stage.classList.toggle("align-right", String(opts.align || "left") === "right");
+    document.body.classList.toggle("style-solid", String(opts.style || "glass") === "solid");
+  }
+
+  function handle(detail) {
+    if (!detail || typeof detail !== "object") return;
+    if (typeof detail.revision === "number") {
+      if (detail.revision > 1 && detail.revision <= lastRevision) return;
+      lastRevision = detail.revision;
+    }
+    applyOptions(detail.options);
+    if (detail.active === false) {
+      speakerCard.classList.remove("visible");
+      topicCard.classList.remove("visible");
+      return;
+    }
+    const slots = detail.slots || {};
+    const sp = slots.palestrante;
+    const sv = (sp && sp.values) || {};
+    const nome = String(sv.nome || "").trim();
+    const cargo = String(sv.cargo || "").trim();
+    const handleTxt = String(sv.handle || "").trim();
+    if (sp && sp.visible && nome) {
+      speakerName.textContent = nome;
+      speakerRole.textContent = cargo;
+      speakerRole.classList.toggle("hidden", !cargo);
+      speakerHandle.textContent = handleTxt;
+      speakerHandle.classList.toggle("hidden", !handleTxt);
+      metaLine.classList.toggle("hidden", !cargo && !handleTxt);
+      speakerCard.classList.add("visible");
+    } else {
+      speakerCard.classList.remove("visible");
+    }
+
+    const tp = slots.tema;
+    const tv = (tp && tp.values) || {};
+    const titulo = String(tv.titulo || "").trim();
+    const sub = String(tv.subtitulo || "").trim();
+    if (tp && tp.visible && titulo) {
+      topicTitle.textContent = titulo;
+      topicSub.textContent = sub;
+      topicSub.classList.toggle("hidden", !sub);
+      topicCard.classList.add("visible");
+    } else {
+      topicCard.classList.remove("visible");
+    }
+  }
+
+  window.addEventListener("streammedia:template", (ev) => handle(ev.detail));
+})();
+</script>
+</body>
+</html>

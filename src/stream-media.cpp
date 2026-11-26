@@ -6,6 +6,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include "stream-media.h"
 
 #include "audio/audio-manager.h"
+#include "audio/audio-mixer.h"
 #include "automation/stream-automation.h"
 #include "browser/browser-layer.h"
 #include "canvas/canvas-manager.h"
@@ -219,6 +220,8 @@ public:
 			sm_websocket_emit_overlay_state(instance_uuid_, source_name(), st);
 		});
 
+		video_.set_audio_mixer(&audio_mixer_);
+		browser_.set_audio_mixer(&audio_mixer_);
 		video_.initialize(owner_);
 		browser_.initialize(owner_);
 		browser_.sync_canvas_size(canvas_.width(), canvas_.height());
@@ -327,6 +330,14 @@ public:
 					template_replay_2_ms_ -= dt_ms;
 					if (template_replay_2_ms_ <= 0.0) {
 						template_replay_2_ms_ = 0.0;
+						if (replay_payload.empty())
+							replay_payload = last_template_payload_;
+					}
+				}
+				if (template_replay_3_ms_ > 0.0) {
+					template_replay_3_ms_ -= dt_ms;
+					if (template_replay_3_ms_ <= 0.0) {
+						template_replay_3_ms_ = 0.0;
 						if (replay_payload.empty())
 							replay_payload = last_template_payload_;
 					}
@@ -559,14 +570,6 @@ public:
 
 		const sm_composition_plan_t plan = sm_compositor_build_plan(input);
 		compositor_.render(vsnap.video_child, vsnap.fading_child, browser_child, plan);
-	}
-
-	bool audio_render(uint64_t *ts_out, struct obs_source_audio_mix *audio_output, uint32_t mixers, size_t channels,
-			  size_t sample_rate)
-	{
-		return audio_.render_audio(video_.child_source(), video_.fading_child_source(),
-					   video_.transition_alpha(), browser_.child_source(), ts_out, audio_output,
-					   mixers, channels, sample_rate);
 	}
 
 	void on_activate(bool active)
@@ -1202,7 +1205,61 @@ public:
 		}
 		snap.has_configured_overlay = has_ov;
 		snap.queued_next_item_id = settings_.queued_next_item_id;
+		snap.playlist_revision = playlist_revision_.load(std::memory_order_relaxed);
 		resolve_next_item_locked(&snap.resolved_next_item_id, &snap.resolved_next_title);
+	}
+
+	void fill_playback_poll(sm_playback_poll_t &poll)
+	{
+		poll.has_source = true;
+		poll.in_program = in_program();
+		poll.in_preview = in_preview();
+		poll.audio_peak_level = audio_peak_level();
+		poll.source_muted = is_muted();
+		poll.media = video_.get_status();
+		poll.overlay = browser_.get_status();
+		poll.playlist_revision = playlist_revision_.load(std::memory_order_relaxed);
+
+		std::lock_guard<std::mutex> lock(state_mutex_);
+		poll.source_uuid = instance_uuid_;
+		poll.active_item_id = settings_.active_item_id;
+		poll.active_block_id = active_block_id_;
+		poll.queued_next_item_id = settings_.queued_next_item_id;
+		poll.playlist_size = settings_.playlist.size();
+		resolve_next_item_locked(&poll.resolved_next_item_id, &poll.resolved_next_title);
+
+		auto browser_has_content = [](const sm_browser_settings_t &b) {
+			if (!b.enabled)
+				return false;
+			if (b.overlay_mode == sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE)
+				return true;
+			return b.is_local_file ? !b.local_file.empty() : !b.url.empty();
+		};
+		bool has_ov = browser_has_content(base_browser_settings_) || browser_has_content(settings_.browser);
+		poll.overlay_is_lit = poll.overlay.visible;
+
+		for (const auto &it : settings_.playlist) {
+			if (it.item_type == sm_item_type_t::SM_ITEM_HEADER)
+				continue;
+			if (!has_ov &&
+			    (it.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_TEMPLATE ||
+			     (it.use_custom_overlay &&
+			      (it.overlay_is_local_file ? !it.overlay_local_file.empty() : !it.overlay_url.empty())))) {
+				has_ov = true;
+			}
+			if (!poll.active_item_id.empty() && it.id == poll.active_item_id) {
+				poll.active_item_title = it.title;
+				poll.active_cue_remaining_ms = it.cue_remaining_ms;
+				const bool is_tpl =
+					(it.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_TEMPLATE ||
+					 (it.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_INHERIT &&
+					  base_browser_settings_.overlay_mode ==
+						  sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE));
+				if (is_tpl)
+					poll.overlay_is_lit = sm_template_data_has_visible_slot(it.overlay_template_data);
+			}
+		}
+		poll.has_configured_overlay = has_ov;
 	}
 
 	bool reorder_playlist_item(const std::string &item_id, int target_index)
@@ -3366,6 +3423,7 @@ private:
 				last_template_payload_.clear();
 				template_replay_1_ms_ = 0.0;
 				template_replay_2_ms_ = 0.0;
+				template_replay_3_ms_ = 0.0;
 				return;
 			}
 			const sm_playlist_item_t *active_item = nullptr;
@@ -3397,6 +3455,7 @@ private:
 			if (schedule_replay_burst) {
 				template_replay_1_ms_ = 250.0;
 				template_replay_2_ms_ = 800.0;
+				template_replay_3_ms_ = 1500.0;
 			}
 		}
 		if (!payload.empty()) {
@@ -3549,6 +3608,7 @@ private:
 	sm_source_settings_t settings_;
 	sm_browser_settings_t base_browser_settings_;
 	sm_canvas_manager_t canvas_;
+	sm_audio_mixer_t audio_mixer_;
 	sm_video_engine_t video_;
 	sm_browser_layer_t browser_;
 	sm_audio_manager_t audio_;
@@ -3562,6 +3622,7 @@ private:
 	std::string last_template_payload_;
 	double template_replay_1_ms_ = 0.0;
 	double template_replay_2_ms_ = 0.0;
+	double template_replay_3_ms_ = 0.0;
 	double template_auto_hide_ms_ = 0.0;
 	std::string active_block_id_;
 	bool block_replaying_opener_once_ = false;
@@ -4326,6 +4387,23 @@ sm_scene_dock_snapshot_t sm_target_get_snapshot(const sm_dock_target_t &target)
 	(void)target;
 #endif
 	return snap;
+}
+
+sm_playback_poll_t sm_target_get_playback_poll(const sm_dock_target_t &target)
+{
+	sm_playback_poll_t poll;
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+#if defined(SM_HAS_FRONTEND)
+	poll.studio_mode_active = obs_frontend_preview_program_mode_active();
+#endif
+	sm_instance_lease_t inst = find_or_create_target_instance(target, false, &poll.scene_name);
+	if (!inst)
+		return poll;
+	inst->fill_playback_poll(poll);
+#else
+	(void)target;
+#endif
+	return poll;
 }
 
 bool sm_target_ensure_source(const sm_dock_target_t &target)
@@ -5211,6 +5289,73 @@ bool sm_active_scene_export_playlist(const std::string &file_path)
 bool sm_active_scene_import_playlist(const std::string &file_path, bool append)
 {
 	return sm_target_import_playlist(sm_dock_target_t{}, file_path, append);
+}
+
+bool sm_active_scene_toggle_gc_slot_by_index(int slot_index)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	if (slot_index < 0)
+		return false;
+	const sm_scene_dock_snapshot_t snap = sm_target_get_snapshot(sm_dock_target_t{});
+	if (!snap.has_source)
+		return false;
+	const sm_template_data_t *td = &snap.base_browser.template_data;
+	std::string target_item_id;
+	if (!snap.active_item_id.empty()) {
+		for (const auto &it : snap.playlist) {
+			if (it.id == snap.active_item_id && sm_template_data_total_entries(it.overlay_template_data) > 0) {
+				td = &it.overlay_template_data;
+				target_item_id = it.id;
+				break;
+			}
+		}
+	}
+	if (static_cast<size_t>(slot_index) >= td->slot_list.size())
+		return false;
+	const auto &slot = td->slot_list[static_cast<size_t>(slot_index)];
+	if (slot.entries.empty())
+		return false;
+	const std::string entry_id = !slot.active_entry_id.empty() ? slot.active_entry_id : slot.entries.front().id;
+	return sm_target_click_template_entry(sm_dock_target_t{}, target_item_id, slot.slot_key, entry_id, true, true);
+#else
+	(void)slot_index;
+	return false;
+#endif
+}
+
+bool sm_active_scene_clear_gc_overlay()
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	const sm_scene_dock_snapshot_t snap = sm_target_get_snapshot(sm_dock_target_t{});
+	if (!snap.has_source)
+		return false;
+	return sm_target_clear_template_overlay(sm_dock_target_t{}, snap.active_item_id, "");
+#else
+	return false;
+#endif
+}
+
+bool sm_active_scene_toggle_gc_links()
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	const sm_scene_dock_snapshot_t snap = sm_target_get_snapshot(sm_dock_target_t{});
+	if (!snap.has_source)
+		return false;
+	std::string target_item_id;
+	bool cur_links = snap.base_browser.template_data.links_enabled;
+	if (!snap.active_item_id.empty()) {
+		for (const auto &it : snap.playlist) {
+			if (it.id == snap.active_item_id) {
+				target_item_id = it.id;
+				cur_links = it.overlay_template_data.links_enabled;
+				break;
+			}
+		}
+	}
+	return sm_target_set_template_links_enabled(sm_dock_target_t{}, target_item_id, !cur_links);
+#else
+	return false;
+#endif
 }
 
 } // namespace sm

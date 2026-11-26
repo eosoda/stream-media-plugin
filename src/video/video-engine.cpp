@@ -4,6 +4,7 @@ Copyright (C) 2026 StreamMedia Contributors
 */
 
 #include "video/video-engine.h"
+#include "audio/audio-mixer.h"
 
 #include <algorithm>
 #include <array>
@@ -580,15 +581,19 @@ void sm_video_engine_t::commit_pending_slot_locked()
 
 	if (pending_crossfade_ms_ > 0 && slot_source_locked(old_slot)) {
 		fading_slot_ = old_slot;
+		fading_slot_atomic_.store(old_slot, std::memory_order_release);
 		transition_duration_ms_ = pending_crossfade_ms_;
 		active_transition_type_ = pending_transition_type_;
 		transition_elapsed_ms_ = 0.0;
 		transition_alpha_ = 0.0f;
+		transition_alpha_atomic_.store(0.0f, std::memory_order_release);
 	} else {
 		fading_slot_ = -1;
+		fading_slot_atomic_.store(-1, std::memory_order_release);
 		transition_duration_ms_ = 0;
 		transition_elapsed_ms_ = 0.0;
 		transition_alpha_ = 1.0f;
+		transition_alpha_atomic_.store(1.0f, std::memory_order_release);
 		if (!slot_is_image_[old_slot] && slots_[old_slot])
 			obs_source_media_stop(slots_[old_slot]);
 	}
@@ -760,11 +765,47 @@ void sm_video_engine_t::on_obs_audio_capture(void *param, obs_source_t *source, 
 		return;
 
 	auto *self = ctx->engine;
-	if (self->active_is_image_atomic_.load(std::memory_order_relaxed) ||
-	    ctx->slot != self->active_slot_atomic_.load(std::memory_order_relaxed))
+	const int active_slot = self->active_slot_atomic_.load(std::memory_order_acquire);
+	const int fading_slot = self->fading_slot_atomic_.load(std::memory_order_acquire);
+	const float alpha = self->transition_alpha_atomic_.load(std::memory_order_acquire);
+
+	// Route fading slot audio into the unified lock-free crossfade mixer
+	if (self->audio_mixer_ && fading_slot >= 0 && ctx->slot == fading_slot && ctx->slot != active_slot &&
+	    alpha < 1.0f) {
+		const struct audio_output_info *oai = audio_output_get_info(obs_get_audio());
+		if (oai) {
+			const size_t ch = get_audio_channels(oai->speakers);
+			self->audio_mixer_->on_fading_video_audio(audio_data, ch);
+		}
+		return;
+	}
+
+	if (self->active_is_image_atomic_.load(std::memory_order_relaxed) || ctx->slot != active_slot)
 		return;
 
-	// 1. Measure peak for the Dock VU meter (lock-free)
+	// Unified lock-free audio mixer path (sums active + fading crossfade + browser audio)
+	if (self->audio_mixer_) {
+		if (obs_source_t *owner = self->owner_) {
+			const struct audio_output_info *oai = audio_output_get_info(obs_get_audio());
+			if (oai) {
+				const size_t ch = get_audio_channels(oai->speakers);
+				const float peak = self->audio_mixer_->on_active_video_audio(
+					owner, audio_data, oai->speakers, oai->samples_per_sec, ch, alpha,
+					fading_slot >= 0, self->audio_fade_remaining_frames_,
+					self->audio_fade_total_frames_);
+				if (peak > 0.0f) {
+					auto &atom = self->captured_peak_level_;
+					float prev = atom.load(std::memory_order_relaxed);
+					while (peak > prev &&
+					       !atom.compare_exchange_weak(prev, peak, std::memory_order_relaxed)) {
+					}
+				}
+			}
+		}
+		return;
+	}
+
+	// Fallback direct path when no audio mixer is attached
 	float peak = 0.0f;
 	for (size_t ch = 0; ch < MAX_AV_PLANES; ++ch) {
 		if (!audio_data->data[ch])
@@ -785,7 +826,6 @@ void sm_video_engine_t::on_obs_audio_capture(void *param, obs_source_t *source, 
 		}
 	}
 
-	// 2. Forward audio to the owner StreamMedia source (native OBS Audio Mixer)
 	if (obs_source_t *owner = self->owner_) {
 		const struct audio_output_info *oai = audio_output_get_info(obs_get_audio());
 		if (oai) {
@@ -795,33 +835,8 @@ void sm_video_engine_t::on_obs_audio_capture(void *param, obs_source_t *source, 
 			out.format = AUDIO_FORMAT_FLOAT_PLANAR;
 			out.samples_per_sec = oai->samples_per_sec;
 			out.timestamp = audio_data->timestamp;
-
-			uint32_t rem = self->audio_fade_remaining_frames_.load(std::memory_order_relaxed);
-			const uint32_t total = self->audio_fade_total_frames_.load(std::memory_order_relaxed);
-			if (rem > 0 && total > 0 && audio_data->frames <= AUDIO_OUTPUT_FRAMES) {
-				const uint32_t start_elapsed = (total > rem) ? (total - rem) : 0;
-				const float inv_total = 1.0f / static_cast<float>(total);
-				for (size_t ch = 0; ch < MAX_AV_PLANES; ++ch) {
-					if (!audio_data->data[ch]) {
-						out.data[ch] = nullptr;
-						continue;
-					}
-					const auto *src = reinterpret_cast<const float *>(audio_data->data[ch]);
-					float *dst = self->audio_fade_buf_[ch];
-					for (uint32_t i = 0; i < audio_data->frames; ++i) {
-						const float gain = std::min(
-							1.0f, static_cast<float>(start_elapsed + i) * inv_total);
-						dst[i] = src[i] * gain;
-					}
-					out.data[ch] = reinterpret_cast<const uint8_t *>(dst);
-				}
-				const uint32_t next_rem = (rem > audio_data->frames) ? (rem - audio_data->frames) : 0;
-				self->audio_fade_remaining_frames_.store(next_rem, std::memory_order_relaxed);
-			} else {
-				// Zero-copy fast path once fade completes or when anti-pop is disabled
-				for (size_t ch = 0; ch < MAX_AV_PLANES; ++ch)
-					out.data[ch] = audio_data->data[ch];
-			}
+			for (size_t ch = 0; ch < MAX_AV_PLANES; ++ch)
+				out.data[ch] = audio_data->data[ch];
 			obs_source_output_audio(owner, &out);
 		}
 	}
@@ -965,12 +980,14 @@ void sm_video_engine_t::tick(float seconds)
 			} else {
 				transition_alpha_ = 1.0f;
 			}
+			transition_alpha_atomic_.store(transition_alpha_, std::memory_order_release);
 			if (transition_alpha_ >= 1.0f) {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 				if (!slot_is_image_[fading_slot_] && slots_[fading_slot_])
 					obs_source_media_stop(slots_[fading_slot_]);
 #endif
 				fading_slot_ = -1;
+				fading_slot_atomic_.store(-1, std::memory_order_release);
 				transition_duration_ms_ = 0;
 				transition_elapsed_ms_ = 0.0;
 			}
@@ -1111,7 +1128,9 @@ void sm_video_engine_t::apply_settings(const sm_video_settings_t &settings)
 			if (fading_slot_ == next_slot) {
 				// Rapid switch during an active crossfade: end previous fade before reusing next_slot
 				fading_slot_ = -1;
+				fading_slot_atomic_.store(-1, std::memory_order_release);
 				transition_alpha_ = 1.0f;
+				transition_alpha_atomic_.store(1.0f, std::memory_order_release);
 				transition_duration_ms_ = 0;
 				transition_elapsed_ms_ = 0.0;
 			}
@@ -1159,7 +1178,9 @@ void sm_video_engine_t::apply_settings(const sm_video_settings_t &settings)
 			preloaded_file_path_.clear();
 			pending_slot_ = -1;
 			fading_slot_ = -1;
+			fading_slot_atomic_.store(-1, std::memory_order_release);
 			transition_alpha_ = 1.0f;
+			transition_alpha_atomic_.store(1.0f, std::memory_order_release);
 			if (settings_.file_path.empty()) {
 				for (int i = 0; i < 2; ++i) {
 					if (slots_[i]) {

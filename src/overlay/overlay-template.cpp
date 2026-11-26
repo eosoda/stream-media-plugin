@@ -2183,18 +2183,213 @@ std::string sm_template_data_signature(const sm_template_data_t &data)
 {
 	std::ostringstream oss;
 	oss << (data.links_enabled ? '1' : '0') << '|' << static_cast<int>(data.start_behavior) << '|'
-	    << data.auto_hide_sec << '|';
+	    << data.auto_hide_sec << '|' << (data.override_hide_on_stop ? '1' : '0') << (data.hide_on_stop ? '1' : '0')
+	    << '|';
+	for (const auto &ov : data.option_values)
+		oss << ov.first << '=' << ov.second << ',';
+	oss << '|';
 	for (const auto &sl : data.slot_list) {
 		oss << sl.slot_key << '=' << sl.active_entry_id << ':' << (sl.visible ? '1' : '0') << '[';
 		for (const auto &e : sl.entries) {
 			oss << e.id << '(' << e.label_override << ';';
 			for (const auto &kv : e.values)
 				oss << kv.first << '=' << kv.second << ',';
-			oss << 'L' << e.links.size() << ')';
+			oss << 'L';
+			for (const auto &lk : e.links)
+				oss << lk.target_slot_key << ':' << lk.target_entry_id << ',';
+			oss << ')';
 		}
 		oss << "];";
 	}
 	return oss.str();
+}
+
+namespace {
+
+std::string csv_escape_field(const std::string &s)
+{
+	const bool needs_quote = (s.find_first_of(",;\"\r\n\t") != std::string::npos);
+	if (!needs_quote)
+		return s;
+	std::string out = "\"";
+	for (char ch : s) {
+		if (ch == '"')
+			out += "\"\"";
+		else
+			out.push_back(ch);
+	}
+	out.push_back('"');
+	return out;
+}
+
+std::vector<std::string> parse_csv_line(const std::string &line, char delim)
+{
+	std::vector<std::string> cols;
+	std::string cur;
+	bool in_quotes = false;
+	for (size_t i = 0; i < line.size(); ++i) {
+		const char ch = line[i];
+		if (in_quotes) {
+			if (ch == '"') {
+				if (i + 1 < line.size() && line[i + 1] == '"') {
+					cur.push_back('"');
+					++i;
+				} else {
+					in_quotes = false;
+				}
+			} else {
+				cur.push_back(ch);
+			}
+		} else {
+			if (ch == '"') {
+				in_quotes = true;
+			} else if (ch == delim) {
+				cols.push_back(cur);
+				cur.clear();
+			} else if (ch != '\r') {
+				cur.push_back(ch);
+			}
+		}
+	}
+	cols.push_back(cur);
+	return cols;
+}
+
+char detect_csv_delimiter(const std::string &first_line)
+{
+	size_t tabs = 0, semis = 0, commas = 0;
+	bool in_q = false;
+	for (char ch : first_line) {
+		if (ch == '"')
+			in_q = !in_q;
+		else if (!in_q) {
+			if (ch == '\t')
+				++tabs;
+			else if (ch == ';')
+				++semis;
+			else if (ch == ',')
+				++commas;
+		}
+	}
+	if (tabs >= semis && tabs >= commas && tabs > 0)
+		return '\t';
+	if (semis > commas)
+		return ';';
+	return ',';
+}
+
+} // namespace
+
+std::string sm_template_export_csv(const sm_overlay_template_def_t &tpl_def, const sm_template_data_t &data)
+{
+	size_t max_subfields = 0;
+	for (const auto &sd : tpl_def.slot_list)
+		max_subfields = std::max(max_subfields, sd.subfields.size());
+
+	std::ostringstream oss;
+	oss << "slot,label";
+	for (size_t i = 0; i < max_subfields; ++i)
+		oss << ",field" << (i + 1);
+	oss << "\n";
+
+	for (const auto &sdef : tpl_def.slot_list) {
+		const sm_template_slot_data_t *sdata = find_slot_const(data, sdef.key);
+		if (!sdata)
+			continue;
+		for (const auto &e : sdata->entries) {
+			oss << csv_escape_field(sdef.key) << "," << csv_escape_field(e.label_override);
+			for (size_t i = 0; i < max_subfields; ++i) {
+				std::string val;
+				if (i < sdef.subfields.size())
+					val = sm_template_entry_get_value(e, sdef.subfields[i].key);
+				oss << "," << csv_escape_field(val);
+			}
+			oss << "\n";
+		}
+	}
+	return oss.str();
+}
+
+int sm_template_import_csv(const sm_overlay_template_def_t &tpl_def, const std::string &csv_text,
+			   sm_template_data_t *in_out_data, bool auto_link_rows)
+{
+	if (!in_out_data || csv_text.empty() || tpl_def.slot_list.empty())
+		return 0;
+
+	std::istringstream iss(csv_text);
+	std::string line;
+	char delim = ',';
+	bool first_non_empty = true;
+	int imported = 0;
+	int seq = 0;
+
+	while (std::getline(iss, line)) {
+		// Strip UTF-8 BOM if present on first line
+		if (first_non_empty && line.size() >= 3 && static_cast<unsigned char>(line[0]) == 0xEF &&
+		    static_cast<unsigned char>(line[1]) == 0xBB && static_cast<unsigned char>(line[2]) == 0xBF) {
+			line.erase(0, 3);
+		}
+		std::string trimmed = line;
+		while (!trimmed.empty() &&
+		       (trimmed.back() == '\r' || trimmed.back() == '\n' || trimmed.back() == ' ')) {
+			trimmed.pop_back();
+		}
+		if (trimmed.empty())
+			continue;
+		if (first_non_empty) {
+			delim = detect_csv_delimiter(trimmed);
+			first_non_empty = false;
+			const auto hdr = parse_csv_line(trimmed, delim);
+			if (!hdr.empty()) {
+				std::string h0 = hdr[0];
+				std::transform(h0.begin(), h0.end(), h0.begin(),
+					       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				if (h0 == "slot" || h0 == "slot_key" || h0 == "campo")
+					continue;
+			}
+		}
+
+		const auto cols = parse_csv_line(trimmed, delim);
+		if (cols.size() < 2)
+			continue;
+
+		const std::string &slot_key = cols[0];
+		const sm_template_slot_def_t *sdef = nullptr;
+		for (const auto &sd : tpl_def.slot_list) {
+			if (sd.key == slot_key) {
+				sdef = &sd;
+				break;
+			}
+		}
+		if (!sdef)
+			continue;
+
+		sm_template_entry_t entry;
+		entry.id = "csv_" + std::to_string(++seq) + "_" + std::to_string(imported + 1);
+		entry.label_override = cols[1];
+		bool any_value = !entry.label_override.empty();
+		for (size_t i = 0; i < sdef->subfields.size(); ++i) {
+			const size_t col_idx = i + 2;
+			const std::string val = (col_idx < cols.size()) ? cols[col_idx] : sdef->subfields[i].default_value;
+			if (!val.empty())
+				any_value = true;
+			sm_template_entry_set_value(&entry, sdef->subfields[i].key, val);
+		}
+		if (!any_value)
+			continue;
+
+		sm_template_slot_data_t *sdata = find_slot_mut(in_out_data, sdef->key);
+		if (!sdata) {
+			in_out_data->slot_list.push_back(sm_template_slot_data_t{sdef->key, {}, "", false});
+			sdata = &in_out_data->slot_list.back();
+		}
+		const std::string eid = entry.id;
+		sdata->entries.push_back(std::move(entry));
+		if (auto_link_rows)
+			sm_template_auto_link_new_entry(in_out_data, sdef->key, eid);
+		++imported;
+	}
+	return imported;
 }
 
 } // namespace sm

@@ -48,6 +48,27 @@ QString sm_tr(const char *key)
 	return QString::fromUtf8(obs_module_text(key));
 }
 
+void sm_silent_notice(QWidget *parent, const QString &title, const QString &text)
+{
+	QMessageBox box(parent);
+	box.setIcon(QMessageBox::NoIcon);
+	box.setWindowTitle(title);
+	box.setText(text);
+	box.setStandardButtons(QMessageBox::Ok);
+	box.exec();
+}
+
+bool sm_silent_confirm(QWidget *parent, const QString &title, const QString &text)
+{
+	QMessageBox box(parent);
+	box.setIcon(QMessageBox::NoIcon);
+	box.setWindowTitle(title);
+	box.setText(text);
+	box.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+	box.setDefaultButton(QMessageBox::No);
+	return box.exec() == QMessageBox::Yes;
+}
+
 void split_select_option(const std::string &raw, std::string *out_val, std::string *out_lbl)
 {
 	const size_t sep = raw.find('|');
@@ -65,7 +86,7 @@ void style_color_swatch(QPushButton *btn, const QString &hex)
 	const QColor c(hex);
 	const QString bg = c.isValid() ? c.name() : QString("#2563eb");
 	btn->setStyleSheet(QString("QPushButton { background-color: %1; border: 1px solid rgba(255,255,255,0.28); "
-				   "border-radius: 4px; padding: 0px; min-width: 0px; }")
+				   "border-radius: 4px; padding: 0px; min-width: 0px; min-height: 0px; }")
 				   .arg(bg));
 }
 
@@ -268,7 +289,7 @@ private:
 		entry_.label_override = label_override_edit_ ? label_override_edit_->text().trimmed().toUtf8().toStdString()
 							     : std::string();
 		if (!any_non_empty && entry_.label_override.empty()) {
-			QMessageBox::warning(this, sm_tr("OverlayEntryEditorTitle"), sm_tr("OverlayEntryEmptyWarning"));
+			sm_silent_notice(this, sm_tr("OverlayEntryEditorTitle"), sm_tr("OverlayEntryEmptyWarning"));
 			return false;
 		}
 		entry_.links.clear();
@@ -567,9 +588,14 @@ private:
 			cb->setCurrentIndex(sel_b);
 		}
 
-		auto *del_btn = new QPushButton(QString::fromUtf8("✕"), row);
+		const sm_theme_tokens_t row_th = sm_theme_from_widget(row);
+		auto *del_btn = new QPushButton(row);
 		del_btn->setFixedSize(24, 24);
-		del_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; }");
+		del_btn->setIcon(make_dock_icon(sm_dock_icon_t::Close, QColor(sm_qs(row_th.text_secondary)), 12));
+		del_btn->setIconSize(QSize(12, 12));
+		del_btn->setFocusPolicy(Qt::NoFocus);
+		del_btn->setCursor(Qt::PointingHandCursor);
+		del_btn->setStyleSheet(make_compact_icon_btn_style(row_th));
 		QObject::connect(del_btn, &QPushButton::clicked, [this, row]() {
 			auto it = std::find_if(rows_ui_.begin(), rows_ui_.end(),
 					       [row](const pair_row_ui_t &r) { return r.row_widget == row; });
@@ -629,11 +655,11 @@ sm_template_data_editor_widget_t::sm_template_data_editor_widget_t(bool is_sourc
 	lb_layout->setSpacing(6);
 
 	link_by_order_btn_ = new QPushButton(sm_tr("OverlayLinkByOrderBtn"), links_bar_);
-	link_by_order_btn_->setStyleSheet("QPushButton { padding: 3px 8px; min-width: 0px; font-size: 11px; }");
+	link_by_order_btn_->setStyleSheet("QPushButton { padding: 3px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	edit_pairs_btn_ = new QPushButton(sm_tr("OverlayEditPairsBtn"), links_bar_);
-	edit_pairs_btn_->setStyleSheet("QPushButton { padding: 3px 8px; min-width: 0px; font-size: 11px; }");
+	edit_pairs_btn_->setStyleSheet("QPushButton { padding: 3px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	clear_links_btn_ = new QPushButton(sm_tr("OverlayClearLinksBtn"), links_bar_);
-	clear_links_btn_->setStyleSheet("QPushButton { padding: 3px 8px; min-width: 0px; font-size: 11px; }");
+	clear_links_btn_->setStyleSheet("QPushButton { padding: 3px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 
 	auto_link_check_ = new QCheckBox(sm_tr("OverlayAutoLinkCheck"), links_bar_);
 	auto_link_check_->setChecked(sm_global_config_get().overlay_auto_link_on_create);
@@ -674,6 +700,44 @@ sm_template_data_editor_widget_t::sm_template_data_editor_widget_t(bool is_sourc
 	lb_layout->addSpacing(10);
 	lb_layout->addWidget(auto_link_check_);
 	lb_layout->addStretch(1);
+
+	auto *import_csv_btn = new QPushButton(sm_tr("OverlayImportCsvBtn"), links_bar_);
+	import_csv_btn->setToolTip(sm_tr("OverlayImportCsvTooltip"));
+	QObject::connect(import_csv_btn, &QPushButton::clicked, [this]() {
+		if (!has_tpl_def_)
+			return;
+		const QString path = QFileDialog::getOpenFileName(this, sm_tr("OverlayImportCsvTitle"), QString(),
+								  "CSV / TSV (*.csv *.tsv *.txt);;All Files (*.*)");
+		if (path.isEmpty())
+			return;
+		QFile f(path);
+		if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+			return;
+		const std::string csv_text = f.readAll().toStdString();
+		const bool auto_link = auto_link_check_ && auto_link_check_->isChecked();
+		const int count = sm_template_import_csv(tpl_def_, csv_text, &data_, auto_link);
+		if (count > 0) {
+			for (const auto &u : slot_uis_)
+				refresh_slot_list(u.slot_key);
+		}
+	});
+	auto *export_csv_btn = new QPushButton(sm_tr("OverlayExportCsvBtn"), links_bar_);
+	export_csv_btn->setToolTip(sm_tr("OverlayExportCsvTooltip"));
+	QObject::connect(export_csv_btn, &QPushButton::clicked, [this]() {
+		if (!has_tpl_def_)
+			return;
+		const QString path = QFileDialog::getSaveFileName(this, sm_tr("OverlayExportCsvTitle"), "overlay-gc.csv",
+								  "CSV (*.csv)");
+		if (path.isEmpty())
+			return;
+		const std::string csv_text = sm_template_export_csv(tpl_def_, data_);
+		QFile f(path);
+		if (f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+			f.write(csv_text.data(), static_cast<qint64>(csv_text.size()));
+		}
+	});
+	lb_layout->addWidget(import_csv_btn);
+	lb_layout->addWidget(export_csv_btn);
 	root->addWidget(links_bar_);
 	links_bar_->setVisible(false);
 
@@ -863,16 +927,16 @@ void sm_template_data_editor_widget_t::rebuild_slots_ui()
 		auto *del_btn = new QPushButton(sm_tr("DockBtnRemove"), grp);
 
 		const QString compact_css =
-			QString("QPushButton { padding: 2px 8px; min-width: 0px; font-size: 11px; }");
+			QString("QPushButton { padding: 2px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 		add_btn->setStyleSheet(
 			QString("QPushButton { background-color: %1; color: #ffffff; border: none; border-radius: 4px; "
-				"padding: 3px 10px; min-width: 0px; font-weight: 600; font-size: 11px; }"
+				"padding: 3px 10px; min-width: 0px; min-height: 0px; font-weight: 600; font-size: 11px; }"
 				"QPushButton:hover { background-color: %2; }")
 				.arg(sm_qs(th.accent), sm_qs(th.accent_hover)));
 		edit_btn->setStyleSheet(compact_css);
 		arm_btn->setStyleSheet(compact_css);
-		up_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; }");
-		down_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; }");
+		up_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; }");
+		down_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; }");
 		del_btn->setStyleSheet(compact_css);
 
 		btn_row->addWidget(add_btn);
@@ -1421,7 +1485,7 @@ void sm_overlay_templates_dialog_t::register_html_template()
 		s.display_format = "{titulo}";
 		s.subfields.push_back({"titulo", "Título", sm_template_field_type_t::Text, "", "", {}, true});
 		def.slot_list.push_back(std::move(s));
-		QMessageBox::information(this, sm_tr("OverlayTemplatesMgrTitle"), sm_tr("OverlayTemplateNoManifestInfo"));
+		sm_silent_notice(this, sm_tr("OverlayTemplatesMgrTitle"), sm_tr("OverlayTemplateNoManifestInfo"));
 	} else {
 		// Ensure custom registration does not collide with an existing builtin ID
 		for (const auto &existing : registry_) {
@@ -1455,7 +1519,7 @@ void sm_overlay_templates_dialog_t::clone_selected_template()
 	std::filesystem::copy_file(sm_path_from_utf8(src.html_path), sm_path_from_utf8(dest.toUtf8().toStdString()),
 				   std::filesystem::copy_options::overwrite_existing, ec);
 	if (ec) {
-		QMessageBox::warning(this, sm_tr("OverlayTemplatesMgrTitle"), sm_tr("OverlayTemplateCloneError"));
+		sm_silent_notice(this, sm_tr("OverlayTemplatesMgrTitle"), sm_tr("OverlayTemplateCloneError"));
 		return;
 	}
 
@@ -1481,8 +1545,8 @@ void sm_overlay_templates_dialog_t::reload_selected_manifest()
 	sm_overlay_template_def_t parsed;
 	std::string err;
 	if (!sm_template_load_from_file(html_path, &parsed, &err)) {
-		QMessageBox::warning(this, sm_tr("OverlayTemplatesMgrTitle"),
-				     sm_tr("OverlayTemplateManifestError") + "\n" + QString::fromUtf8(err.c_str()));
+		sm_silent_notice(this, sm_tr("OverlayTemplatesMgrTitle"),
+				 sm_tr("OverlayTemplateManifestError") + "\n" + QString::fromUtf8(err.c_str()));
 		return;
 	}
 	if (editing_is_custom_) {
@@ -1514,8 +1578,7 @@ void sm_overlay_templates_dialog_t::remove_selected_template()
 {
 	if (!editing_is_custom_ || editing_def_.id.empty())
 		return;
-	if (QMessageBox::question(this, sm_tr("OverlayTemplatesMgrTitle"), sm_tr("OverlayTemplateRemoveConfirm")) !=
-	    QMessageBox::Yes) {
+	if (!sm_silent_confirm(this, sm_tr("OverlayTemplatesMgrTitle"), sm_tr("OverlayTemplateRemoveConfirm"))) {
 		return;
 	}
 	sm_global_config_t cfg = sm_global_config_get();

@@ -167,7 +167,9 @@
     if (!title) { hideCard(); return; }
 
     const colorHex = (detail.colorHex || "").trim() || "#3b82f6";
-    document.documentElement.style.setProperty("--accent", colorHex);
+    if (CSS.supports("color", colorHex)) {
+      document.documentElement.style.setProperty("--accent", colorHex);
+    }
 
     titleEl.textContent = title;
 

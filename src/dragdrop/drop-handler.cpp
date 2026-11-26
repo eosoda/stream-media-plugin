@@ -17,8 +17,10 @@ Copyright (C) 2026 StreamMedia Contributors
 #endif
 
 #if defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
+#include "overlay/overlay-source.h"
 #include "ui/dialogs.h"
 #include "ui/dock-widget.h"
+#include "ui/overlay-dock-widget.h"
 
 #include <QChildEvent>
 #include <QDragEnterEvent>
@@ -359,7 +361,9 @@ private:
 struct sm_drop_handler_t::impl_t {
 	QPointer<sm_preview_event_filter_t> filter;
 	QPointer<sm_drop_dock_widget_t> dock;
+	QPointer<sm_overlay_dock_widget_t> overlay_dock;
 	bool dock_registered = false;
+	bool overlay_dock_registered = false;
 };
 
 sm_drop_handler_t::~sm_drop_handler_t()
@@ -396,6 +400,19 @@ void sm_drop_handler_t::initialize_ui()
 		impl_->dock->update_hook_status(preview_active);
 		impl_->dock->refresh_scene_playlist();
 	}
+
+	if (!impl_->overlay_dock) {
+		impl_->overlay_dock = new sm_overlay_dock_widget_t(main_win);
+		if (obs_frontend_add_dock_by_id(SM_OVERLAY_DOCK_ID, SM_OVERLAY_DOCK_TITLE, impl_->overlay_dock)) {
+			impl_->overlay_dock_registered = true;
+		} else {
+			blog(LOG_WARNING, "[StreamMedia] Could not register StreamMedia Overlays dock");
+			delete impl_->overlay_dock;
+			impl_->overlay_dock = nullptr;
+		}
+	} else {
+		impl_->overlay_dock->request_refresh();
+	}
 }
 
 void sm_drop_handler_t::shutdown_ui(bool frontend_shutting_down)
@@ -415,11 +432,21 @@ void sm_drop_handler_t::shutdown_ui(bool frontend_shutting_down)
 	if (impl_->dock)
 		impl_->dock->shutdown_preview();
 
+	if (impl_->overlay_dock)
+		impl_->overlay_dock->shutdown_ui();
+
 	if (impl_->dock_registered) {
 		if (!frontend_shutting_down)
 			obs_frontend_remove_dock(SM_DOCK_ID);
 		impl_->dock = nullptr;
 		impl_->dock_registered = false;
+	}
+
+	if (impl_->overlay_dock_registered) {
+		if (!frontend_shutting_down)
+			obs_frontend_remove_dock(SM_OVERLAY_DOCK_ID);
+		impl_->overlay_dock = nullptr;
+		impl_->overlay_dock_registered = false;
 	}
 
 	delete impl_;
@@ -437,18 +464,24 @@ void sm_drop_handler_t::refresh_mode_from_config()
 		impl_->dock->sync_mode_from_config();
 		impl_->dock->request_refresh();
 	}
+	if (impl_ && impl_->overlay_dock)
+		impl_->overlay_dock->request_refresh();
 }
 
 void sm_drop_handler_t::refresh_scene_playlist()
 {
 	if (impl_ && impl_->dock)
 		impl_->dock->request_refresh();
+	if (impl_ && impl_->overlay_dock)
+		impl_->overlay_dock->request_refresh();
 }
 
 void sm_drop_handler_t::refresh_theme()
 {
 	if (impl_ && impl_->dock)
 		impl_->dock->refresh_theme();
+	if (impl_ && impl_->overlay_dock)
+		impl_->overlay_dock->refresh_theme();
 }
 
 #else

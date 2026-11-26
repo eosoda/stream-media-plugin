@@ -76,10 +76,14 @@ else()
       src/browser/browser-layer.h
       src/overlay/overlay-template.cpp
       src/overlay/overlay-template.h
+      src/overlay/overlay-source.cpp
+      src/overlay/overlay-source.h
       src/compositor/compositor.cpp
       src/compositor/compositor.h
       src/audio/audio-manager.cpp
       src/audio/audio-manager.h
+      src/audio/audio-mixer.cpp
+      src/audio/audio-mixer.h
       src/canvas/canvas-manager.cpp
       src/canvas/canvas-manager.h
       src/websocket/websocket-api.cpp
@@ -96,6 +100,8 @@ else()
       src/ui/dialogs.h
       src/ui/overlay-template-dialogs.cpp
       src/ui/overlay-template-dialogs.h
+      src/ui/overlay-dock-widget.cpp
+      src/ui/overlay-dock-widget.h
       src/ui/rundown-rows.cpp
       src/ui/rundown-rows.h
       src/ui/dock-widget.cpp
@@ -138,6 +144,8 @@ if(SM_BUILD_TESTS OR SM_STANDALONE_TESTS)
     src/overlay/overlay-template.h
     src/audio/audio-manager.cpp
     src/audio/audio-manager.h
+    src/audio/audio-mixer.cpp
+    src/audio/audio-mixer.h
     src/automation/stream-automation.cpp
     src/automation/stream-automation.h
     src/dragdrop/drop-handler.cpp

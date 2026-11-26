@@ -159,13 +159,15 @@ enum class sm_dock_icon_t {
 };
 
 QIcon make_dock_icon(sm_dock_icon_t type, const QColor &color, int size = 16);
-QIcon make_color_swatch_icon(sm_item_color_t color, bool is_dark = true);
+QIcon make_color_swatch_icon(sm_item_color_t color, bool is_dark = true, int size = 14);
 QIcon make_tally_dot_icon(const QColor &color, int size = 10);
 QLabel *make_tag_chip(const QString &text, const QString &bg_rgba, const QString &fg_hex, QWidget *parent);
 
 QString make_slim_slider_style(const QString &accent_color, const sm_theme_tokens_t &th);
 QString make_dialog_seg_btn_style(const sm_theme_tokens_t &th);
 QString make_dialog_primary_btn_style(const sm_theme_tokens_t &th);
+QString make_compact_icon_btn_style(const sm_theme_tokens_t &th);
+QString make_pill_btn_style(const sm_theme_tokens_t &th, int font_px = 10, int h_pad = 8);
 
 QString format_ms(int64_t ms);
 QString format_ms_precise(int64_t ms);
@@ -181,7 +183,7 @@ void open_browser_target_in_system(bool is_local, const QString &url_text, const
 bool can_open_browser_target(bool is_local, const QString &url_text, const QString &file_text);
 QString role_description_text(sm_source_role_t role);
 QHBoxLayout *create_color_pills_row(QWidget *parent, QButtonGroup *group, sm_item_color_t initial_color,
-				    const sm_theme_tokens_t &th, int pill_size = 20);
+				    const sm_theme_tokens_t &th, int pill_size = 24);
 void show_silent_notice(QWidget *parent, const QString &title, const QString &message);
 
 class sm_elided_label_t : public QLabel {

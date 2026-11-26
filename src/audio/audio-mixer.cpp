@@ -1,0 +1,356 @@
+/*
+StreamMedia Engine
+Copyright (C) 2026 StreamMedia Contributors
+*/
+
+#include "audio/audio-mixer.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace sm {
+
+float sm_audio_soft_clip(float sample)
+{
+	constexpr float kThreshold = 0.95f;
+	constexpr float kHeadroom = 0.05f;
+	const float mag = std::fabs(sample);
+	if (mag <= kThreshold)
+		return sample;
+	const float excess = (mag - kThreshold) / kHeadroom;
+	const float shaped = kThreshold + kHeadroom * std::tanh(excess);
+	return (sample < 0.0f) ? -shaped : shaped;
+}
+
+sm_lockfree_audio_ring_t::sm_lockfree_audio_ring_t() : data_(kMaxChannels * kCapacityFrames, 0.0f) {}
+
+uint32_t sm_lockfree_audio_ring_t::push(const float *const *planes, size_t channels, uint32_t frames)
+{
+	if (!planes || channels == 0 || frames == 0)
+		return 0;
+
+	const size_t ch_count = std::min(channels, kMaxChannels);
+	const uint64_t w = write_pos_.load(std::memory_order_relaxed);
+	const uint64_t r = read_pos_.load(std::memory_order_acquire);
+	const uint64_t used = (w >= r) ? (w - r) : 0;
+	const uint32_t free_space = (used < kCapacityFrames) ? static_cast<uint32_t>(kCapacityFrames - used) : 0;
+	const uint32_t to_write = std::min(frames, free_space);
+	if (to_write == 0)
+		return 0;
+
+	const uint32_t start = static_cast<uint32_t>(w & kCapacityMask);
+	const uint32_t first_part = std::min(to_write, kCapacityFrames - start);
+	const uint32_t second_part = to_write - first_part;
+
+	for (size_t ch = 0; ch < ch_count; ++ch) {
+		float *ch_buf = channel_ptr(ch);
+		const float *src = planes[ch];
+		if (!src) {
+			std::memset(ch_buf + start, 0, first_part * sizeof(float));
+			if (second_part > 0)
+				std::memset(ch_buf, 0, second_part * sizeof(float));
+			continue;
+		}
+		std::memcpy(ch_buf + start, src, first_part * sizeof(float));
+		if (second_part > 0)
+			std::memcpy(ch_buf, src + first_part, second_part * sizeof(float));
+	}
+
+	write_pos_.store(w + to_write, std::memory_order_release);
+	return to_write;
+}
+
+uint32_t sm_lockfree_audio_ring_t::pop_add(float *const *dst_planes, size_t channels, uint32_t frames, float gain)
+{
+	if (!dst_planes || channels == 0 || frames == 0)
+		return 0;
+
+	const size_t ch_count = std::min(channels, kMaxChannels);
+	const uint64_t r = read_pos_.load(std::memory_order_relaxed);
+	const uint64_t w = write_pos_.load(std::memory_order_acquire);
+	const uint64_t avail = (w >= r) ? (w - r) : 0;
+	const uint32_t to_read = static_cast<uint32_t>(std::min<uint64_t>(frames, avail));
+	if (to_read == 0)
+		return 0;
+
+	const uint32_t start = static_cast<uint32_t>(r & kCapacityMask);
+	const uint32_t first_part = std::min(to_read, kCapacityFrames - start);
+	const uint32_t second_part = to_read - first_part;
+
+	if (gain != 0.0f) {
+		for (size_t ch = 0; ch < ch_count; ++ch) {
+			float *dst = dst_planes[ch];
+			if (!dst)
+				continue;
+			const float *ch_buf = channel_ptr(ch);
+			const float *src1 = ch_buf + start;
+			for (uint32_t i = 0; i < first_part; ++i)
+				dst[i] += src1[i] * gain;
+			if (second_part > 0) {
+				const float *src2 = ch_buf;
+				float *dst2 = dst + first_part;
+				for (uint32_t i = 0; i < second_part; ++i)
+					dst2[i] += src2[i] * gain;
+			}
+		}
+	}
+
+	read_pos_.store(r + to_read, std::memory_order_release);
+	return to_read;
+}
+
+void sm_lockfree_audio_ring_t::clear()
+{
+	const uint64_t w = write_pos_.load(std::memory_order_acquire);
+	read_pos_.store(w, std::memory_order_release);
+}
+
+uint32_t sm_lockfree_audio_ring_t::available() const
+{
+	const uint64_t w = write_pos_.load(std::memory_order_acquire);
+	const uint64_t r = read_pos_.load(std::memory_order_acquire);
+	return (w >= r) ? static_cast<uint32_t>(std::min<uint64_t>(w - r, kCapacityFrames)) : 0;
+}
+
+sm_audio_mixer_t::sm_audio_mixer_t()
+	: scratch_active_(kMaxChannels * kMaxBlockFrames, 0.0f),
+	  scratch_mix_(kMaxChannels * kMaxBlockFrames, 0.0f)
+{
+}
+
+uint32_t sm_audio_mixer_t::push_fading(const float *const *planes, size_t channels, uint32_t frames)
+{
+	return fading_ring_.push(planes, channels, frames);
+}
+
+uint32_t sm_audio_mixer_t::push_browser(const float *const *planes, size_t channels, uint32_t frames)
+{
+	return browser_ring_.push(planes, channels, frames);
+}
+
+void sm_audio_mixer_t::mix_block(const float *const *active_planes, float *const *out_planes, size_t channels,
+				 uint32_t frames, float transition_alpha, bool crossfade_active, float *out_peak)
+{
+	if (!out_planes || channels == 0 || frames == 0) {
+		if (out_peak)
+			*out_peak = 0.0f;
+		return;
+	}
+
+	const size_t ch_count = std::min(channels, kMaxChannels);
+	const float clamped_alpha = std::clamp(transition_alpha, 0.0f, 1.0f);
+	const bool use_crossfade = crossfade_active && clamped_alpha < 1.0f;
+	const float active_weight = use_crossfade ? clamped_alpha : 1.0f;
+	const float fading_weight = use_crossfade ? (1.0f - clamped_alpha) : 0.0f;
+
+	for (size_t ch = 0; ch < ch_count; ++ch) {
+		float *dst = out_planes[ch];
+		if (!dst)
+			continue;
+		const float *src = active_planes ? active_planes[ch] : nullptr;
+		if (src) {
+			if (active_weight == 1.0f) {
+				std::memcpy(dst, src, frames * sizeof(float));
+			} else {
+				for (uint32_t i = 0; i < frames; ++i)
+					dst[i] = src[i] * active_weight;
+			}
+		} else {
+			std::memset(dst, 0, frames * sizeof(float));
+		}
+	}
+
+	if (use_crossfade && fading_weight > 0.0f) {
+		fading_ring_.pop_add(out_planes, ch_count, frames, fading_weight);
+	} else if (fading_ring_.available() > 0) {
+		fading_ring_.clear();
+	}
+
+	if (browser_ring_.available() > 0) {
+		browser_ring_.pop_add(out_planes, ch_count, frames, 1.0f);
+	}
+
+	float peak = 0.0f;
+	for (size_t ch = 0; ch < ch_count; ++ch) {
+		float *dst = out_planes[ch];
+		if (!dst)
+			continue;
+		for (uint32_t i = 0; i < frames; ++i) {
+			const float s = sm_audio_soft_clip(dst[i]);
+			dst[i] = s;
+			const float mag = std::fabs(s);
+			if (mag > peak)
+				peak = mag;
+		}
+	}
+
+	if (out_peak)
+		*out_peak = std::clamp(peak, 0.0f, 1.0f);
+}
+
+uint64_t sm_audio_mixer_t::ensure_monotonic_timestamp(uint64_t candidate_ts)
+{
+	uint64_t prev = last_output_ts_ns_.load(std::memory_order_relaxed);
+	while (true) {
+		const uint64_t next = (candidate_ts > prev) ? candidate_ts : (prev + 1);
+		if (last_output_ts_ns_.compare_exchange_weak(prev, next, std::memory_order_acq_rel,
+							     std::memory_order_relaxed)) {
+			return next;
+		}
+	}
+}
+
+void sm_audio_mixer_t::reset_rings()
+{
+	fading_ring_.clear();
+	browser_ring_.clear();
+}
+
+void sm_audio_mixer_t::reset_timestamps()
+{
+	last_active_ts_ns_.store(0, std::memory_order_relaxed);
+	last_output_ts_ns_.store(0, std::memory_order_relaxed);
+}
+
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+
+void sm_audio_mixer_t::on_fading_video_audio(const struct audio_data *audio_data, size_t channels)
+{
+	if (!audio_data || audio_data->frames == 0 || channels == 0)
+		return;
+	const size_t ch_count = std::min<size_t>(channels, std::min<size_t>(kMaxChannels, MAX_AV_PLANES));
+	const float *planes[kMaxChannels]{};
+	for (size_t ch = 0; ch < ch_count; ++ch)
+		planes[ch] = reinterpret_cast<const float *>(audio_data->data[ch]);
+	fading_ring_.push(planes, ch_count, audio_data->frames);
+}
+
+float sm_audio_mixer_t::on_active_video_audio(obs_source_t *owner, const struct audio_data *audio_data,
+					      enum speaker_layout speakers, uint32_t samples_per_sec, size_t channels,
+					      float transition_alpha, bool crossfade_active,
+					      std::atomic<uint32_t> &fade_remaining_frames,
+					      const std::atomic<uint32_t> &fade_total_frames)
+{
+	if (!owner || !audio_data || audio_data->frames == 0 || channels == 0)
+		return 0.0f;
+
+	last_active_ts_ns_.store(audio_data->timestamp, std::memory_order_release);
+
+	const size_t ch_count = std::min<size_t>(channels, std::min<size_t>(kMaxChannels, MAX_AV_PLANES));
+	const uint32_t frames = audio_data->frames;
+
+	// Fast zero-copy path when no anti-pop fade, no crossfade, and no queued browser audio
+	const uint32_t rem = fade_remaining_frames.load(std::memory_order_relaxed);
+	const uint32_t total = fade_total_frames.load(std::memory_order_relaxed);
+	const bool need_antipop = (rem > 0 && total > 0 && frames <= kMaxBlockFrames);
+	const bool need_crossfade = (crossfade_active && transition_alpha < 1.0f && frames <= kMaxBlockFrames);
+	const bool need_browser_mix = (browser_ring_.available() > 0 && frames <= kMaxBlockFrames);
+
+	struct obs_source_audio out {};
+	out.frames = frames;
+	out.speakers = speakers;
+	out.format = AUDIO_FORMAT_FLOAT_PLANAR;
+	out.samples_per_sec = samples_per_sec;
+	out.timestamp = ensure_monotonic_timestamp(audio_data->timestamp);
+
+	if (!need_antipop && !need_crossfade && !need_browser_mix) {
+		if (fading_ring_.available() > 0)
+			fading_ring_.clear();
+		float peak = 0.0f;
+		for (size_t ch = 0; ch < ch_count; ++ch) {
+			out.data[ch] = audio_data->data[ch];
+			if (!audio_data->data[ch])
+				continue;
+			const auto *samples = reinterpret_cast<const float *>(audio_data->data[ch]);
+			for (uint32_t i = 0; i < frames; ++i) {
+				const float mag = std::fabs(samples[i]);
+				if (mag > peak)
+					peak = mag;
+			}
+		}
+		obs_source_output_audio(owner, &out);
+		return std::clamp(peak, 0.0f, 1.0f);
+	}
+
+	const float *active_ptrs[kMaxChannels]{};
+	float *mix_ptrs[kMaxChannels]{};
+
+	if (need_antipop) {
+		const uint32_t start_elapsed = (total > rem) ? (total - rem) : 0;
+		const float inv_total = 1.0f / static_cast<float>(total);
+		for (size_t ch = 0; ch < ch_count; ++ch) {
+			const auto *src = reinterpret_cast<const float *>(audio_data->data[ch]);
+			if (!src) {
+				active_ptrs[ch] = nullptr;
+			} else {
+				float *dst = scratch_active_ptr(ch);
+				for (uint32_t i = 0; i < frames; ++i) {
+					const float gain =
+						std::min(1.0f, static_cast<float>(start_elapsed + i) * inv_total);
+					dst[i] = src[i] * gain;
+				}
+				active_ptrs[ch] = dst;
+			}
+			mix_ptrs[ch] = scratch_mix_ptr(ch);
+		}
+		const uint32_t next_rem = (rem > frames) ? (rem - frames) : 0;
+		fade_remaining_frames.store(next_rem, std::memory_order_relaxed);
+	} else {
+		for (size_t ch = 0; ch < ch_count; ++ch) {
+			active_ptrs[ch] = reinterpret_cast<const float *>(audio_data->data[ch]);
+			mix_ptrs[ch] = scratch_mix_ptr(ch);
+		}
+	}
+
+	float peak = 0.0f;
+	mix_block(active_ptrs, mix_ptrs, ch_count, frames, transition_alpha, need_crossfade, &peak);
+
+	for (size_t ch = 0; ch < ch_count; ++ch)
+		out.data[ch] = reinterpret_cast<const uint8_t *>(scratch_mix_ptr(ch));
+	obs_source_output_audio(owner, &out);
+	return peak;
+}
+
+void sm_audio_mixer_t::on_browser_audio(obs_source_t *owner, const struct audio_data *audio_data,
+					enum speaker_layout speakers, uint32_t samples_per_sec, size_t channels)
+{
+	if (!owner || !audio_data || audio_data->frames == 0 || channels == 0)
+		return;
+
+	const size_t ch_count = std::min<size_t>(channels, std::min<size_t>(kMaxChannels, MAX_AV_PLANES));
+	const uint64_t last_vid = last_active_ts_ns_.load(std::memory_order_acquire);
+	const uint64_t ts = audio_data->timestamp;
+
+	// If active video audio clocked within the last 80ms, enqueue into browser_ring_
+	// so active video's callback sums both cleanly into a single obs_source_output_audio() call.
+	constexpr uint64_t kVideoActiveWindowNs = 80ULL * 1000ULL * 1000ULL;
+	const bool video_clocking = (last_vid > 0) && (ts >= last_vid ? (ts - last_vid) < kVideoActiveWindowNs
+								      : (last_vid - ts) < kVideoActiveWindowNs);
+
+	if (video_clocking) {
+		const float *planes[kMaxChannels]{};
+		for (size_t ch = 0; ch < ch_count; ++ch)
+			planes[ch] = reinterpret_cast<const float *>(audio_data->data[ch]);
+		browser_ring_.push(planes, ch_count, audio_data->frames);
+		return;
+	}
+
+	// Video is idle/stopped/image: output browser audio directly with monotonic timestamp guard.
+	if (browser_ring_.available() > 0)
+		browser_ring_.clear();
+
+	struct obs_source_audio out {};
+	for (size_t ch = 0; ch < ch_count; ++ch)
+		out.data[ch] = audio_data->data[ch];
+	out.frames = audio_data->frames;
+	out.speakers = speakers;
+	out.format = AUDIO_FORMAT_FLOAT_PLANAR;
+	out.samples_per_sec = samples_per_sec;
+	out.timestamp = ensure_monotonic_timestamp(ts);
+	obs_source_output_audio(owner, &out);
+}
+
+#endif
+
+} // namespace sm

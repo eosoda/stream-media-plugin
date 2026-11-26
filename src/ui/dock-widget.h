@@ -172,6 +172,8 @@ private:
 	void open_item_editor_by_id(std::string id, int initial_tab = 0);
 	void open_overlay_templates_dialog();
 	void open_quick_source_overlay_menu(QPushButton *anchor);
+	QString resolve_tally_accent_from_flags(bool in_program, bool in_preview, sm_playback_state_t state) const;
+	void update_player_from_poll(const sm_playback_poll_t &poll);
 	void update_player_from_snapshot(const sm_scene_dock_snapshot_t &snap);
 	void poll_playback_ui();
 	bool is_on_pinned_tab() const;
@@ -299,6 +301,9 @@ private:
 	std::string last_clicked_item_id_;
 	std::string expanded_item_id_;
 	uint64_t last_probe_revision_ = 0;
+	uint64_t last_playlist_revision_ = 0;
+	int64_t cached_block_following_ms_ = 0;
+	bool cached_in_active_block_ = false;
 	std::string last_active_item_id_;
 	std::string last_scrolled_active_id_;
 	std::string last_queued_next_item_id_;

@@ -313,13 +313,13 @@ struct sm_cue_preview_panel_t::impl_t {
 		if (monitor_enabled) {
 			monitor_btn->setIcon(make_dock_icon(sm_dock_icon_t::Headphones, QColor("#ffffff"), 16));
 			monitor_btn->setStyleSheet(
-				QString("QPushButton { padding: 0px; min-width: 0px; border-radius: 4px; "
+				QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
 					"background-color: %1; border: 1px solid %2; }")
 					.arg(sm_qs(th.prv), sm_qs(th.prv_border)));
 		} else {
 			monitor_btn->setIcon(
 				make_dock_icon(sm_dock_icon_t::Headphones, QColor(sm_qs(th.icon_muted)), 16));
-			monitor_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; }");
+			monitor_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; }");
 		}
 	}
 
@@ -374,14 +374,14 @@ struct sm_cue_preview_panel_t::impl_t {
 		if (take_btn) {
 			take_btn->setStyleSheet(
 				QString("QPushButton { background-color: %1; color: #ffffff; font-weight: 700; "
-					"font-size: 11px; padding: 0px 8px; min-width: 0px; border-radius: 4px; }"
+					"font-size: 11px; padding: 0px 8px; min-width: 0px; min-height: 0px; border-radius: 4px; }"
 					"QPushButton:hover { background-color: %2; }")
 					.arg(sm_qs(th.pgm), sm_qs(th.pgm_hover)));
 		}
 		if (take_here_btn) {
 			take_here_btn->setStyleSheet(
 				QString("QPushButton { background-color: %1; color: #ffffff; font-weight: 700; "
-					"font-size: 11px; padding: 0px 8px; min-width: 0px; border-radius: 4px; }"
+					"font-size: 11px; padding: 0px 8px; min-width: 0px; min-height: 0px; border-radius: 4px; }"
 					"QPushButton:hover { background-color: %2; }")
 					.arg(sm_qs(th.accent), sm_qs(th.accent_hover)));
 		}
@@ -497,7 +497,7 @@ sm_cue_preview_panel_t::sm_cue_preview_panel_t(QWidget *parent) : impl_(new impl
 	impl_->close_btn = new QPushButton(card);
 	impl_->close_btn->setFixedSize(22, 22);
 	impl_->close_btn->setIconSize(QSize(12, 12));
-	impl_->close_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; }");
+	impl_->close_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; }");
 	impl_->close_btn->setToolTip(QString::fromUtf8(obs_module_text("DockCueCloseTooltip")));
 	QObject::connect(impl_->close_btn, &QPushButton::clicked, [this]() { clear_and_hide(); });
 	hdr->addWidget(impl_->close_btn);
@@ -543,7 +543,7 @@ sm_cue_preview_panel_t::sm_cue_preview_panel_t(QWidget *parent) : impl_(new impl
 	impl_->play_pause_btn = new QPushButton(card);
 	impl_->play_pause_btn->setFixedSize(26, 24);
 	impl_->play_pause_btn->setIconSize(QSize(14, 14));
-	impl_->play_pause_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; }");
+	impl_->play_pause_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; }");
 	QObject::connect(impl_->play_pause_btn, &QPushButton::clicked, [this]() {
 		if (impl_)
 			impl_->toggle_play_pause();
@@ -836,6 +836,7 @@ struct sm_trim_preview_panel_t::impl_t {
 	int64_t cached_duration_ms = 0;
 	int64_t last_reported_duration_ms = -1;
 	int64_t cached_pos_ms = 0;
+	bool trim_seek_done = false;
 	bool testing_segment = false;
 	bool seeking = false;
 	bool monitor_enabled = false;
@@ -877,13 +878,13 @@ struct sm_trim_preview_panel_t::impl_t {
 		if (monitor_enabled) {
 			monitor_btn->setIcon(make_dock_icon(sm_dock_icon_t::Headphones, QColor("#ffffff"), 16));
 			monitor_btn->setStyleSheet(
-				QString("QPushButton { padding: 0px; min-width: 0px; border-radius: 4px; "
+				QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
 					"background-color: %1; border: 1px solid %2; }")
 					.arg(sm_qs(th.prv), sm_qs(th.prv_border)));
 		} else {
 			monitor_btn->setIcon(
 				make_dock_icon(sm_dock_icon_t::Headphones, QColor(sm_qs(th.icon_muted)), 16));
-			monitor_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; }");
+			monitor_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; }");
 		}
 	}
 
@@ -925,14 +926,14 @@ struct sm_trim_preview_panel_t::impl_t {
 			test_btn->setStyleSheet(
 				QString("QPushButton { background-color: %1; border: 1px solid %2; "
 					"border-radius: 4px; color: %3; font-weight: 600; font-size: 11px; "
-					"padding: 0px 8px; min-width: 0px; }"
+					"padding: 0px 8px; min-width: 0px; min-height: 0px; }"
 					"QPushButton:hover { background-color: %4; }")
 					.arg(sm_qs(th.prv_soft_bg), sm_qs(th.prv_border), sm_qs(th.prv_soft_text),
 					     sm_qs(th.prv_bg_hover)));
 		}
 		const QString jump_style =
 			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 3px; "
-				"color: %3; font-size: 10px; font-weight: 600; padding: 0px 8px; min-width: 0px; }"
+				"color: %3; font-size: 10px; font-weight: 600; padding: 0px 8px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %4; color: %5; }")
 				.arg(sm_qs(th.surface_pill), sm_qs(th.border_subtle), sm_qs(th.text_secondary),
 				     sm_qs(th.surface_pill_hover), sm_qs(th.text_primary));
@@ -991,6 +992,13 @@ struct sm_trim_preview_panel_t::impl_t {
 			last_reported_duration_ms = dur_ms;
 			if (on_duration_cb)
 				on_duration_cb(dur_ms);
+		}
+		if (!trim_seek_done && dur_ms > 0 && trim_in_ms > 0 &&
+		    (st == OBS_MEDIA_STATE_PLAYING || st == OBS_MEDIA_STATE_PAUSED)) {
+			trim_seek_done = true;
+			const int64_t target_ms = std::min(trim_in_ms, dur_ms);
+			if (std::abs(pos_ms - target_ms) > 250)
+				obs_source_media_set_time(source, target_ms);
 		}
 
 		if (testing_segment && st == OBS_MEDIA_STATE_PLAYING && trim_out_ms > 0 && dur_ms > 0) {
@@ -1081,7 +1089,7 @@ sm_trim_preview_panel_t::sm_trim_preview_panel_t(QWidget *parent) : impl_(new im
 	impl_->play_pause_btn = new QPushButton(card);
 	impl_->play_pause_btn->setFixedSize(26, 26);
 	impl_->play_pause_btn->setIconSize(QSize(14, 14));
-	impl_->play_pause_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; }");
+	impl_->play_pause_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; }");
 	QObject::connect(impl_->play_pause_btn, &QPushButton::clicked, [this]() {
 		if (impl_)
 			impl_->toggle_play_pause();
@@ -1105,7 +1113,7 @@ sm_trim_preview_panel_t::sm_trim_preview_panel_t(QWidget *parent) : impl_(new im
 
 	auto *mark_in_btn = new QPushButton(QString::fromUtf8(obs_module_text("ItemTrimMarkInBtn")), card);
 	mark_in_btn->setFixedHeight(26);
-	mark_in_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; font-size: 11px; }");
+	mark_in_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(mark_in_btn, &QPushButton::clicked, [this]() {
 		if (impl_ && impl_->on_mark_in_cb)
 			impl_->on_mark_in_cb(impl_->cached_pos_ms);
@@ -1114,7 +1122,7 @@ sm_trim_preview_panel_t::sm_trim_preview_panel_t(QWidget *parent) : impl_(new im
 
 	auto *mark_out_btn = new QPushButton(QString::fromUtf8(obs_module_text("ItemTrimMarkOutBtn")), card);
 	mark_out_btn->setFixedHeight(26);
-	mark_out_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; font-size: 11px; }");
+	mark_out_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(mark_out_btn, &QPushButton::clicked, [this]() {
 		if (impl_ && impl_->on_mark_out_cb)
 			impl_->on_mark_out_cb(impl_->cached_pos_ms);
@@ -1248,6 +1256,7 @@ void sm_trim_preview_panel_t::load_file(const std::string &file_path, int64_t tr
 	impl_->cached_duration_ms = 0;
 	impl_->last_reported_duration_ms = -1;
 	impl_->cached_pos_ms = 0;
+	impl_->trim_seek_done = (impl_->trim_in_ms <= 0);
 	impl_->testing_segment = false;
 	impl_->is_playing_icon = false;
 
@@ -1390,8 +1399,10 @@ void sm_trim_preview_panel_t::stop_and_release()
 	if (impl_->poll_timer && impl_->poll_timer->isActive())
 		impl_->poll_timer->stop();
 	impl_->testing_segment = false;
-	if (impl_->canvas)
+	if (impl_->canvas) {
+		impl_->canvas->set_on_click_callback(nullptr);
 		impl_->canvas->destroy_display();
+	}
 	impl_->release_source();
 }
 

@@ -6,6 +6,37 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ---
 
+## [1.5.0] — 2026-11-25
+
+### Adicionado & Melhorado
+- **Nova Fonte OBS `StreamMedia Overlay` (`stream_media_overlay`) & Dock Dedicada `StreamMedia Overlays`**:
+  - Fonte independente de mídia/vídeo dedicada exclusivamente a GC e Overlays HTML interativos (com suporte opcional a áudio de efeitos sonoros no Mixer do OBS), operável e editável de forma autônoma em qualquer cena.
+  - Nova Dock opcional **StreamMedia Overlays** para operar e editar todas as fontes de overlay (da cena atual ou de todas as cenas) lado a lado com a Dock principal, além de criação/edição rápida integrada ao menu `OVL ▾`.
+- **4 Novos Templates HTML Nativos de GC**:
+  - **Plantão / Última Hora** (`breaking-news-ticker.html`) com faixa deslizante e cor configurável.
+  - **Selo de Canto / Placar** (`corner-bug-scoreboard.html`) com posicionamento nos 4 cantos.
+  - **Crédito de Palestrante / Entrevistado** (`speaker-credit.html`) com badge de função e alinhamento configurável.
+  - **Cartão de Pauta / Agenda** (`agenda-rundown-card.html`) lateral com destaque do tópico atual.
+  - Importação e exportação **CSV** de entradas de GC no editor de dados e validação defensiva de cores nos templates.
+- **Audio Mixer Lock-Free Unificado**:
+  - Novo motor lock-free (`sm_audio_mixer_t` + ring buffer planar SPSC sem alocações ou mutexes na thread de áudio) com **crossfade real ponderado de áudio** entre vídeos em transição, soma simultânea com áudio da camada Browser, *soft-clipping* suave acima de `0.95` e guarda de timestamp monotônico.
+- **Operação ao Vivo, Hotkeys de GC & Painel Web Remoto**:
+  - 8 novos **OBS Hotkeys** para GC/Overlay (`Limpar GC`, `Alternar vínculos`, `Alternar StreamMedia Overlay`, `Disparar Slot 1–5`).
+  - Toggle condicional `🔗 Vínculos: ON/OFF` e botão rápido de edição `✎` no card expandido da Dock; botão discreto `+ Adicionar GC` quando o item não possui GC.
+  - Painel Web Remoto atualizado com slider de **Volume**, toggle **⏹ Parar Live**, botão **↻ Overlay** e atalhos `Enter` / `Escape` no modal de GC.
+- **Pre-Flight, Backtiming & Performance**:
+  - Rodapé do rundown com **Backtiming** (`~HH:MM:SS`), alerta de arquivos offline (`⚠ N offline`) e indicador `⏹ Stop`.
+  - Poll de 10 Hz da Dock otimizado via payload leve (`sm_playback_poll_t`) sem cópia profunda da playlist e cálculo de ocorrências em $O(N)$.
+  - Reconexão automática de **Watch Folder** para pastas de rede temporariamente offline.
+
+### Corrigido & Polimento de UI / High-DPI
+- **Padronização High-DPI e Tema `Yami`**:
+  - Swatches de cor nos diálogos padronizados no mesmo estilo quadrado arredondado do dropdown (com quadrado tracejado no lugar do `×` para *Sem cor*), ícones vetoriais rasterizados em `3×` DPR, split buttons `[ + | ⌄ ]` e `[ OVL | ⌄ ]` unificados, `min-height: 0px` em todos os botões compactos e larguras confortáveis sem corte em *Scaling mode* a 125%–150% DPI.
+  - Card expandido priorizando GC no topo; resolução/FPS/duração movidos para o *tooltip* da miniatura (desligados por padrão na lista) e miniaturas em modo `FIT` (`KeepAspectRatio`) com DPR 1:1 sem corte em vídeos verticais (`1080×1920`).
+  - Avisos silenciosos (`NoIcon`) no editor de templates (sem beep do Windows durante lives), seek diferido de `trim_in_ms` no Trim Preview e estilo visual de seleção nos cabeçalhos de bloco.
+
+---
+
 ## [1.4.8] — 2026-11-24
 
 ### Adicionado & Melhorado

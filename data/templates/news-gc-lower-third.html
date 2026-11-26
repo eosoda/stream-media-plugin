@@ -493,7 +493,7 @@
 
   function applyOptions(opts) {
     if (!opts) return;
-    if (opts.accentColor) {
+    if (opts.accentColor && CSS.supports("color", String(opts.accentColor))) {
       document.documentElement.style.setProperty("--accent", String(opts.accentColor));
     }
     const alignRight = String(opts.align || "left").toLowerCase() === "right";
@@ -540,6 +540,8 @@
         personSwapTimer = null;
       }, 170);
     } else {
+      if (personSwapTimer) { clearTimeout(personSwapTimer); personSwapTimer = null; }
+      personBody.classList.remove("swapping");
       applyContent();
       slotEntrevistado.classList.add("visible");
     }

@@ -42,6 +42,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
@@ -66,7 +67,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 {
 	overlay_registry_ = sm_get_all_overlay_templates();
 	setWindowTitle(QString::fromUtf8(obs_module_text("ItemModalTitle")));
-	setMinimumWidth(580);
+	setMinimumWidth(680);
 
 	const sm_theme_tokens_t th = sm_theme_from_widget(this);
 
@@ -125,7 +126,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 
 	color_group_ = new QButtonGroup(this);
 	color_group_->setExclusive(true);
-	title_row->addLayout(create_color_pills_row(identity_card, color_group_, item_.color_tag, th, 20));
+	title_row->addLayout(create_color_pills_row(identity_card, color_group_, item_.color_tag, th, 24));
 	id_fields->addLayout(title_row);
 
 	auto *file_row = new QHBoxLayout();
@@ -133,7 +134,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 	file_edit_ = new QLineEdit(QString::fromUtf8(item_.file_path.c_str()), identity_card);
 	auto *file_browse = new QPushButton(QString::fromUtf8(obs_module_text("ItemBrowseBtn")), identity_card);
 	file_browse->setFixedHeight(24);
-	file_browse->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; font-size: 11px; }");
+	file_browse->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(file_browse, &QPushButton::clicked, [this]() {
 		const QString chosen = QFileDialog::getOpenFileName(
 			this, QString::fromUtf8(obs_module_text("VideoFile")), file_edit_->text(),
@@ -146,7 +147,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 	});
 	open_folder_btn_ = new QPushButton(QString::fromUtf8(obs_module_text("ItemOpenFolderBtn")), identity_card);
 	open_folder_btn_->setFixedHeight(24);
-	open_folder_btn_->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; font-size: 11px; }");
+	open_folder_btn_->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(open_folder_btn_, &QPushButton::clicked, [this]() {
 		const QFileInfo fi(file_edit_->text().trimmed());
 		const QString dir = fi.absolutePath();
@@ -205,11 +206,12 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 		auto *b = new QPushButton(QString::fromUtf8(obs_module_text(opt.key)), playback_group);
 		b->setCheckable(true);
 		b->setFixedHeight(26);
+		b->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Fixed);
 		b->setStyleSheet(seg_style);
 		scale_group_->addButton(b, static_cast<int>(opt.mode));
 		if (opt.mode == item_.scale_mode)
 			b->setChecked(true);
-		scale_row->addWidget(b, 1);
+		scale_row->addWidget(b);
 	}
 	pform->addRow(QString::fromUtf8(obs_module_text("ItemScaleLabel")), scale_row);
 
@@ -274,7 +276,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 	for (int ms : {0, 300, 500, 1000}) {
 		auto *pb = new QPushButton(ms == 0 ? "0 ms" : QString("%1 ms").arg(ms), trans_group);
 		pb->setFixedHeight(22);
-		pb->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; font-size: 11px; }");
+		pb->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 		QObject::connect(pb, &QPushButton::clicked, [this, ms]() { crossfade_spin_->setValue(ms); });
 		fade_presets->addWidget(pb);
 	}
@@ -299,7 +301,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 		     {{"0.5×", 50}, {"1.0×", 100}, {"1.25×", 125}, {"1.5×", 150}, {"2.0×", 200}}}) {
 		auto *sb = new QPushButton(QString::fromUtf8(sp.first), speed_row_widget_);
 		sb->setFixedHeight(22);
-		sb->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; font-size: 11px; }");
+		sb->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 		QObject::connect(sb, &QPushButton::clicked, [this, v = sp.second]() { speed_spin_->setValue(v); });
 		speed_presets->addWidget(sb);
 	}
@@ -324,13 +326,13 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 	still_presets->setSpacing(4);
 	auto *man_btn = new QPushButton(QString::fromUtf8(obs_module_text("ItemStillManualBtn")), still_row_widget_);
 	man_btn->setFixedHeight(22);
-	man_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; font-size: 11px; }");
+	man_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(man_btn, &QPushButton::clicked, [this]() { still_dur_spin_->setValue(0.0); });
 	still_presets->addWidget(man_btn);
 	for (int sec : {5, 10, 15, 30}) {
 		auto *pb = new QPushButton(QString("%1 s").arg(sec), still_row_widget_);
 		pb->setFixedHeight(22);
-		pb->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; font-size: 11px; }");
+		pb->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 		QObject::connect(pb, &QPushButton::clicked,
 				 [this, sec]() { still_dur_spin_->setValue(static_cast<double>(sec)); });
 		still_presets->addWidget(pb);
@@ -386,7 +388,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 
 	auto *clear_trim_btn = new QPushButton(QString::fromUtf8(obs_module_text("ItemTrimClearBtn")), tab_trim);
 	clear_trim_btn->setFixedHeight(24);
-	clear_trim_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; font-size: 11px; }");
+	clear_trim_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(clear_trim_btn, &QPushButton::clicked, [this]() {
 		trim_in_spin_->setValue(0.0);
 		trim_out_spin_->setValue(0.0);
@@ -483,7 +485,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 	auto *mgr_btn = new QPushButton(QString::fromUtf8(obs_module_text("OverlayManageTemplatesBtn")),
 					ov_tpl_picker_row_widget_);
 	mgr_btn->setFixedHeight(24);
-	mgr_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; font-size: 11px; }");
+	mgr_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(mgr_btn, &QPushButton::clicked, [this]() {
 		sm_overlay_templates_dialog_t dlg(this);
 		dlg.exec();
@@ -497,7 +499,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 	auto *prev_tpl_btn = new QPushButton(QString::fromUtf8(obs_module_text("OverlayTemplatesPreviewBtn")),
 					     ov_tpl_picker_row_widget_);
 	prev_tpl_btn->setFixedHeight(24);
-	prev_tpl_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; font-size: 11px; }");
+	prev_tpl_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(prev_tpl_btn, &QPushButton::clicked, [this]() {
 		const std::string tid = ov_tpl_combo_->currentData().toString().toUtf8().toStdString();
 		if (const auto *def = sm_template_find_by_id(overlay_registry_, tid); def && !def->html_path.empty())
@@ -535,13 +537,13 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 	});
 
 	auto *cta_import = new QPushButton(QString::fromUtf8(obs_module_text("OverlayNoTemplateImport")), ov_cta_panel_);
-	cta_import->setStyleSheet("QPushButton { padding: 5px 12px; min-width: 0px; font-size: 11px; }");
+	cta_import->setStyleSheet("QPushButton { padding: 5px 12px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(cta_import, &QPushButton::clicked, [mgr_btn]() {
 		mgr_btn->click();
 	});
 
 	auto *cta_br = new QPushButton(QString::fromUtf8(obs_module_text("OverlayNoTemplateUseBrowser")), ov_cta_panel_);
-	cta_br->setStyleSheet("QPushButton { padding: 5px 12px; min-width: 0px; font-size: 11px; }");
+	cta_br->setStyleSheet("QPushButton { padding: 5px 12px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(cta_br, &QPushButton::clicked, [this]() {
 		ov_mode_combo_->setCurrentIndex(ov_mode_combo_->findData(static_cast<int>(sm_item_overlay_mode_t::SM_ITEM_OVERLAY_BROWSER)));
 		sync_overlay_mode_ui();
@@ -925,9 +927,20 @@ void sm_playlist_item_dialog_t::update_file_status()
 
 	if (header_thumb_label_) {
 		if (!probe.thumbnail.isNull()) {
-			const QPixmap pm = QPixmap::fromImage(probe.thumbnail)
-						   .scaled(128, 72, Qt::KeepAspectRatioByExpanding,
-							   Qt::SmoothTransformation);
+			QImage fitted =
+				probe.thumbnail.scaled(176, 100, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+			fitted.setDevicePixelRatio(1.0);
+			QImage canvas(176, 100, QImage::Format_ARGB32_Premultiplied);
+			canvas.setDevicePixelRatio(1.0);
+			canvas.fill(QColor(13, 17, 23));
+			QPainter p(&canvas);
+			p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+			const int x = (176 - fitted.width()) / 2;
+			const int y = (100 - fitted.height()) / 2;
+			p.drawImage(QRect(x, y, fitted.width(), fitted.height()), fitted);
+			p.end();
+			QPixmap pm = QPixmap::fromImage(canvas);
+			pm.setDevicePixelRatio(2.0);
 			header_thumb_label_->setPixmap(pm);
 		} else {
 			header_thumb_label_->clear();
@@ -1366,7 +1379,7 @@ void sm_playlist_item_dialog_t::load_item_into_ui(const sm_playlist_item_t &next
 sm_batch_edit_dialog_t::sm_batch_edit_dialog_t(int selected_count, QWidget *parent) : QDialog(parent)
 {
 	setWindowTitle(QString::fromUtf8(obs_module_text("BatchEditTitle")).arg(selected_count));
-	setMinimumWidth(480);
+	setMinimumWidth(600);
 
 	const sm_theme_tokens_t th = sm_theme_from_widget(this);
 
@@ -1382,10 +1395,10 @@ sm_batch_edit_dialog_t::sm_batch_edit_dialog_t(int selected_count, QWidget *pare
 
 	auto *all_btn = new QPushButton(QString::fromUtf8(obs_module_text("BatchEditSelectAllBtn")), this);
 	all_btn->setFixedHeight(22);
-	all_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; font-size: 11px; }");
+	all_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	auto *none_btn = new QPushButton(QString::fromUtf8(obs_module_text("BatchEditSelectNoneBtn")), this);
 	none_btn->setFixedHeight(22);
-	none_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; font-size: 11px; }");
+	none_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	top_row->addWidget(all_btn);
 	top_row->addWidget(none_btn);
 	root->addLayout(top_row);
@@ -1885,7 +1898,7 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 	: QDialog(parent), profile_(initial)
 {
 	setWindowTitle(QString::fromUtf8(obs_module_text("SourceProfileDialogTitle")));
-	setMinimumWidth(520);
+	setMinimumWidth(680);
 
 	const sm_theme_tokens_t th = sm_theme_from_widget(this);
 
@@ -1999,11 +2012,12 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 		auto *b = new QPushButton(QString::fromUtf8(obs_module_text(opt.second)), tab2);
 		b->setCheckable(true);
 		b->setFixedHeight(26);
+		b->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Fixed);
 		b->setStyleSheet(seg_style);
 		scale_group_->addButton(b, static_cast<int>(opt.first));
 		if (opt.first == initial.default_item_scale)
 			b->setChecked(true);
-		scale_row->addWidget(b, 1);
+		scale_row->addWidget(b);
 	}
 	form2->addRow(QString::fromUtf8(obs_module_text("SourceProfileDefaultScaleLabel")), scale_row);
 
@@ -2048,7 +2062,7 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 	for (int ms : {0, 300, 500, 1000}) {
 		auto *pb = new QPushButton(QString("%1 ms").arg(ms), tab2);
 		pb->setFixedHeight(22);
-		pb->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; font-size: 11px; }");
+		pb->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 		QObject::connect(pb, &QPushButton::clicked, [this, ms]() { xfade_spin_->setValue(ms); });
 		fade_presets->addWidget(pb);
 	}
@@ -2097,7 +2111,7 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 	wf_path_edit_ = new QLineEdit(QString::fromUtf8(initial.watch_folder_path.c_str()), tab3);
 	auto *wf_browse_btn = new QPushButton(QString::fromUtf8(obs_module_text("ItemBrowseBtn")), tab3);
 	wf_browse_btn->setFixedHeight(24);
-	wf_browse_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; font-size: 11px; }");
+	wf_browse_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(wf_browse_btn, &QPushButton::clicked, [this]() {
 		const QString start = wf_path_edit_->text().trimmed();
 		const QString dir = QFileDialog::getExistingDirectory(
@@ -2108,7 +2122,7 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 	auto *wf_open_btn =
 		new QPushButton(QString::fromUtf8(obs_module_text("SourceProfileWatchOpenFolderBtn")), tab3);
 	wf_open_btn->setFixedHeight(24);
-	wf_open_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; font-size: 11px; }");
+	wf_open_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(wf_open_btn, &QPushButton::clicked, [this]() {
 		const QString dir = wf_path_edit_->text().trimmed();
 		if (!dir.isEmpty() && QFileInfo::exists(dir))
@@ -2196,11 +2210,11 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 	auto *br_mgr_btn = new QPushButton(QString::fromUtf8(obs_module_text("OverlayManageTemplatesBtn")),
 					   br_tpl_panel_);
 	br_mgr_btn->setFixedHeight(24);
-	br_mgr_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; font-size: 11px; }");
+	br_mgr_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	auto *br_prev_btn = new QPushButton(QString::fromUtf8(obs_module_text("OverlayTemplatesPreviewBtn")),
 					    br_tpl_panel_);
 	br_prev_btn->setFixedHeight(24);
-	br_prev_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; font-size: 11px; }");
+	br_prev_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	tpl_pick_row->addWidget(new QLabel(QString::fromUtf8(obs_module_text("OverlayTemplateSelectLabel")),
 					   br_tpl_panel_));
 	tpl_pick_row->addWidget(br_tpl_combo_, 1);
@@ -2273,7 +2287,7 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 	br_file_edit_ = new QLineEdit(QString::fromUtf8(initial.browser.local_file.c_str()), br_browser_panel_);
 	auto *br_browse = new QPushButton(QString::fromUtf8(obs_module_text("ItemBrowseBtn")), br_browser_panel_);
 	br_browse->setFixedHeight(24);
-	br_browse->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; font-size: 11px; }");
+	br_browse->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(br_browse, &QPushButton::clicked, [this]() {
 		const QString chosen = QFileDialog::getOpenFileName(
 			this, QString::fromUtf8(obs_module_text("BrowserLocalFile")), br_file_edit_->text(),
@@ -2290,7 +2304,7 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 	auto *br_tpl_btn = new QPushButton(QString::fromUtf8(obs_module_text("BrowserTemplateUseBtn")),
 					   br_browser_panel_);
 	br_tpl_btn->setFixedHeight(24);
-	br_tpl_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; font-size: 11px; }");
+	br_tpl_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(br_tpl_btn, &QPushButton::clicked, [this, br_tpl_btn]() {
 		QMenu menu(this);
 		static constexpr std::array<std::pair<const char *, const char *>, 3> kTpls = {{
@@ -2317,7 +2331,7 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 	auto *br_open_html_btn = new QPushButton(QString::fromUtf8(obs_module_text("BrowserOpenHtmlBtn")),
 						 br_browser_panel_);
 	br_open_html_btn->setFixedHeight(24);
-	br_open_html_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; font-size: 11px; }");
+	br_open_html_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(br_open_html_btn, &QPushButton::clicked, [this]() {
 		open_browser_target_in_system(br_local_check_->isChecked(), br_url_edit_->text(), br_file_edit_->text());
 	});
@@ -2353,7 +2367,7 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 	if (on_reload_browser) {
 		auto *br_reload_btn = new QPushButton(QString::fromUtf8(obs_module_text("BrowserReload")), br_group_);
 		br_reload_btn->setFixedHeight(24);
-		br_reload_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; font-size: 11px; }");
+		br_reload_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 		QObject::connect(br_reload_btn, &QPushButton::clicked, std::move(on_reload_browser));
 		vis_row->addStretch(1);
 		vis_row->addWidget(br_reload_btn);
@@ -2540,17 +2554,27 @@ sm_block_templates_dialog_t::sm_block_templates_dialog_t(std::function<void(cons
 
 	auto *prev_btns = new QVBoxLayout();
 	prev_btns->setSpacing(4);
-	item_up_btn_ = new QPushButton(QString::fromUtf8("↑"), preview_group_);
+	const QColor icon_col(sm_qs(th.text_secondary));
+	const QString compact_style = make_compact_icon_btn_style(th);
+	item_up_btn_ = new QPushButton(preview_group_);
+	item_up_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Up, icon_col, 12));
+	item_up_btn_->setIconSize(QSize(12, 12));
 	item_up_btn_->setFixedSize(24, 24);
 	item_up_btn_->setToolTip(QString::fromUtf8(obs_module_text("BlockTemplatesItemUpTooltip")));
-	item_down_btn_ = new QPushButton(QString::fromUtf8("↓"), preview_group_);
+	item_down_btn_ = new QPushButton(preview_group_);
+	item_down_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Down, icon_col, 12));
+	item_down_btn_->setIconSize(QSize(12, 12));
 	item_down_btn_->setFixedSize(24, 24);
 	item_down_btn_->setToolTip(QString::fromUtf8(obs_module_text("BlockTemplatesItemDownTooltip")));
-	item_del_btn_ = new QPushButton(QString::fromUtf8("✕"), preview_group_);
+	item_del_btn_ = new QPushButton(preview_group_);
+	item_del_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Close, icon_col, 12));
+	item_del_btn_->setIconSize(QSize(12, 12));
 	item_del_btn_->setFixedSize(24, 24);
 	item_del_btn_->setToolTip(QString::fromUtf8(obs_module_text("BlockTemplatesItemRemoveTooltip")));
 	for (QPushButton *b : {item_up_btn_, item_down_btn_, item_del_btn_}) {
-		b->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; font-size: 11px; }");
+		b->setFocusPolicy(Qt::NoFocus);
+		b->setCursor(Qt::PointingHandCursor);
+		b->setStyleSheet(compact_style);
 		prev_btns->addWidget(b);
 	}
 	prev_btns->addStretch(1);
@@ -2849,7 +2873,7 @@ bool sm_create_source_dialog_t::pin_as_tab() const
 sm_global_settings_dialog_t::sm_global_settings_dialog_t(bool preview_hook_active, QWidget *parent) : QDialog(parent)
 {
 	setWindowTitle(QString::fromUtf8(obs_module_text("GlobalSettingsTitle")));
-	setMinimumWidth(560);
+	setMinimumWidth(640);
 
 	const sm_theme_tokens_t th = sm_theme_from_widget(this);
 
@@ -2927,7 +2951,7 @@ sm_global_settings_dialog_t::sm_global_settings_dialog_t(bool preview_hook_activ
 		new QPushButton(QString::fromUtf8(obs_module_text("GlobalSettingsTabsRemoveBtn")), tabs_mgr_group_);
 	for (QPushButton *b : {tab_ren_btn_, tab_up_btn_, tab_down_btn_, tab_del_btn_}) {
 		b->setFixedHeight(22);
-		b->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; font-size: 11px; }");
+		b->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 		tm_btns->addWidget(b);
 	}
 	tm_btns->addStretch(1);
@@ -3038,11 +3062,11 @@ sm_global_settings_dialog_t::sm_global_settings_dialog_t(bool preview_hook_activ
 	auto *preset_full_btn =
 		new QPushButton(QString::fromUtf8(obs_module_text("GlobalSettingsPresetFull")), tab_appear);
 	preset_full_btn->setFixedHeight(24);
-	preset_full_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; font-size: 11px; }");
+	preset_full_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	auto *preset_compact_btn =
 		new QPushButton(QString::fromUtf8(obs_module_text("GlobalSettingsPresetCompactLive")), tab_appear);
 	preset_compact_btn->setFixedHeight(24);
-	preset_compact_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; font-size: 11px; }");
+	preset_compact_btn->setStyleSheet("QPushButton { padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; }");
 	QObject::connect(preset_full_btn, &QPushButton::clicked,
 			 [this]() { apply_appearance_to_checks(sm_dock_appearance_preset_full()); });
 	QObject::connect(preset_compact_btn, &QPushButton::clicked,

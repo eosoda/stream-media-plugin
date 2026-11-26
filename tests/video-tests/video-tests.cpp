@@ -721,6 +721,48 @@ int main()
 		std::filesystem::remove_all(v1.parent_path(), pkg_ec);
 	}
 
+	// Pre-flight summary computation (offline files, stop stream, durations, backtiming)
+	{
+		const auto pf_dir = std::filesystem::temp_directory_path() / "sm_preflight_test";
+		std::error_code pf_ec;
+		std::filesystem::remove_all(pf_dir, pf_ec);
+		std::filesystem::create_directories(pf_dir, pf_ec);
+		const auto existing_vid = pf_dir / "ok_clip.mp4";
+		{
+			std::ofstream ofs(existing_vid, std::ios::binary);
+			ofs << "dummy";
+		}
+
+		std::vector<sm_playlist_item_t> pl;
+		sm_playlist_item_t hdr = sm_playlist_make_header_item("Bloco 1", sm_item_color_t::SM_COLOR_BLUE);
+		pl.push_back(hdr);
+
+		sm_playlist_item_t ok_it = sm_playlist_make_item_from_path(existing_vid.string());
+		ok_it.played = false;
+		ok_it.stop_stream_on_end = true;
+		pl.push_back(ok_it);
+
+		sm_playlist_item_t miss_it = sm_playlist_make_item_from_path((pf_dir / "missing_clip.mp4").string());
+		miss_it.played = true;
+		pl.push_back(miss_it);
+
+		const sm_preflight_summary_t pf = sm_playlist_compute_preflight_summary(
+			pl, "", 0,
+			[&](const std::string &p) -> bool {
+				return !p.empty() && !std::filesystem::exists(sm_path_from_utf8(p));
+			},
+			[&](const std::string &p) -> int64_t {
+				return (p == existing_vid.string()) ? 12000 : 8000;
+			});
+		SM_CHECK(pf.total_playable == 2);
+		SM_CHECK(pf.unplayed_count == 1);
+		SM_CHECK(pf.offline_count == 1);
+		SM_CHECK(pf.stop_stream_count == 1);
+		SM_CHECK(pf.remaining_duration_ms == 12000);
+
+		std::filesystem::remove_all(pf_dir, pf_ec);
+	}
+
 	std::cout << "[PASS] video-tests\n";
 	return 0;
 }
