@@ -65,7 +65,7 @@ powershell -ExecutionPolicy Bypass -File ".\build-windows.ps1" -Mode installer -
 
 ---
 
-## 4. Assinatura Authenticode e CI/CD (GitHub Actions)
+## 4. Assinatura Authenticode e Publicação Local
 
 ### Assinatura Condicional (`scripts/Sign-WindowsArtifact.ps1` + `scripts/Build-Installer.ps1`)
 - Quando as variáveis de ambiente `WINDOWS_SIGNING_CERTIFICATE_BASE64` e `WINDOWS_SIGNING_CERTIFICATE_PASSWORD` estão configuradas:
@@ -73,6 +73,7 @@ powershell -ExecutionPolicy Bypass -File ".\build-windows.ps1" -Mode installer -
   2. Passa `/DSignBuild=1` e `/Sstreammedia=...` para o `ISCC.exe`, assinando o instalador e o desinstalador (`SignedUninstaller=yes`).
 - Quando as variáveis não estão definidas (builds locais), a assinatura é pulada sem erro.
 
-### Pipeline CI (`.github/workflows/build-windows.yml`)
-- Acionado em `push` (`main`/`master`, tags `v*`), `pull_request` e `workflow_dispatch` com `permissions: { contents: read }`.
-- Executa testes standalone com **ASan + UBSan** em `ubuntu-latest`, verifica paridade e unicidade de chaves de locale (`scripts/Check-LocaleParity.ps1`) em `windows-2022`, mantém cache de `.deps` por `hashFiles('buildspec.json')`, garante Inno Setup 6, executa `.\build-windows.ps1 -Mode all -Configuration RelWithDebInfo` e publica a DLL, o instalador `.exe`, o pacote portátil `.zip` (layout OBS 33+) e `SHA256SUMS.txt` como artefatos do workflow.
+### Publicação de Releases (Build Local)
+- O repositório não utiliza workflows do GitHub Actions para build.
+- Antes de publicar uma versão, execute localmente `scripts/Check-LocaleParity.ps1` e `.\build-windows.ps1 -Mode all -Configuration RelWithDebInfo` para validar os `6/6` testes CTest, compilar a DLL com `/WX` e gerar os artefatos em `release/`.
+- Publique a GitHub Release diretamente a partir dos artefatos locais (`release/stream-media-plugin-<versão>-windows-x64-installer.exe` e `release/stream-media-plugin-<versão>-windows-x64.zip`) com `gh release create v<versão> ...`.
