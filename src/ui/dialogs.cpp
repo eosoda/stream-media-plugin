@@ -8,6 +8,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #if defined(SM_HAS_OBS) && defined(SM_HAS_FRONTEND) && defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
 
 #include "automation/stream-automation.h"
+#include "audio/audio-loudness.h"
 #include "dragdrop/drop-handler.h"
 #include "media/media-probe-cache.h"
 #include "ui/overlay-template-dialogs.h"
@@ -343,6 +344,79 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 	vform->addRow(still_row_label_, still_row_widget_);
 
 	video_layout->addWidget(trans_group);
+
+	audio_group_ = new QGroupBox(QString::fromUtf8(obs_module_text("ItemAudioGroupTitle")), tab_video);
+	auto *aform = new QFormLayout(audio_group_);
+	aform->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+	aform->setSpacing(6);
+
+	auto *gain_row = new QHBoxLayout();
+	gain_row->setSpacing(6);
+	audio_gain_spin_ = new QDoubleSpinBox(audio_group_);
+	audio_gain_spin_->setRange(-24.0, 12.0);
+	audio_gain_spin_->setDecimals(1);
+	audio_gain_spin_->setSingleStep(0.5);
+	audio_gain_spin_->setSuffix(" dB");
+	audio_gain_spin_->setValue(sm_clamp_gain_db(item_.audio_gain_db));
+	gain_row->addWidget(audio_gain_spin_, 1);
+	auto *gain_zero_btn = new QPushButton("0 dB", audio_group_);
+	gain_zero_btn->setFixedHeight(24);
+	gain_zero_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
+	QObject::connect(gain_zero_btn, &QPushButton::clicked, [this]() { audio_gain_spin_->setValue(0.0); });
+	gain_row->addWidget(gain_zero_btn);
+	aform->addRow(QString::fromUtf8(obs_module_text("ItemAudioGainLabel")), gain_row);
+
+	auto *norm_col = new QVBoxLayout();
+	norm_col->setSpacing(3);
+	audio_norm_combo_ = new QComboBox(audio_group_);
+	audio_norm_combo_->addItem(QString::fromUtf8(obs_module_text("ItemAudioNormInherit")),
+				   static_cast<int>(sm_audio_norm_mode_t::SM_AUDIO_NORM_INHERIT));
+	audio_norm_combo_->addItem(QString::fromUtf8(obs_module_text("ItemAudioNormForceOn")),
+				   static_cast<int>(sm_audio_norm_mode_t::SM_AUDIO_NORM_FORCE_ON));
+	audio_norm_combo_->addItem(QString::fromUtf8(obs_module_text("ItemAudioNormForceOff")),
+				   static_cast<int>(sm_audio_norm_mode_t::SM_AUDIO_NORM_FORCE_OFF));
+	if (const int nidx = audio_norm_combo_->findData(static_cast<int>(item_.audio_norm_mode)); nidx >= 0)
+		audio_norm_combo_->setCurrentIndex(nidx);
+	norm_col->addWidget(audio_norm_combo_);
+	audio_lufs_status_lbl_ = new QLabel(audio_group_);
+	audio_lufs_status_lbl_->setWordWrap(true);
+	audio_lufs_status_lbl_->setStyleSheet(
+		QString("color: %1; font-size: 10px; font-family: \"Cascadia Mono\", \"Consolas\", monospace;")
+			.arg(sm_qs(th.text_muted)));
+	norm_col->addWidget(audio_lufs_status_lbl_);
+	aform->addRow(QString::fromUtf8(obs_module_text("ItemAudioNormLabel")), norm_col);
+	QObject::connect(audio_norm_combo_, &QComboBox::currentIndexChanged,
+			 [this](int) { update_audio_lufs_label(); });
+
+	auto *fade_out_col = new QVBoxLayout();
+	fade_out_col->setSpacing(4);
+	audio_fade_out_spin_ = new QSpinBox(audio_group_);
+	audio_fade_out_spin_->setRange(-1, 2000);
+	audio_fade_out_spin_->setSingleStep(50);
+	audio_fade_out_spin_->setSuffix(" ms");
+	audio_fade_out_spin_->setSpecialValueText(QString::fromUtf8(obs_module_text("ItemAudioFadeOutInherit")));
+	audio_fade_out_spin_->setValue((item_.audio_fade_out_ms < 0) ? -1
+								     : sm_clamp_fade_out_ms(item_.audio_fade_out_ms));
+	fade_out_col->addWidget(audio_fade_out_spin_);
+	auto *fo_presets = new QHBoxLayout();
+	fo_presets->setSpacing(4);
+	auto *fo_inh_btn = new QPushButton(QString::fromUtf8(obs_module_text("ItemAudioFadeOutInheritBtn")), audio_group_);
+	fo_inh_btn->setFixedHeight(22);
+	fo_inh_btn->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
+	QObject::connect(fo_inh_btn, &QPushButton::clicked, [this]() { audio_fade_out_spin_->setValue(-1); });
+	fo_presets->addWidget(fo_inh_btn);
+	for (int ms : {0, 250, 500}) {
+		auto *pb = new QPushButton(QString("%1 ms").arg(ms), audio_group_);
+		pb->setFixedHeight(22);
+		pb->setStyleSheet("QPushButton { padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
+		QObject::connect(pb, &QPushButton::clicked, [this, ms]() { audio_fade_out_spin_->setValue(ms); });
+		fo_presets->addWidget(pb);
+	}
+	fo_presets->addStretch(1);
+	fade_out_col->addLayout(fo_presets);
+	aform->addRow(QString::fromUtf8(obs_module_text("ItemAudioFadeOutLabel")), fade_out_col);
+
+	video_layout->addWidget(audio_group_);
 	video_layout->addStretch(1);
 	tabs_->addTab(tab_video, QString::fromUtf8(obs_module_text("ItemTabVideo")));
 
@@ -969,6 +1043,45 @@ void sm_playlist_item_dialog_t::update_file_status()
 			file_meta_label_->setText(QFileInfo(path).fileName());
 		open_folder_btn_->setEnabled(!path.isEmpty() && QFileInfo::exists(fi.absolutePath()));
 	}
+	update_audio_lufs_label();
+}
+
+void sm_playlist_item_dialog_t::update_audio_lufs_label()
+{
+	if (!audio_lufs_status_lbl_)
+		return;
+	if (is_current_file_image()) {
+		audio_lufs_status_lbl_->clear();
+		return;
+	}
+	const sm_global_config_t gcfg = sm_global_config_get();
+	const auto mode = audio_norm_combo_
+				  ? sm_audio_norm_mode_from_int(audio_norm_combo_->currentData().toInt())
+				  : item_.audio_norm_mode;
+	const bool active = (mode == sm_audio_norm_mode_t::SM_AUDIO_NORM_FORCE_ON) ||
+			    (mode == sm_audio_norm_mode_t::SM_AUDIO_NORM_INHERIT && gcfg.audio_normalize_enabled);
+
+	const std::string path = file_edit_ ? file_edit_->text().trimmed().toUtf8().constData() : std::string();
+	double lufs = 0.0;
+	bool attempted = false;
+	const bool has_lufs = sm_media_probe_cache_t::instance().cached_lufs(path, &lufs, &attempted);
+
+	if (has_lufs) {
+		const double corr = sm_compute_lufs_gain_db(lufs, gcfg.audio_target_lufs, gcfg.audio_max_gain_db);
+		const QString sign = (corr >= 0.0) ? "+" : "";
+		QString txt = QString::fromUtf8(obs_module_text("ItemAudioLufsMeasuredFmt"))
+				      .arg(QString::number(lufs, 'f', 1), sign + QString::number(corr, 'f', 1),
+					   QString::number(sm_clamp_target_lufs(gcfg.audio_target_lufs), 'f', 0));
+		if (!active)
+			txt += QString(" (%1)").arg(QString::fromUtf8(obs_module_text("ItemAudioLufsDisabledSuffix")));
+		audio_lufs_status_lbl_->setText(txt);
+	} else if (attempted) {
+		audio_lufs_status_lbl_->setText(
+			QString::fromUtf8(obs_module_text(active ? "ItemAudioLufsRealtimeFallback"
+								 : "ItemAudioLufsNotApplicableOff")));
+	} else {
+		audio_lufs_status_lbl_->setText(QString::fromUtf8(obs_module_text("ItemAudioLufsScanning")));
+	}
 }
 
 bool sm_playlist_item_dialog_t::is_current_file_image() const
@@ -995,6 +1108,8 @@ void sm_playlist_item_dialog_t::update_media_type_ui()
 		still_row_label_->setVisible(is_img);
 	if (still_row_widget_)
 		still_row_widget_->setVisible(is_img);
+	if (audio_group_)
+		audio_group_->setVisible(!is_img);
 	if (trim_in_spin_)
 		trim_in_spin_->setEnabled(!is_img);
 	if (trim_out_spin_)
@@ -1076,6 +1191,12 @@ void sm_playlist_item_dialog_t::restore_item_defaults()
 		speed_spin_->setValue(100);
 	if (still_dur_spin_)
 		still_dur_spin_->setValue(0.0);
+	if (audio_gain_spin_)
+		audio_gain_spin_->setValue(0.0);
+	if (audio_norm_combo_)
+		audio_norm_combo_->setCurrentIndex(0);
+	if (audio_fade_out_spin_)
+		audio_fade_out_spin_->setValue(-1);
 	if (QAbstractButton *b = color_group_->button(static_cast<int>(sm_item_color_t::SM_COLOR_NONE)))
 		b->setChecked(true);
 	if (note_edit_)
@@ -1129,6 +1250,17 @@ bool sm_playlist_item_dialog_t::validate_and_collect()
 		item_.transition_type = sm_transition_type_from_int(transition_combo_->currentData().toInt());
 	item_.speed_percent = speed_spin_ ? sm_clamp_speed_percent(speed_spin_->value()) : 100;
 	item_.still_duration_ms = is_img ? current_still_duration_ms() : 0;
+	item_.audio_gain_db = (!is_img && audio_gain_spin_) ? sm_clamp_gain_db(audio_gain_spin_->value()) : 0.0;
+	item_.audio_norm_mode =
+		(!is_img && audio_norm_combo_)
+			? sm_audio_norm_mode_from_int(audio_norm_combo_->currentData().toInt())
+			: sm_audio_norm_mode_t::SM_AUDIO_NORM_INHERIT;
+	if (!is_img && audio_fade_out_spin_) {
+		const int fo = audio_fade_out_spin_->value();
+		item_.audio_fade_out_ms = (fo < 0) ? -1 : sm_clamp_fade_out_ms(fo);
+	} else {
+		item_.audio_fade_out_ms = -1;
+	}
 	if (color_group_)
 		item_.color_tag = sm_item_color_from_int(color_group_->checkedId());
 	if (note_edit_)
@@ -1306,6 +1438,17 @@ void sm_playlist_item_dialog_t::load_item_into_ui(const sm_playlist_item_t &next
 		speed_spin_->setValue(sm_clamp_speed_percent(item_.speed_percent));
 	if (still_dur_spin_)
 		still_dur_spin_->setValue(static_cast<double>(std::max<int64_t>(0, item_.still_duration_ms)) / 1000.0);
+	if (audio_gain_spin_)
+		audio_gain_spin_->setValue(sm_clamp_gain_db(item_.audio_gain_db));
+	if (audio_norm_combo_) {
+		if (const int nidx = audio_norm_combo_->findData(static_cast<int>(item_.audio_norm_mode)); nidx >= 0)
+			audio_norm_combo_->setCurrentIndex(nidx);
+	}
+	if (audio_fade_out_spin_) {
+		audio_fade_out_spin_->setValue((item_.audio_fade_out_ms < 0)
+							 ? -1
+							 : sm_clamp_fade_out_ms(item_.audio_fade_out_ms));
+	}
 
 	trim_in_spin_->setValue(static_cast<double>(std::max<int64_t>(0, item_.trim_in_ms)) / 1000.0);
 	trim_out_spin_->setValue(static_cast<double>(std::max<int64_t>(0, item_.trim_out_ms)) / 1000.0);
@@ -3246,6 +3389,57 @@ sm_global_settings_dialog_t::sm_global_settings_dialog_t(bool preview_hook_activ
 	audio_form->addRow(forward_browser_audio_check_);
 
 	audio_tab_layout->addWidget(audio_group);
+
+	auto *lufs_group = new QGroupBox(QString::fromUtf8(obs_module_text("GlobalSettingsAudioNormGroup")), tab_audio);
+	auto *lufs_form = new QFormLayout(lufs_group);
+	lufs_form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+	lufs_form->setSpacing(8);
+
+	audio_norm_check_ =
+		new QCheckBox(QString::fromUtf8(obs_module_text("GlobalSettingsAudioNormCheck")), lufs_group);
+	lufs_form->addRow(audio_norm_check_);
+
+	audio_target_lufs_combo_ = new QComboBox(lufs_group);
+	audio_target_lufs_combo_->addItem(QString::fromUtf8(obs_module_text("GlobalSettingsLufsTarget23")), -23.0);
+	audio_target_lufs_combo_->addItem(QString::fromUtf8(obs_module_text("GlobalSettingsLufsTarget18")), -18.0);
+	audio_target_lufs_combo_->addItem(QString::fromUtf8(obs_module_text("GlobalSettingsLufsTarget16")), -16.0);
+	audio_target_lufs_combo_->addItem(QString::fromUtf8(obs_module_text("GlobalSettingsLufsTarget14")), -14.0);
+	lufs_form->addRow(QString::fromUtf8(obs_module_text("GlobalSettingsAudioTargetLufsLabel")),
+			  audio_target_lufs_combo_);
+
+	audio_max_gain_spin_ = new QDoubleSpinBox(lufs_group);
+	audio_max_gain_spin_->setRange(0.0, 24.0);
+	audio_max_gain_spin_->setDecimals(1);
+	audio_max_gain_spin_->setSingleStep(1.0);
+	audio_max_gain_spin_->setSuffix(" dB");
+	lufs_form->addRow(QString::fromUtf8(obs_module_text("GlobalSettingsAudioMaxGainLabel")),
+			  audio_max_gain_spin_);
+
+	auto *lufs_hint = new QLabel(QString::fromUtf8(obs_module_text("GlobalSettingsAudioNormHint")), lufs_group);
+	lufs_hint->setWordWrap(true);
+	lufs_hint->setStyleSheet(QString("color: %1; font-size: 11px;").arg(sm_qs(th.text_muted)));
+	lufs_form->addRow(lufs_hint);
+	audio_tab_layout->addWidget(lufs_group);
+
+	auto *fade_group = new QGroupBox(QString::fromUtf8(obs_module_text("GlobalSettingsAudioFadeGroup")), tab_audio);
+	auto *fade_form = new QFormLayout(fade_group);
+	fade_form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+	fade_form->setSpacing(8);
+
+	audio_fade_out_spin_ = new QSpinBox(fade_group);
+	audio_fade_out_spin_->setRange(0, 2000);
+	audio_fade_out_spin_->setSingleStep(50);
+	audio_fade_out_spin_->setSuffix(" ms");
+	audio_fade_out_spin_->setSpecialValueText(QString::fromUtf8(obs_module_text("GlobalSettingsAudioFadeOff")));
+	fade_form->addRow(QString::fromUtf8(obs_module_text("GlobalSettingsAudioFadeMsLabel")),
+			  audio_fade_out_spin_);
+
+	auto *fade_hint = new QLabel(QString::fromUtf8(obs_module_text("GlobalSettingsAudioFadeHint")), fade_group);
+	fade_hint->setWordWrap(true);
+	fade_hint->setStyleSheet(QString("color: %1; font-size: 11px;").arg(sm_qs(th.text_muted)));
+	fade_form->addRow(fade_hint);
+	audio_tab_layout->addWidget(fade_group);
+
 	audio_tab_layout->addStretch(1);
 	tabs->addTab(tab_audio, QString::fromUtf8(obs_module_text("GlobalSettingsTabAudio")));
 
@@ -3296,6 +3490,10 @@ sm_global_settings_dialog_t::sm_global_settings_dialog_t(bool preview_hook_activ
 		updated.audio_anti_pop_enabled = anti_pop_check_->isChecked();
 		updated.audio_anti_pop_ms = sm_clamp_anti_pop_ms(anti_pop_spin_->value());
 		updated.audio_forward_browser = forward_browser_audio_check_->isChecked();
+		updated.audio_normalize_enabled = audio_norm_check_->isChecked();
+		updated.audio_target_lufs = sm_clamp_target_lufs(audio_target_lufs_combo_->currentData().toDouble());
+		updated.audio_max_gain_db = sm_clamp_max_gain_db(audio_max_gain_spin_->value());
+		updated.audio_fade_out_ms = sm_clamp_fade_out_ms(audio_fade_out_spin_->value());
 
 		updated.dock_appearance.density = sm_dock_density_from_int(density_combo_->currentData().toInt());
 		updated.dock_appearance.show_player_card = chk_show_player_->isChecked();
@@ -3435,6 +3633,22 @@ void sm_global_settings_dialog_t::load_config_into_ui(const sm_global_config_t &
 	anti_pop_spin_->setValue(sm_clamp_anti_pop_ms(cfg.audio_anti_pop_ms));
 	anti_pop_spin_->setEnabled(cfg.audio_anti_pop_enabled);
 	forward_browser_audio_check_->setChecked(cfg.audio_forward_browser);
+	audio_norm_check_->setChecked(cfg.audio_normalize_enabled);
+	{
+		int best_idx = 2; // default -16.0 LUFS
+		double best_diff = 999.0;
+		const double t = sm_clamp_target_lufs(cfg.audio_target_lufs);
+		for (int i = 0; i < audio_target_lufs_combo_->count(); ++i) {
+			const double d = std::fabs(audio_target_lufs_combo_->itemData(i).toDouble() - t);
+			if (d < best_diff) {
+				best_diff = d;
+				best_idx = i;
+			}
+		}
+		audio_target_lufs_combo_->setCurrentIndex(best_idx);
+	}
+	audio_max_gain_spin_->setValue(sm_clamp_max_gain_db(cfg.audio_max_gain_db));
+	audio_fade_out_spin_->setValue(sm_clamp_fade_out_ms(cfg.audio_fade_out_ms));
 
 	apply_appearance_to_checks(cfg.dock_appearance);
 }

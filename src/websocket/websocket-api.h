@@ -7,6 +7,7 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #include "browser/browser-layer.h"
 #include "canvas/canvas-manager.h"
+#include "overlay/overlay-source.h"
 #include "overlay/overlay-template.h"
 #include "settings/settings.h"
 #include "video/video-engine.h"
@@ -204,6 +205,43 @@ public:
 		(void)entry_id;
 		return false;
 	}
+	virtual bool ws_adjust_overlay_counter(const std::string &item_id, const std::string &slot_key,
+					       const std::string &entry_id, const std::string &field_key, int delta,
+					       int *out_new_value)
+	{
+		(void)item_id;
+		(void)slot_key;
+		(void)entry_id;
+		(void)field_key;
+		(void)delta;
+		(void)out_new_value;
+		return false;
+	}
+	virtual bool ws_control_overlay_timer(const std::string &item_id, const std::string &slot_key,
+					      const std::string &entry_id, const std::string &field_key,
+					      const std::string &action, int seconds_arg,
+					      const std::string &direction_arg, std::string *out_new_raw)
+	{
+		(void)item_id;
+		(void)slot_key;
+		(void)entry_id;
+		(void)field_key;
+		(void)action;
+		(void)seconds_arg;
+		(void)direction_arg;
+		(void)out_new_raw;
+		return false;
+	}
+	virtual bool ws_preview_overlay_html(const std::string &html_content, const std::string &event_payload_json,
+					     std::string *out_error)
+	{
+		(void)html_content;
+		(void)event_payload_json;
+		if (out_error)
+			*out_error = "Live preview indisponível nesta fonte.";
+		return false;
+	}
+	virtual bool ws_clear_overlay_preview() { return false; }
 };
 
 struct sm_ws_instance_info_t {
@@ -236,6 +274,12 @@ struct sm_ws_request_t {
 	bool extra_bool = false;
 	std::string label_override;
 	std::vector<std::pair<std::string, std::string>> key_values;
+	std::string overlay_uuid;
+	std::string field_key;
+	std::string action_arg;
+	int delta_arg = 0;
+	int seconds_arg = 0;
+	std::string direction_arg;
 };
 
 struct sm_ws_response_t {
@@ -274,6 +318,41 @@ struct sm_ws_response_t {
 	int reloaded_sources = 0;
 	bool has_raw_json = false;
 	std::string raw_json;
+	bool has_overlay_sources_json = false;
+	std::string overlay_sources_json;
+	bool has_counter_value = false;
+	int counter_value = 0;
+	bool has_timer_raw = false;
+	std::string timer_raw;
+	std::string timer_display;
+	bool preview_active = false;
+};
+
+struct sm_ws_overlay_source_hooks_t {
+	std::function<std::vector<sm_overlay_source_snapshot_t>(bool current_scene_only)> list_sources;
+	std::function<sm_overlay_source_snapshot_t(const std::string &uuid)> get_snapshot;
+	std::function<bool(const std::string &uuid, const std::string &slot_key, const std::string &entry_id,
+			   bool respect_links, bool allow_toggle_off)>
+		activate_entry;
+	std::function<bool(const std::string &uuid, const std::string &optional_slot_key)> clear_source;
+	std::function<bool(const std::string &uuid, const std::string &slot_key, const std::string &entry_id,
+			   const std::string &label_override,
+			   const std::vector<std::pair<std::string, std::string>> &values, bool activate_now,
+			   std::string *out_entry_id)>
+		upsert_entry;
+	std::function<bool(const std::string &uuid, const std::string &slot_key, const std::string &entry_id)>
+		delete_entry;
+	std::function<bool(const std::string &uuid, const std::string &slot_key, const std::string &entry_id,
+			   const std::string &field_key, int delta, int *out_new_value)>
+		adjust_counter;
+	std::function<bool(const std::string &uuid, const std::string &slot_key, const std::string &entry_id,
+			   const std::string &field_key, const std::string &action, int seconds_arg,
+			   const std::string &direction_arg, std::string *out_new_raw)>
+		control_timer;
+	std::function<bool(const std::string &uuid, const std::string &html_content,
+			   const std::string &event_payload_json, std::string *out_error)>
+		preview_html;
+	std::function<bool(const std::string &uuid)> clear_preview;
 };
 
 struct sm_ws_template_store_hooks_t {
@@ -313,6 +392,7 @@ public:
 	void emit_event(const sm_ws_event_t &evt);
 	void set_event_sink(std::function<void(const sm_ws_event_t &)> sink);
 	void set_template_store_hooks(sm_ws_template_store_hooks_t hooks);
+	void set_overlay_source_hooks(sm_ws_overlay_source_hooks_t hooks);
 
 	static const std::vector<std::string> &supported_commands();
 
@@ -325,6 +405,8 @@ private:
 	std::function<void(const sm_ws_event_t &)> event_sink_;
 	mutable std::mutex template_hooks_mutex_;
 	sm_ws_template_store_hooks_t template_hooks_;
+	mutable std::mutex overlay_hooks_mutex_;
+	sm_ws_overlay_source_hooks_t overlay_hooks_;
 };
 
 // OBS WebSocket 5.x lifecycle hooks
@@ -344,5 +426,7 @@ void sm_websocket_emit_template_state(const std::string &uuid, const std::string
 void sm_websocket_emit_playlist_changed(const std::string &uuid, const std::string &source_name, size_t item_count,
 					uint64_t revision);
 void sm_websocket_emit_templates_changed(const std::string &template_id, const std::string &action, size_t total_count);
+void sm_websocket_emit_overlay_sources_changed(const std::string &overlay_uuid, const std::string &source_name,
+					       const std::string &action);
 
 } // namespace sm

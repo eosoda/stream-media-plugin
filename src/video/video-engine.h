@@ -190,6 +190,7 @@ public:
 	void set_end_behavior(sm_end_behavior_t behavior);
 	void set_scale_mode(sm_scale_mode_t mode);
 	void set_speed_percent(int speed_percent);
+	void set_audio_fade_out_ms(int fade_out_ms);
 	void set_scene_leave_action(sm_scene_leave_action_t action);
 	sm_scene_leave_action_t scene_leave_action() const;
 
@@ -221,6 +222,8 @@ private:
 	state_change_dispatch_t prepare_state_change_locked(sm_playback_state_t new_state, const std::string &err = "");
 	static void dispatch_state_change(const state_change_dispatch_t &d);
 	void handle_media_ended_event();
+	int effective_fade_out_ms_locked() const;
+	void cancel_stop_fade_locked();
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	struct slot_signal_ctx_t {
@@ -265,6 +268,9 @@ private:
 	bool restart_pending_ = false;
 	bool natural_end_fired_ = false;
 	bool trim_ended_ = false;
+	bool stop_fade_active_ = false;
+	double stop_fade_elapsed_ms_ = 0.0;
+	int stop_fade_duration_ms_ = 0;
 
 	// Double-buffer & GPU transition state (shared seamlessly across video & still slots)
 	int active_slot_ = 0;

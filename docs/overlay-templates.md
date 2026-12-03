@@ -139,6 +139,8 @@ Inclua exatamente um bloco `<script type="application/json" id="sm-template-mani
 | `type` | Controle gerado na UI Qt6 | Valor entregue no evento JS |
 |---|---|---|
 | `"text"` | `QLineEdit` com `placeholder` | `string` UTF-8 |
+| `"counter"` | Controle numérico (`-1` / valor / `+1`) na Overlay Dock e Web Remote (`AdjustOverlayCounter`) | `string` inteira (ex.: `"2"`) |
+| `"timer"` | Barra ao vivo (`▶`/`⏸`/`↺`) sincronizada a `250 ms` na Overlay Dock e Web Remote (`ControlOverlayTimer`) | `string` no formato canônico `"base_sec\|running\|direction\|started_epoch_ms"` (ex.: `"2715\|0\|up\|0"`) |
 | `"color"` | `QLineEdit` + botão seletor de cor (`QColorDialog`) | `string` hex (`"#2563eb"`) |
 | `"image"` | `QLineEdit` + botão `Procurar...` (arquivo local ou URL) | `string` caminho ou URL |
 | `"bool"` | `QCheckBox` | `"true"` ou `"false"` |
@@ -355,6 +357,6 @@ Antes de entregar um template novo ou clonado ao usuário, valide todos os itens
 - [ ] **Texto seguro:** nenhum uso de `innerHTML` com campos dinâmicos (usar sempre `textContent`).
 - [ ] **Transparência no OBS:** `body` é transparente por padrão; classe de fundo de preview só é aplicada quando `!window.obsstudio || ?preview=1`.
 - [ ] **Como cadastrar ou editar no plugin:**
-  - *Template Studio (Web):* abra pelo menu `⋯ → Ferramentas → Abrir Template Studio (Web)...`, pela `Overlay Dock` (`Studio`) ou no *Gerenciador de Templates* (`Criar no Studio...` / `Editar no Studio...`) para criar visualmente em `1920 × 1080`, editar HTML/CSS/Manifesto, validar o contrato e salvar com hot-reload direto no OBS (templates visuais incluem o bloco auxiliar `<script type="application/json" id="sm-template-studio">` para reabertura fiel).
+  - *Template Studio v2 (Web — Broadcast Pro):* abra pelo menu `⋯ → Ferramentas → Abrir Template Studio (Web)...`, pela `Overlay Dock` (`Studio`) ou no *Gerenciador de Templates* (`Criar no Studio...` / `Editar no Studio...`). Suporta criação visual em `1920 × 1080`, animações **Stagger** em cascata por elemento (`staggerMs` + `exitStaggerMode`), **Brand Kit** 100% offline (paletas, logos em Data URI e fontes Base64 `@font-face`), widgets `"counter"` e `"timer"` (preset *Placar + Cronômetro Ao Vivo*), **Live Preview** não-destrutivo direto na cena do OBS sem salvar (`Preview no OBS`), validador de contrato e hot-reload ao salvar.
   - *Template do usuário:* abrir na Dock `⋯ → Templates de Overlay (GC)... → + Cadastrar HTML...` e selecionar o `.html` (se editar o manifesto depois, clique em *Recarregar manifesto*).
   - *Template nativo no repositório:* salvar em `data/templates/<nome>.html` — o plugin descobre automaticamente no carregamento sem recompilar C++.

@@ -46,6 +46,7 @@ namespace sm {
 class sm_clickable_label_t;
 class sm_click_slider_t;
 class sm_cue_preview_panel_t;
+class sm_dock_tab_chip_t;
 class sm_elided_label_t;
 class sm_rundown_entry_widget_t;
 class sm_tab_scroll_area_t;
@@ -178,12 +179,19 @@ private:
 	void poll_playback_ui();
 	bool is_on_pinned_tab() const;
 	void sync_tab_bar_and_mode_visibility();
+	void update_tab_scroll_buttons();
 	void refresh_tab_tallies();
 	void select_dock_tab(const std::string &tab_id);
 	void pin_tab_for_target(const std::string &label, const std::string &scene_name,
-				const std::string &source_uuid, const std::string &block_id, bool switch_to_tabs_mode);
+				const std::string &source_uuid, const std::string &block_id, bool switch_to_tabs_mode,
+				sm_item_color_t color_tag = sm_item_color_t::SM_COLOR_NONE);
+	void prompt_and_create_playlist_tab();
+	void pin_all_existing_sources_as_tabs();
 	void open_add_tab_menu(QPushButton *anchor);
 	void open_tab_context_menu(const std::string &tab_id, const QPoint &global_pos);
+	void rename_pinned_tab(const std::string &tab_id);
+	void set_pinned_tab_color(const std::string &tab_id, sm_item_color_t color);
+	void reorder_pinned_tab(const std::string &dragged_id, const std::string &target_id, bool insert_after);
 	void close_pinned_tab(const std::string &tab_id);
 	void reconnect_pinned_tab(const std::string &tab_id);
 	void open_create_source_dialog();
@@ -196,6 +204,8 @@ private:
 	QVBoxLayout *root_layout_ = nullptr;
 	QWidget *tab_bar_widget_ = nullptr;
 	sm_tab_scroll_area_t *tab_scroll_ = nullptr;
+	QPushButton *tab_scroll_left_btn_ = nullptr;
+	QPushButton *tab_scroll_right_btn_ = nullptr;
 	QWidget *tab_strip_container_ = nullptr;
 	QHBoxLayout *tab_strip_layout_ = nullptr;
 	QPushButton *add_tab_btn_ = nullptr;
@@ -207,7 +217,7 @@ private:
 	QPushButton *scene_mode_btn_ = nullptr;
 	QPushButton *scene_settings_btn_ = nullptr;
 	QPointer<QPushButton> auto_tab_btn_;
-	std::vector<std::pair<std::string, QPointer<QPushButton>>> tab_buttons_;
+	std::vector<std::pair<std::string, QPointer<sm_dock_tab_chip_t>>> tab_buttons_;
 	std::string active_tab_id_;
 	std::string active_tab_block_id_;
 	std::string last_tab_bar_key_;

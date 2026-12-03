@@ -30,16 +30,22 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <utility>
 
 #include <QApplication>
+#include <QButtonGroup>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDialog>
+#include <QDialogButtonBox>
+#include <QDrag>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
+#include <QEnterEvent>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -50,6 +56,8 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QMouseEvent>
+#include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QResizeEvent>
@@ -63,6 +71,8 @@ Copyright (C) 2026 StreamMedia Contributors
 namespace sm {
 
 namespace {
+
+inline constexpr const char *SM_MIME_DOCK_TAB_ID = "application/x-sm-dock-tab";
 
 std::vector<std::string> extract_dock_local_paths(const QMimeData *mime)
 {
@@ -83,6 +93,329 @@ std::vector<std::string> extract_dock_local_paths(const QMimeData *mime)
 
 } // namespace
 
+class sm_dock_tab_chip_t : public QFrame {
+public:
+	sm_dock_tab_chip_t(const std::string &tab_id, const QString &title, bool active, const QString &tooltip,
+			   const sm_theme_tokens_t &th, QWidget *parent = nullptr)
+		: QFrame(parent), tab_id_(tab_id), title_(title), active_(active), theme_(th)
+	{
+		setObjectName("smDockTabChip");
+		setFixedHeight(32);
+		setFocusPolicy(Qt::NoFocus);
+		setCursor(Qt::PointingHandCursor);
+		setAcceptDrops(true);
+		setAttribute(Qt::WA_Hover, true);
+		setToolTip(tooltip);
+		setContextMenuPolicy(Qt::CustomContextMenu);
+
+		auto *lay = new QHBoxLayout(this);
+		lay->setContentsMargins(10, 0, 6, 0);
+		lay->setSpacing(6);
+
+		dot_lbl_ = new QLabel(this);
+		dot_lbl_->setFixedSize(10, 10);
+		dot_lbl_->setStyleSheet("border: none; background: transparent;");
+		dot_lbl_->setPixmap(make_tally_dot_icon(QColor(sm_qs(th.text_dim)), 10).pixmap(10, 10));
+		lay->addWidget(dot_lbl_);
+
+		title_lbl_ = new QLabel(title_, this);
+		title_lbl_->setStyleSheet("border: none; background: transparent;");
+		lay->addWidget(title_lbl_);
+
+		count_lbl_ = new QLabel(this);
+		count_lbl_->setStyleSheet("border: none; background: transparent;");
+		count_lbl_->setVisible(false);
+		lay->addWidget(count_lbl_);
+
+		close_btn_ = new QPushButton(this);
+		close_btn_->setFixedSize(18, 18);
+		close_btn_->setIconSize(QSize(10, 10));
+		close_btn_->setFocusPolicy(Qt::NoFocus);
+		close_btn_->setCursor(Qt::PointingHandCursor);
+		close_btn_->setToolTip(QString::fromUtf8(obs_module_text("DockTabCloseTooltip")));
+		close_btn_->setVisible(active_);
+		QObject::connect(close_btn_, &QPushButton::clicked, [this]() {
+			if (on_close_)
+				on_close_();
+		});
+		lay->addWidget(close_btn_);
+
+		QObject::connect(this, &QWidget::customContextMenuRequested, [this](const QPoint &pos) {
+			if (on_context_menu_)
+				on_context_menu_(mapToGlobal(pos));
+		});
+
+		apply_theme(th);
+	}
+
+	void set_callbacks(std::function<void()> on_select, std::function<void()> on_rename,
+			   std::function<void()> on_close, std::function<void(const QPoint &)> on_ctx,
+			   std::function<void(const std::string &, const std::string &, bool)> on_drop)
+	{
+		on_select_ = std::move(on_select);
+		on_rename_ = std::move(on_rename);
+		on_close_ = std::move(on_close);
+		on_context_menu_ = std::move(on_ctx);
+		on_drop_ = std::move(on_drop);
+	}
+
+	void set_tally_color(const QColor &dot)
+	{
+		if (dot_lbl_)
+			dot_lbl_->setPixmap(make_tally_dot_icon(dot, 10).pixmap(10, 10));
+	}
+
+	void set_item_count(int count)
+	{
+		if (count_ == count)
+			return;
+		count_ = count;
+		if (!count_lbl_)
+			return;
+		if (count >= 0) {
+			count_lbl_->setText(QString("(%1)").arg(count));
+			count_lbl_->setVisible(true);
+		} else {
+			count_lbl_->setVisible(false);
+		}
+	}
+
+	void set_effective_color(sm_item_color_t color)
+	{
+		if (effective_color_ == color)
+			return;
+		effective_color_ = color;
+		apply_theme(theme_);
+	}
+
+	void apply_theme(const sm_theme_tokens_t &th)
+	{
+		theme_ = th;
+		const char *hex = sm_item_color_hex(effective_color_);
+		const bool has_col = (hex && hex[0] != '\0');
+		const QString left_strip = has_col ? QString("border-left: 3px solid %1; ").arg(QString::fromUtf8(hex))
+						   : QString();
+
+		if (active_) {
+			setStyleSheet(QString("QFrame#smDockTabChip { background-color: %1; border: 1px solid %2; %3"
+					      "border-radius: 5px; }"
+					      "QFrame#smDockTabChip:hover { background-color: %1; }")
+					      .arg(sm_qs(th.accent_bg), sm_qs(th.accent), left_strip));
+			if (title_lbl_) {
+				title_lbl_->setStyleSheet(
+					QString("border: none; background: transparent; color: %1; "
+						"font-size: 12px; font-weight: 700;")
+						.arg(sm_qs(th.text_primary)));
+			}
+			if (count_lbl_) {
+				count_lbl_->setStyleSheet(
+					QString("border: none; background: transparent; color: %1; font-size: 11px;")
+						.arg(sm_qs(th.text_secondary)));
+			}
+		} else {
+			setStyleSheet(QString("QFrame#smDockTabChip { background-color: %1; border: 1px solid %2; %3"
+					      "border-radius: 5px; }"
+					      "QFrame#smDockTabChip:hover { background-color: %4; border-color: %5; %3 }")
+					      .arg(sm_qs(th.surface_pill), sm_qs(th.border_subtle), left_strip,
+						   sm_qs(th.surface_pill_hover), sm_qs(th.border_hover)));
+			if (title_lbl_) {
+				title_lbl_->setStyleSheet(
+					QString("border: none; background: transparent; color: %1; "
+						"font-size: 12px; font-weight: 600;")
+						.arg(sm_qs(th.text_secondary)));
+			}
+			if (count_lbl_) {
+				count_lbl_->setStyleSheet(
+					QString("border: none; background: transparent; color: %1; font-size: 11px;")
+						.arg(sm_qs(th.text_muted)));
+			}
+		}
+
+		if (close_btn_) {
+			close_btn_->setIcon(
+				make_dock_icon(sm_dock_icon_t::Close,
+					       QColor(sm_qs(active_ ? th.text_secondary : th.text_muted)), 10));
+			close_btn_->setStyleSheet(
+				QString("QPushButton { background: transparent; border: none; border-radius: 3px; "
+					"padding: 0px; min-width: 0px; min-height: 0px; }"
+					"QPushButton:hover { background-color: %1; }")
+					.arg(sm_qs(th.danger_bg)));
+			close_btn_->setVisible(active_ || hovered_);
+		}
+	}
+
+protected:
+	void enterEvent(QEnterEvent *event) override
+	{
+		hovered_ = true;
+		if (close_btn_)
+			close_btn_->setVisible(true);
+		QFrame::enterEvent(event);
+	}
+
+	void leaveEvent(QEvent *event) override
+	{
+		hovered_ = false;
+		if (close_btn_)
+			close_btn_->setVisible(active_);
+		QFrame::leaveEvent(event);
+	}
+
+	void mousePressEvent(QMouseEvent *event) override
+	{
+		if (event && event->button() == Qt::MiddleButton) {
+			if (on_close_)
+				on_close_();
+			event->accept();
+			return;
+		}
+		if (event && event->button() == Qt::LeftButton) {
+			drag_start_pos_ = event->position().toPoint();
+			drag_armed_ = true;
+			did_drag_ = false;
+		}
+		QFrame::mousePressEvent(event);
+	}
+
+	void mouseMoveEvent(QMouseEvent *event) override
+	{
+		if (drag_armed_ && event && (event->buttons() & Qt::LeftButton)) {
+			const QPoint cur = event->position().toPoint();
+			if ((cur - drag_start_pos_).manhattanLength() >= QApplication::startDragDistance()) {
+				drag_armed_ = false;
+				did_drag_ = true;
+				auto *drag = new QDrag(this);
+				auto *mime = new QMimeData();
+				mime->setData(SM_MIME_DOCK_TAB_ID, QByteArray::fromStdString(tab_id_));
+				drag->setMimeData(mime);
+				drag->setPixmap(grab());
+				drag->setHotSpot(cur);
+				drag->exec(Qt::MoveAction);
+				return;
+			}
+		}
+		QFrame::mouseMoveEvent(event);
+	}
+
+	void mouseReleaseEvent(QMouseEvent *event) override
+	{
+		const bool click = (drag_armed_ && !did_drag_ && event && event->button() == Qt::LeftButton);
+		drag_armed_ = false;
+		did_drag_ = false;
+		if (click && on_select_) {
+			on_select_();
+			event->accept();
+			return;
+		}
+		QFrame::mouseReleaseEvent(event);
+	}
+
+	void mouseDoubleClickEvent(QMouseEvent *event) override
+	{
+		if (event && event->button() == Qt::LeftButton && on_rename_) {
+			drag_armed_ = false;
+			did_drag_ = true;
+			on_rename_();
+			event->accept();
+			return;
+		}
+		QFrame::mouseDoubleClickEvent(event);
+	}
+
+	void dragEnterEvent(QDragEnterEvent *event) override
+	{
+		if (event && event->mimeData() && event->mimeData()->hasFormat(SM_MIME_DOCK_TAB_ID)) {
+			const std::string dragged = event->mimeData()->data(SM_MIME_DOCK_TAB_ID).toStdString();
+			if (!dragged.empty() && dragged != tab_id_) {
+				drop_side_ = (event->position().x() >= width() * 0.5) ? 1 : -1;
+				update();
+				event->acceptProposedAction();
+				return;
+			}
+		}
+		if (event)
+			event->ignore();
+	}
+
+	void dragMoveEvent(QDragMoveEvent *event) override
+	{
+		if (event && event->mimeData() && event->mimeData()->hasFormat(SM_MIME_DOCK_TAB_ID)) {
+			const std::string dragged = event->mimeData()->data(SM_MIME_DOCK_TAB_ID).toStdString();
+			if (!dragged.empty() && dragged != tab_id_) {
+				const int side = (event->position().x() >= width() * 0.5) ? 1 : -1;
+				if (side != drop_side_) {
+					drop_side_ = side;
+					update();
+				}
+				event->acceptProposedAction();
+				return;
+			}
+		}
+		if (event)
+			event->ignore();
+	}
+
+	void dragLeaveEvent(QDragLeaveEvent *event) override
+	{
+		if (drop_side_ != 0) {
+			drop_side_ = 0;
+			update();
+		}
+		QFrame::dragLeaveEvent(event);
+	}
+
+	void dropEvent(QDropEvent *event) override
+	{
+		const int side = (event && event->position().x() >= width() * 0.5) ? 1 : -1;
+		drop_side_ = 0;
+		update();
+		if (event && event->mimeData() && event->mimeData()->hasFormat(SM_MIME_DOCK_TAB_ID)) {
+			const std::string dragged = event->mimeData()->data(SM_MIME_DOCK_TAB_ID).toStdString();
+			if (!dragged.empty() && dragged != tab_id_ && on_drop_) {
+				on_drop_(dragged, tab_id_, side > 0);
+				event->acceptProposedAction();
+				return;
+			}
+		}
+		if (event)
+			event->ignore();
+	}
+
+	void paintEvent(QPaintEvent *event) override
+	{
+		QFrame::paintEvent(event);
+		if (drop_side_ != 0) {
+			QPainter p(this);
+			const int x = (drop_side_ < 0) ? 1 : (width() - 3);
+			p.fillRect(x, 3, 2, height() - 6, QColor(sm_qs(theme_.accent)));
+		}
+	}
+
+private:
+	std::string tab_id_;
+	QString title_;
+	bool active_ = false;
+	bool hovered_ = false;
+	sm_item_color_t effective_color_ = sm_item_color_t::SM_COLOR_NONE;
+	int count_ = -1;
+	int drop_side_ = 0;
+	QPoint drag_start_pos_;
+	bool drag_armed_ = false;
+	bool did_drag_ = false;
+	sm_theme_tokens_t theme_;
+
+	QLabel *dot_lbl_ = nullptr;
+	QLabel *title_lbl_ = nullptr;
+	QLabel *count_lbl_ = nullptr;
+	QPushButton *close_btn_ = nullptr;
+
+	std::function<void()> on_select_;
+	std::function<void()> on_rename_;
+	std::function<void()> on_close_;
+	std::function<void(const QPoint &)> on_context_menu_;
+	std::function<void(const std::string &, const std::string &, bool)> on_drop_;
+};
+
 sm_drop_dock_widget_t::sm_drop_dock_widget_t(bool preview_hook_active, QWidget *parent)
 	: QWidget(parent), preview_hook_active_(preview_hook_active)
 {
@@ -98,56 +431,90 @@ sm_drop_dock_widget_t::sm_drop_dock_widget_t(bool preview_hook_active, QWidget *
 	root_layout_->setContentsMargins(8, 8, 8, 8);
 	root_layout_->setSpacing(8);
 
-	// 0. Tab Bar (visible in SM_DOCK_MODE_TABS)
+	// 0. Tab Bar (visible in SM_DOCK_MODE_AUTO and SM_DOCK_MODE_TABS)
 	tab_bar_widget_ = new QWidget(this);
 	auto *tab_bar_row = new QHBoxLayout(tab_bar_widget_);
 	tab_bar_row->setContentsMargins(0, 0, 0, 0);
 	tab_bar_row->setSpacing(4);
+
+	tab_scroll_left_btn_ = new QPushButton(QString::fromUtf8("‹"), tab_bar_widget_);
+	tab_scroll_left_btn_->setFixedSize(20, 32);
+	tab_scroll_left_btn_->setFocusPolicy(Qt::NoFocus);
+	tab_scroll_left_btn_->setCursor(Qt::PointingHandCursor);
+	tab_scroll_left_btn_->setToolTip(QString::fromUtf8(obs_module_text("DockTabScrollLeftTooltip")));
+	tab_scroll_left_btn_->setVisible(false);
+	tab_bar_row->addWidget(tab_scroll_left_btn_);
 
 	tab_scroll_ = new sm_tab_scroll_area_t(tab_bar_widget_);
 	tab_scroll_->setWidgetResizable(true);
 	tab_scroll_->setFrameShape(QFrame::NoFrame);
 	tab_scroll_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	tab_scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	tab_scroll_->setFixedHeight(28);
+	tab_scroll_->setFixedHeight(36);
 	tab_scroll_->setStyleSheet("QScrollArea { background: transparent; border: none; }");
 
 	tab_strip_container_ = new QWidget(tab_scroll_);
 	tab_strip_container_->setStyleSheet("background: transparent;");
 	tab_strip_layout_ = new QHBoxLayout(tab_strip_container_);
-	tab_strip_layout_->setContentsMargins(0, 0, 0, 0);
-	tab_strip_layout_->setSpacing(3);
+	tab_strip_layout_->setContentsMargins(0, 2, 0, 2);
+	tab_strip_layout_->setSpacing(5);
 	tab_scroll_->setWidget(tab_strip_container_);
 	tab_bar_row->addWidget(tab_scroll_, 1);
 
+	tab_scroll_right_btn_ = new QPushButton(QString::fromUtf8("›"), tab_bar_widget_);
+	tab_scroll_right_btn_->setFixedSize(20, 32);
+	tab_scroll_right_btn_->setFocusPolicy(Qt::NoFocus);
+	tab_scroll_right_btn_->setCursor(Qt::PointingHandCursor);
+	tab_scroll_right_btn_->setToolTip(QString::fromUtf8(obs_module_text("DockTabScrollRightTooltip")));
+	tab_scroll_right_btn_->setVisible(false);
+	tab_bar_row->addWidget(tab_scroll_right_btn_);
+
+	if (QScrollBar *hsb = tab_scroll_->horizontalScrollBar()) {
+		QObject::connect(hsb, &QScrollBar::rangeChanged, [this](int, int) { update_tab_scroll_buttons(); });
+		QObject::connect(hsb, &QScrollBar::valueChanged, [this](int) { update_tab_scroll_buttons(); });
+	}
+	QObject::connect(tab_scroll_left_btn_, &QPushButton::clicked, [this]() {
+		if (tab_scroll_ && tab_scroll_->horizontalScrollBar()) {
+			QScrollBar *hsb = tab_scroll_->horizontalScrollBar();
+			hsb->setValue(std::max(0, hsb->value() - 140));
+		}
+	});
+	QObject::connect(tab_scroll_right_btn_, &QPushButton::clicked, [this]() {
+		if (tab_scroll_ && tab_scroll_->horizontalScrollBar()) {
+			QScrollBar *hsb = tab_scroll_->horizontalScrollBar();
+			hsb->setValue(std::min(hsb->maximum(), hsb->value() + 140));
+		}
+	});
+
 	add_tab_btn_ = new QPushButton("+", tab_bar_widget_);
-	add_tab_btn_->setFixedSize(24, 24);
+	add_tab_btn_->setFixedHeight(32);
 	add_tab_btn_->setFocusPolicy(Qt::NoFocus);
+	add_tab_btn_->setCursor(Qt::PointingHandCursor);
 	add_tab_btn_->setToolTip(QString::fromUtf8(obs_module_text("DockTabAddTooltip")));
 	QObject::connect(add_tab_btn_, &QPushButton::clicked, [this]() { open_add_tab_menu(add_tab_btn_); });
 	tab_bar_row->addWidget(add_tab_btn_);
 
 	tab_source_cfg_btn_ = new QPushButton(tab_bar_widget_);
-	tab_source_cfg_btn_->setFixedSize(24, 24);
+	tab_source_cfg_btn_->setFixedSize(28, 28);
 	tab_source_cfg_btn_->setFocusPolicy(Qt::NoFocus);
-	tab_source_cfg_btn_->setIconSize(QSize(13, 13));
+	tab_source_cfg_btn_->setIconSize(QSize(14, 14));
 	tab_source_cfg_btn_->setToolTip(QString::fromUtf8(obs_module_text("DockSourceConfigTooltip")));
 	QObject::connect(tab_source_cfg_btn_, &QPushButton::clicked, [this]() { open_source_profile_dialog(); });
 	tab_bar_row->addWidget(tab_source_cfg_btn_);
 
 	tab_mode_btn_ = new QPushButton(tab_bar_widget_);
-	tab_mode_btn_->setFixedSize(24, 24);
+	tab_mode_btn_->setFixedSize(28, 28);
 	tab_mode_btn_->setFocusPolicy(Qt::NoFocus);
-	tab_mode_btn_->setIconSize(QSize(13, 13));
+	tab_mode_btn_->setIconSize(QSize(15, 15));
 	tab_mode_btn_->setToolTip(QString::fromUtf8(obs_module_text("DockModeQuickTooltip")));
 	QObject::connect(tab_mode_btn_, &QPushButton::clicked,
 			 [this]() { open_quick_dock_mode_menu(tab_mode_btn_); });
 	tab_bar_row->addWidget(tab_mode_btn_);
 
 	tab_settings_btn_ = new QPushButton(tab_bar_widget_);
-	tab_settings_btn_->setFixedSize(24, 24);
+	tab_settings_btn_->setFixedSize(28, 28);
 	tab_settings_btn_->setFocusPolicy(Qt::NoFocus);
-	tab_settings_btn_->setIconSize(QSize(13, 13));
+	tab_settings_btn_->setIconSize(QSize(16, 16));
 	tab_settings_btn_->setToolTip(QString::fromUtf8(obs_module_text("DockBtnGlobalSettings")));
 	QObject::connect(tab_settings_btn_, &QPushButton::clicked, [this]() { open_global_settings(); });
 	tab_bar_row->addWidget(tab_settings_btn_);
@@ -969,15 +1336,32 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 			     sm_qs(th.surface_pill), sm_qs(th.border_subtle));
 
 	if (add_tab_btn_) {
+		const bool show_pill = sm_global_config_get().dock_tabs.empty();
 		add_tab_btn_->setStyleSheet(
-			QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; font-weight: 700; border-radius: 4px; "
-				"border: 1px solid %1; background-color: %2; color: %3; }"
-				"QPushButton:hover { background-color: %4; border-color: %5; }")
+			QString("QPushButton { padding: 0px %1px; min-width: 0px; min-height: 0px; "
+				"font-size: %2px; font-weight: 700; border-radius: 5px; "
+				"border: 1px solid %3; background-color: %4; color: %5; }"
+				"QPushButton:hover { background-color: %6; border-color: %7; }")
+				.arg(show_pill ? 10 : 0)
+				.arg(show_pill ? 12 : 16)
 				.arg(sm_qs(th.border), sm_qs(th.surface_pill), sm_qs(th.text_primary),
 				     sm_qs(th.accent_bg), sm_qs(th.accent)));
 	}
+	for (QPushButton *sb : {tab_scroll_left_btn_, tab_scroll_right_btn_}) {
+		if (!sb)
+			continue;
+		sb->setStyleSheet(
+			QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
+				"font-size: 15px; font-weight: 700; border: 1px solid %1; "
+				"background-color: %2; color: %3; }"
+				"QPushButton:hover:enabled { background-color: %4; border-color: %5; }"
+				"QPushButton:disabled { color: %6; background-color: transparent; border-color: %7; }")
+				.arg(sm_qs(th.border_subtle), sm_qs(th.surface_pill), sm_qs(th.text_primary),
+				     sm_qs(th.surface_pill_hover), sm_qs(th.border_hover), sm_qs(th.text_muted),
+				     sm_qs(th.border_subtle)));
+	}
 	if (tab_source_cfg_btn_) {
-		tab_source_cfg_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Sliders, icon_fg, 13));
+		tab_source_cfg_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Sliders, icon_fg, 14));
 		tab_source_cfg_btn_->setStyleSheet(icon_pill_btn_style);
 	}
 	if (tab_mode_btn_)
@@ -1314,10 +1698,9 @@ void sm_drop_dock_widget_t::refresh_scene_playlist()
 	}
 
 	const sm_global_config_t gcfg = sm_global_config_get();
-	const bool is_tabs_mode = (gcfg.dock_mode == sm_dock_mode_t::SM_DOCK_MODE_TABS);
-	const bool on_pinned_tab = is_on_pinned_tab();
+	const bool is_fixed_mode = (gcfg.dock_mode == sm_dock_mode_t::SM_DOCK_MODE_FIXED);
 	if (src_cfg_btn_) {
-		src_cfg_btn_->setVisible(!is_tabs_mode && !on_pinned_tab && snap.has_source);
+		src_cfg_btn_->setVisible(is_fixed_mode && snap.has_source);
 		if (snap.has_source)
 			src_cfg_btn_->setToolTip(format_source_profile_tooltip(snap));
 	}
@@ -1880,7 +2263,7 @@ void sm_drop_dock_widget_t::refresh_scene_playlist()
 		delete child;
 	}
 
-	if (!snap.has_source && on_pinned_tab) {
+	if (!snap.has_source && is_on_pinned_tab()) {
 		auto *disc_card = new QFrame(list_container_);
 		disc_card->setFrameShape(QFrame::StyledPanel);
 		disc_card->setStyleSheet(
@@ -1997,6 +2380,7 @@ void sm_drop_dock_widget_t::resizeEvent(QResizeEvent *event)
 {
 	QWidget::resizeEvent(event);
 	update_time_label_visibility();
+	update_tab_scroll_buttons();
 	if (drop_overlay_lbl_ && list_scroll_ && list_scroll_->viewport() && drop_overlay_lbl_->isVisible()) {
 		drop_overlay_lbl_->setGeometry(list_scroll_->viewport()->rect().adjusted(6, 6, -6, -6));
 		drop_overlay_lbl_->raise();
@@ -2010,6 +2394,10 @@ void sm_drop_dock_widget_t::resizeEvent(QResizeEvent *event)
 
 void sm_drop_dock_widget_t::dragEnterEvent(QDragEnterEvent *event)
 {
+	if (event->mimeData() && event->mimeData()->hasFormat(SM_MIME_DOCK_TAB_ID)) {
+		event->ignore();
+		return;
+	}
 	if (event->mimeData() && event->mimeData()->hasFormat(SM_MIME_ITEM_ID)) {
 		event->acceptProposedAction();
 		return;
@@ -2023,6 +2411,10 @@ void sm_drop_dock_widget_t::dragEnterEvent(QDragEnterEvent *event)
 
 void sm_drop_dock_widget_t::dragMoveEvent(QDragMoveEvent *event)
 {
+	if (event->mimeData() && event->mimeData()->hasFormat(SM_MIME_DOCK_TAB_ID)) {
+		event->ignore();
+		return;
+	}
 	if (event->mimeData() && event->mimeData()->hasFormat(SM_MIME_ITEM_ID)) {
 		update_external_drop_overlay(false);
 		update_drop_highlight(event->position().toPoint());
@@ -2057,6 +2449,10 @@ void sm_drop_dock_widget_t::dragLeaveEvent(QDragLeaveEvent *event)
 void sm_drop_dock_widget_t::dropEvent(QDropEvent *event)
 {
 	clear_drop_highlights();
+	if (event->mimeData() && event->mimeData()->hasFormat(SM_MIME_DOCK_TAB_ID)) {
+		event->ignore();
+		return;
+	}
 	if (event->mimeData() && event->mimeData()->hasFormat(SM_MIME_ITEM_ID)) {
 		const std::string dragged_id = event->mimeData()->data(SM_MIME_ITEM_ID).toStdString();
 		if (!dragged_id.empty() && list_container_ && !row_widgets_.empty()) {
@@ -3512,6 +3908,7 @@ void sm_drop_dock_widget_t::open_quick_dock_mode_menu(QPushButton *anchor)
 				selected_source_uuid_.clear();
 				active_tab_id_.clear();
 				active_tab_block_id_.clear();
+				next_cfg.dock_active_tab_id.clear();
 				next_cfg.dock_scene_name.clear();
 				next_cfg.dock_source_uuid.clear();
 			} else if (mode == sm_dock_mode_t::SM_DOCK_MODE_FIXED) {
@@ -3521,6 +3918,7 @@ void sm_drop_dock_widget_t::open_quick_dock_mode_menu(QPushButton *anchor)
 				}
 				active_tab_id_.clear();
 				active_tab_block_id_.clear();
+				next_cfg.dock_active_tab_id.clear();
 				next_cfg.dock_scene_name = selected_scene_name_;
 				next_cfg.dock_source_uuid = selected_source_uuid_;
 			}
@@ -4490,11 +4888,28 @@ bool sm_drop_dock_widget_t::is_on_pinned_tab() const
 	return false;
 }
 
+void sm_drop_dock_widget_t::update_tab_scroll_buttons()
+{
+	if (!tab_scroll_ || !tab_scroll_left_btn_ || !tab_scroll_right_btn_)
+		return;
+	QScrollBar *hsb = tab_scroll_->horizontalScrollBar();
+	const int max_val = hsb ? hsb->maximum() : 0;
+	const bool has_overflow = (max_val > 2);
+	tab_scroll_left_btn_->setVisible(has_overflow);
+	tab_scroll_right_btn_->setVisible(has_overflow);
+	if (has_overflow && hsb) {
+		tab_scroll_left_btn_->setEnabled(hsb->value() > 0);
+		tab_scroll_right_btn_->setEnabled(hsb->value() < max_val);
+	}
+}
+
 void sm_drop_dock_widget_t::sync_tab_bar_and_mode_visibility()
 {
 	const sm_global_config_t cfg = sm_global_config_get();
 	const sm_theme_tokens_t th = sm_theme_from_widget(this);
 	const bool is_tabs = (cfg.dock_mode == sm_dock_mode_t::SM_DOCK_MODE_TABS);
+	const bool is_auto = (cfg.dock_mode == sm_dock_mode_t::SM_DOCK_MODE_AUTO);
+	const bool show_tab_bar = (is_tabs || is_auto);
 
 	auto update_mode_btn_style = [&](QPushButton *btn, bool highlighted) {
 		if (!btn)
@@ -4510,9 +4925,9 @@ void sm_drop_dock_widget_t::sync_tab_bar_and_mode_visibility()
 	update_mode_btn_style(scene_mode_btn_, cfg.dock_mode == sm_dock_mode_t::SM_DOCK_MODE_FIXED);
 
 	if (tab_bar_widget_)
-		tab_bar_widget_->setVisible(is_tabs);
+		tab_bar_widget_->setVisible(show_tab_bar);
 
-	if (!is_tabs) {
+	if (!show_tab_bar) {
 		active_tab_block_id_.clear();
 		if (scene_row_widget_)
 			scene_row_widget_->setVisible(true);
@@ -4523,42 +4938,47 @@ void sm_drop_dock_widget_t::sync_tab_bar_and_mode_visibility()
 		return;
 	}
 
-	bool active_valid = false;
-	if (active_tab_id_.empty() && cfg.dock_tabs_include_auto) {
-		active_valid = true;
+	if (is_auto) {
+		active_tab_id_.clear();
+		active_tab_block_id_.clear();
 	} else {
-		for (const auto &t : cfg.dock_tabs) {
-			if (t.id == active_tab_id_) {
-				active_valid = true;
+		bool active_valid = false;
+		if (active_tab_id_.empty() && cfg.dock_tabs_include_auto) {
+			active_valid = true;
+		} else {
+			for (const auto &t : cfg.dock_tabs) {
+				if (t.id == active_tab_id_) {
+					active_valid = true;
+					selected_scene_name_ = t.scene_name;
+					selected_source_uuid_ = t.source_uuid;
+					active_tab_block_id_ = t.block_id;
+					break;
+				}
+			}
+		}
+		if (!active_valid) {
+			if (cfg.dock_tabs_include_auto) {
+				active_tab_id_.clear();
+				active_tab_block_id_.clear();
+				selected_scene_name_.clear();
+				selected_source_uuid_.clear();
+			} else if (!cfg.dock_tabs.empty()) {
+				const auto &t = cfg.dock_tabs.front();
+				active_tab_id_ = t.id;
 				selected_scene_name_ = t.scene_name;
 				selected_source_uuid_ = t.source_uuid;
 				active_tab_block_id_ = t.block_id;
-				break;
+			} else {
+				active_tab_id_.clear();
+				active_tab_block_id_.clear();
 			}
 		}
 	}
-	if (!active_valid) {
-		if (cfg.dock_tabs_include_auto) {
-			active_tab_id_.clear();
-			active_tab_block_id_.clear();
-			selected_scene_name_.clear();
-			selected_source_uuid_.clear();
-		} else if (!cfg.dock_tabs.empty()) {
-			const auto &t = cfg.dock_tabs.front();
-			active_tab_id_ = t.id;
-			selected_scene_name_ = t.scene_name;
-			selected_source_uuid_ = t.source_uuid;
-			active_tab_block_id_ = t.block_id;
-		} else {
-			active_tab_id_.clear();
-			active_tab_block_id_.clear();
-		}
-	}
 
-	const bool on_pinned = !active_tab_id_.empty();
+	const bool on_pinned = (is_tabs && !active_tab_id_.empty());
 	if (scene_row_widget_)
 		scene_row_widget_->setVisible(!on_pinned);
-	// Deduplicate header controls in Tabs mode: already present in tab_bar_widget_
+	// Deduplicate header controls when tab_bar_widget_ is shown (Auto & Tabs modes)
 	if (src_cfg_btn_)
 		src_cfg_btn_->setVisible(false);
 	if (scene_mode_btn_)
@@ -4566,11 +4986,37 @@ void sm_drop_dock_widget_t::sync_tab_bar_and_mode_visibility()
 	if (scene_settings_btn_)
 		scene_settings_btn_->setVisible(false);
 
-	std::string tab_key = active_tab_id_ + "|" + (cfg.dock_tabs_include_auto ? "A1" : "A0");
-	for (const auto &t : cfg.dock_tabs)
-		tab_key += ";" + t.id + ":" + t.title + ":" + t.source_uuid + ":" + t.block_id;
-	if (tab_key == last_tab_bar_key_)
+	if (add_tab_btn_) {
+		const bool show_pill = cfg.dock_tabs.empty();
+		if (show_pill) {
+			add_tab_btn_->setMinimumSize(0, 32);
+			add_tab_btn_->setMaximumSize(16777215, 32);
+			add_tab_btn_->setText(QString::fromUtf8(obs_module_text("DockTabAddPillLabel")));
+		} else {
+			add_tab_btn_->setFixedSize(32, 32);
+			add_tab_btn_->setText("+");
+		}
+		add_tab_btn_->setStyleSheet(
+			QString("QPushButton { padding: 0px %1px; min-width: 0px; min-height: 0px; "
+				"font-size: %2px; font-weight: 700; border-radius: 5px; "
+				"border: 1px solid %3; background-color: %4; color: %5; }"
+				"QPushButton:hover { background-color: %6; border-color: %7; }")
+				.arg(show_pill ? 10 : 0)
+				.arg(show_pill ? 12 : 16)
+				.arg(sm_qs(th.border), sm_qs(th.surface_pill), sm_qs(th.text_primary),
+				     sm_qs(th.accent_bg), sm_qs(th.accent)));
+	}
+
+	std::string tab_key = std::to_string(static_cast<int>(cfg.dock_mode)) + "|" + active_tab_id_ + "|" +
+			      (cfg.dock_tabs_include_auto ? "A1" : "A0");
+	for (const auto &t : cfg.dock_tabs) {
+		tab_key += ";" + t.id + ":" + t.title + ":" + t.source_uuid + ":" + t.block_id + ":" +
+			   std::to_string(static_cast<int>(t.color_tag));
+	}
+	if (tab_key == last_tab_bar_key_) {
+		refresh_tab_tallies();
 		return;
+	}
 	last_tab_bar_key_ = tab_key;
 
 	tab_buttons_.clear();
@@ -4584,63 +5030,62 @@ void sm_drop_dock_widget_t::sync_tab_bar_and_mode_visibility()
 		delete child;
 	}
 
-	auto make_tab_style = [&](bool active) {
+	auto make_auto_tab_style = [&](bool active) {
 		if (active) {
 			return QString("QPushButton { background-color: %1; border: 1px solid %2; "
-				       "border-radius: 4px; color: %3; font-size: 11px; font-weight: 700; "
-				       "padding: 0px 8px; min-width: 0px; min-height: 0px; }")
+				       "border-radius: 5px; color: %3; font-size: 12px; font-weight: 700; "
+				       "padding: 0px 12px; min-width: 0px; min-height: 0px; }")
 				.arg(sm_qs(th.accent_bg), sm_qs(th.accent), sm_qs(th.text_primary));
 		}
-		return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-			       "color: %3; font-size: 11px; font-weight: 500; padding: 0px 8px; min-width: 0px; min-height: 0px; }"
-			       "QPushButton:hover { background-color: %4; }")
+		return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 5px; "
+			       "color: %3; font-size: 12px; font-weight: 600; padding: 0px 12px; min-width: 0px; min-height: 0px; }"
+			       "QPushButton:hover { background-color: %4; border-color: %5; }")
 			.arg(sm_qs(th.surface_pill), sm_qs(th.border_subtle), sm_qs(th.text_secondary),
-			     sm_qs(th.surface_pill_hover));
+			     sm_qs(th.surface_pill_hover), sm_qs(th.border_hover));
 	};
 
-	if (cfg.dock_tabs_include_auto || cfg.dock_tabs.empty()) {
+	const bool show_auto_tab = (is_auto || cfg.dock_tabs_include_auto || cfg.dock_tabs.empty());
+	const bool auto_is_active = (is_auto || active_tab_id_.empty());
+	if (show_auto_tab) {
 		auto *auto_btn =
 			new QPushButton(QString::fromUtf8(obs_module_text("DockTabAutoLabel")), tab_strip_container_);
-		auto_btn->setFixedHeight(24);
+		auto_btn->setFixedHeight(32);
 		auto_btn->setFocusPolicy(Qt::NoFocus);
 		auto_btn->setCursor(Qt::PointingHandCursor);
-		auto_btn->setStyleSheet(make_tab_style(active_tab_id_.empty()));
+		auto_btn->setStyleSheet(make_auto_tab_style(auto_is_active));
 		QObject::connect(auto_btn, &QPushButton::clicked, [this]() { select_dock_tab(""); });
 		tab_strip_layout_->addWidget(auto_btn);
 		auto_tab_btn_ = auto_btn;
 	}
 
-	QPointer<QPushButton> active_tab_btn = active_tab_id_.empty() ? auto_tab_btn_ : QPointer<QPushButton>();
+	QPointer<QWidget> active_tab_widget = auto_is_active ? QPointer<QWidget>(auto_tab_btn_) : QPointer<QWidget>();
 	for (const auto &t : cfg.dock_tabs) {
-		auto *btn = new QPushButton(QString::fromUtf8(t.title.c_str()), tab_strip_container_);
-		btn->setFixedHeight(24);
-		btn->setFocusPolicy(Qt::NoFocus);
-		btn->setCursor(Qt::PointingHandCursor);
-		btn->setIcon(make_tally_dot_icon(QColor(sm_qs(th.text_dim)), 8));
-		btn->setIconSize(QSize(8, 8));
-		btn->setStyleSheet(make_tab_style(t.id == active_tab_id_));
-		btn->setToolTip(QString("%1 — %2").arg(QString::fromUtf8(t.title.c_str()),
-						       QString::fromUtf8(t.scene_name.c_str())));
-		btn->setContextMenuPolicy(Qt::CustomContextMenu);
-		QObject::connect(btn, &QPushButton::clicked, [this, tid = t.id]() { select_dock_tab(tid); });
-		QObject::connect(btn, &QPushButton::customContextMenuRequested,
-				 [this, btn, tid = t.id](const QPoint &pos) {
-					 open_tab_context_menu(tid, btn->mapToGlobal(pos));
-				 });
-		tab_strip_layout_->addWidget(btn);
-		tab_buttons_.emplace_back(t.id, btn);
-		if (t.id == active_tab_id_)
-			active_tab_btn = btn;
+		const bool chip_active = (is_tabs && t.id == active_tab_id_);
+		const QString tip = QString("%1 — %2").arg(QString::fromUtf8(t.title.c_str()),
+							   QString::fromUtf8(t.scene_name.c_str()));
+		auto *chip = new sm_dock_tab_chip_t(t.id, QString::fromUtf8(t.title.c_str()), chip_active, tip, th,
+						    tab_strip_container_);
+		chip->set_effective_color(t.color_tag);
+		chip->set_callbacks(
+			[this, tid = t.id]() { select_dock_tab(tid); },
+			[this, tid = t.id]() { rename_pinned_tab(tid); },
+			[this, tid = t.id]() { close_pinned_tab(tid); },
+			[this, tid = t.id](const QPoint &gpos) { open_tab_context_menu(tid, gpos); },
+			[this](const std::string &dragged, const std::string &target, bool after) {
+				reorder_pinned_tab(dragged, target, after);
+			});
+		tab_strip_layout_->addWidget(chip);
+		tab_buttons_.emplace_back(t.id, chip);
+		if (chip_active)
+			active_tab_widget = chip;
 	}
 	tab_strip_layout_->addStretch(1);
 	refresh_tab_tallies();
-	if (tab_scroll_ && active_tab_btn) {
-		QPointer<sm_tab_scroll_area_t> scroll_ptr(tab_scroll_);
-		QTimer::singleShot(0, this, [scroll_ptr, active_tab_btn]() {
-			if (scroll_ptr && active_tab_btn)
-				scroll_ptr->ensureWidgetVisible(active_tab_btn, 16, 0);
-		});
-	}
+	QTimer::singleShot(0, this, [this, scroll_ptr = QPointer<sm_tab_scroll_area_t>(tab_scroll_), active_tab_widget]() {
+		update_tab_scroll_buttons();
+		if (scroll_ptr && active_tab_widget)
+			scroll_ptr->ensureWidgetVisible(active_tab_widget, 20, 0);
+	});
 }
 
 void sm_drop_dock_widget_t::refresh_tab_tallies()
@@ -4648,33 +5093,82 @@ void sm_drop_dock_widget_t::refresh_tab_tallies()
 	if (tab_buttons_.empty())
 		return;
 	const sm_global_config_t cfg = sm_global_config_get();
-	if (cfg.dock_mode != sm_dock_mode_t::SM_DOCK_MODE_TABS)
+	if (cfg.dock_mode == sm_dock_mode_t::SM_DOCK_MODE_FIXED)
 		return;
 	const sm_theme_tokens_t th = sm_theme_from_widget(this);
+
+	// Cache source snapshots briefly within this refresh pass to avoid redundant lookups
+	struct src_cache_entry_t {
+		sm_source_tally_info_t tally;
+		sm_scene_dock_snapshot_t snap;
+		bool snap_loaded = false;
+	};
+	std::unordered_map<std::string, src_cache_entry_t> cache;
+
 	for (const auto &entry : tab_buttons_) {
 		if (!entry.second)
 			continue;
-		std::string src_uuid;
+		const sm_dock_tab_t *tab_def = nullptr;
 		for (const auto &t : cfg.dock_tabs) {
 			if (t.id == entry.first) {
-				src_uuid = t.source_uuid;
+				tab_def = &t;
 				break;
 			}
 		}
-		const sm_source_tally_info_t info = sm_query_source_tally(src_uuid);
+		if (!tab_def)
+			continue;
+
+		auto &ce = cache[tab_def->source_uuid];
+		if (!ce.snap_loaded) {
+			ce.tally = sm_query_source_tally(tab_def->source_uuid);
+			if (ce.tally.exists && !tab_def->source_uuid.empty())
+				ce.snap = sm_target_get_snapshot(sm_dock_target_t{tab_def->scene_name, tab_def->source_uuid});
+			ce.snap_loaded = true;
+		}
+
 		QColor dot(sm_qs(th.text_dim));
-		if (!info.exists) {
+		if (!ce.tally.exists) {
 			dot = QColor(sm_qs(th.text_muted));
-		} else if (info.in_program && info.is_playing) {
+		} else if (ce.tally.in_program && ce.tally.is_playing) {
 			dot = QColor(sm_qs(th.pgm));
-		} else if (info.in_program) {
+		} else if (ce.tally.in_program) {
 			dot = QColor(sm_qs(th.danger));
-		} else if (info.is_playing) {
+		} else if (ce.tally.is_playing) {
 			dot = QColor(sm_qs(th.amber));
-		} else if (info.in_preview) {
+		} else if (ce.tally.in_preview) {
 			dot = QColor(sm_qs(th.prv));
 		}
-		entry.second->setIcon(make_tally_dot_icon(dot, 8));
+		entry.second->set_tally_color(dot);
+
+		int count = -1;
+		sm_item_color_t eff_color = tab_def->color_tag;
+		if (ce.tally.exists && ce.snap.has_source) {
+			if (!tab_def->block_id.empty()) {
+				const int bidx = sm_playlist_find_block_index_by_id(ce.snap.playlist, tab_def->block_id);
+				if (bidx >= 0) {
+					if (eff_color == sm_item_color_t::SM_COLOR_NONE)
+						eff_color = ce.snap.playlist[static_cast<size_t>(bidx)].color_tag;
+					const sm_block_range_t br = sm_playlist_find_block_range(ce.snap.playlist, bidx);
+					int cnt = 0;
+					for (int i = br.start_index; i < br.end_index; ++i) {
+						if (ce.snap.playlist[static_cast<size_t>(i)].item_type !=
+						    sm_item_type_t::SM_ITEM_HEADER) {
+							++cnt;
+						}
+					}
+					count = cnt;
+				}
+			} else {
+				int cnt = 0;
+				for (const auto &it : ce.snap.playlist) {
+					if (it.item_type != sm_item_type_t::SM_ITEM_HEADER)
+						++cnt;
+				}
+				count = cnt;
+			}
+		}
+		entry.second->set_item_count(count);
+		entry.second->set_effective_color(eff_color);
 	}
 }
 
@@ -4685,6 +5179,8 @@ void sm_drop_dock_widget_t::select_dock_tab(const std::string &tab_id)
 	selected_item_ids_.clear();
 	collapse_expanded_item();
 	sm_global_config_t cfg = sm_global_config_get();
+	if (!tab_id.empty())
+		cfg.dock_mode = sm_dock_mode_t::SM_DOCK_MODE_TABS;
 	cfg.dock_active_tab_id = tab_id;
 	if (tab_id.empty()) {
 		active_tab_block_id_.clear();
@@ -4713,13 +5209,15 @@ void sm_drop_dock_widget_t::select_dock_tab(const std::string &tab_id)
 
 void sm_drop_dock_widget_t::pin_tab_for_target(const std::string &label, const std::string &scene_name,
 						const std::string &source_uuid, const std::string &block_id,
-						bool switch_to_tabs_mode)
+						bool switch_to_tabs_mode, sm_item_color_t color_tag)
 {
 	sm_global_config_t cfg = sm_global_config_get();
 	if (switch_to_tabs_mode)
 		cfg.dock_mode = sm_dock_mode_t::SM_DOCK_MODE_TABS;
-	for (const auto &t : cfg.dock_tabs) {
+	for (auto &t : cfg.dock_tabs) {
 		if (t.source_uuid == source_uuid && t.block_id == block_id) {
+			if (color_tag != sm_item_color_t::SM_COLOR_NONE)
+				t.color_tag = color_tag;
 			cfg.dock_active_tab_id = t.id;
 			sm_global_config_set(cfg);
 			sm_global_config_save_default();
@@ -4733,6 +5231,7 @@ void sm_drop_dock_widget_t::pin_tab_for_target(const std::string &label, const s
 	tab.scene_name = scene_name;
 	tab.source_uuid = source_uuid;
 	tab.block_id = block_id;
+	tab.color_tag = color_tag;
 	cfg.dock_tabs.push_back(tab);
 	cfg.dock_active_tab_id = tab.id;
 	sm_global_config_set(cfg);
@@ -4740,20 +5239,184 @@ void sm_drop_dock_widget_t::pin_tab_for_target(const std::string &label, const s
 	select_dock_tab(tab.id);
 }
 
+void sm_drop_dock_widget_t::prompt_and_create_playlist_tab()
+{
+	sm_modal_guard_t guard(this);
+	const sm_theme_tokens_t th = sm_theme_from_widget(this);
+
+	QDialog dlg(this);
+	dlg.setWindowTitle(QString::fromUtf8(obs_module_text("DockTabNewPlaylistTitle")));
+	dlg.setMinimumWidth(360);
+
+	auto *root = new QVBoxLayout(&dlg);
+	root->setContentsMargins(12, 12, 12, 12);
+	root->setSpacing(10);
+
+	auto *form = new QFormLayout();
+	form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+	form->setSpacing(8);
+
+	auto *name_edit = new QLineEdit(&dlg);
+	name_edit->setMaxLength(64);
+	name_edit->setPlaceholderText(QString::fromUtf8(obs_module_text("DockTabNewPlaylistNamePlaceholder")));
+	form->addRow(QString::fromUtf8(obs_module_text("DockTabNewPlaylistNameLabel")), name_edit);
+
+	auto *color_group = new QButtonGroup(&dlg);
+	color_group->setExclusive(true);
+	QHBoxLayout *color_row = create_color_pills_row(&dlg, color_group, sm_item_color_t::SM_COLOR_BLUE, th, 24);
+	form->addRow(QString::fromUtf8(obs_module_text("DockTabNewPlaylistColorLabel")), color_row);
+
+	auto *seq_check = new QCheckBox(QString::fromUtf8(obs_module_text("DockTabNewPlaylistSeqCheck")), &dlg);
+	seq_check->setChecked(true);
+	form->addRow(QString(), seq_check);
+	root->addLayout(form);
+
+	auto *btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+	btns->button(QDialogButtonBox::Ok)->setText(QString::fromUtf8(obs_module_text("ItemSaveBtn")));
+	btns->button(QDialogButtonBox::Ok)->setStyleSheet(make_dialog_primary_btn_style(th));
+	btns->button(QDialogButtonBox::Cancel)->setText(QString::fromUtf8(obs_module_text("ItemCancelBtn")));
+	QObject::connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+	QObject::connect(btns, &QDialogButtonBox::accepted, [&]() {
+		if (name_edit->text().trimmed().isEmpty()) {
+			show_silent_notice(&dlg, dlg.windowTitle(),
+					   QString::fromUtf8(obs_module_text("DockTabNewPlaylistErrorEmpty")));
+			name_edit->setFocus();
+			return;
+		}
+		dlg.accept();
+	});
+	root->addWidget(btns);
+
+	name_edit->setFocus();
+	if (dlg.exec() != QDialog::Accepted)
+		return;
+
+	const std::string tab_title = name_edit->text().trimmed().toUtf8().constData();
+	const sm_item_color_t chosen_color = sm_item_color_from_int(color_group->checkedId());
+	const bool seq_enabled = seq_check->isChecked();
+
+	sm_dock_target_t tgt = current_target();
+	sm_scene_dock_snapshot_t snap = sm_target_get_snapshot(tgt);
+	if (!snap.has_source) {
+		const std::string sc = !last_scene_name_.empty() ? last_scene_name_ : sm_get_active_scene_name();
+		if (sc.empty())
+			return;
+		const std::string new_uuid =
+			sm_create_named_source_in_scene(sc, "StreamMedia", sm_source_role_t::SM_ROLE_SEQUENCES);
+		if (new_uuid.empty())
+			return;
+		tgt = sm_dock_target_t{sc, new_uuid};
+		snap = sm_target_get_snapshot(tgt);
+	}
+
+	std::unordered_set<std::string> before_header_ids;
+	for (const auto &it : snap.playlist) {
+		if (it.item_type == sm_item_type_t::SM_ITEM_HEADER)
+			before_header_ids.insert(it.id);
+	}
+
+	if (!sm_target_insert_header_item(tgt, tab_title, chosen_color, -1))
+		return;
+
+	const sm_scene_dock_snapshot_t after = sm_target_get_snapshot(tgt);
+	std::string new_block_id;
+	for (auto it = after.playlist.rbegin(); it != after.playlist.rend(); ++it) {
+		if (it->item_type == sm_item_type_t::SM_ITEM_HEADER && !before_header_ids.count(it->id)) {
+			new_block_id = it->id;
+			if (it->block_sequential != seq_enabled) {
+				sm_playlist_item_t updated_hdr = *it;
+				updated_hdr.block_sequential = seq_enabled;
+				sm_target_upsert_item(tgt, updated_hdr, false);
+			}
+			break;
+		}
+	}
+
+	pin_tab_for_target(tab_title, after.scene_name.empty() ? tgt.scene_name : after.scene_name,
+			   after.source_uuid.empty() ? tgt.source_uuid : after.source_uuid, new_block_id, true,
+			   chosen_color);
+}
+
+void sm_drop_dock_widget_t::pin_all_existing_sources_as_tabs()
+{
+	sm_global_config_t cfg = sm_global_config_get();
+	cfg.dock_mode = sm_dock_mode_t::SM_DOCK_MODE_TABS;
+	std::string last_id = cfg.dock_active_tab_id;
+	for (const std::string &sc : sm_list_scenes_with_stream_media()) {
+		for (const auto &src : sm_scene_list_stream_media_sources(sc)) {
+			const auto it = std::find_if(cfg.dock_tabs.begin(), cfg.dock_tabs.end(),
+						     [&](const sm_dock_tab_t &t) {
+							     return t.source_uuid == src.source_uuid &&
+								    t.block_id.empty();
+						     });
+			if (it != cfg.dock_tabs.end())
+				continue;
+			sm_dock_tab_t tab;
+			tab.id = sm_generate_uuid();
+			tab.title = src.source_name.empty() ? sc : src.source_name;
+			tab.scene_name = sc;
+			tab.source_uuid = src.source_uuid;
+			last_id = tab.id;
+			cfg.dock_tabs.push_back(std::move(tab));
+		}
+	}
+	if (!last_id.empty())
+		cfg.dock_active_tab_id = last_id;
+	sm_global_config_set(cfg);
+	sm_global_config_save_default();
+	last_tab_bar_key_.clear();
+	select_dock_tab(last_id);
+}
+
 void sm_drop_dock_widget_t::open_add_tab_menu(QPushButton *anchor)
 {
 	if (!anchor)
 		return;
 	sm_modal_guard_t guard(this);
+	const sm_theme_tokens_t th = sm_theme_from_widget(this);
+	const sm_global_config_t cfg = sm_global_config_get();
+	const sm_scene_dock_snapshot_t cur_snap = sm_target_get_snapshot(current_target());
+
+	auto is_target_pinned = [&](const std::string &src_uuid, const std::string &block_id) {
+		for (const auto &t : cfg.dock_tabs) {
+			if (t.source_uuid == src_uuid && t.block_id == block_id)
+				return true;
+		}
+		return false;
+	};
+
 	QMenu menu(this);
 
+	QAction *new_pl_act = menu.addAction(make_dock_icon(sm_dock_icon_t::Plus, QColor(sm_qs(th.accent)), 14),
+					     QString::fromUtf8(obs_module_text("DockTabMenuNewPlaylistTab")));
+	QObject::connect(new_pl_act, &QAction::triggered, [this]() { prompt_and_create_playlist_tab(); });
+
+	if (cur_snap.has_source && !is_target_pinned(cur_snap.source_uuid, "")) {
+		QAction *pin_cur_act = menu.addAction(
+			make_dock_icon(sm_dock_icon_t::Pin, QColor(sm_qs(th.accent)), 14),
+			QString::fromUtf8(obs_module_text("DockModeQuickPinCurrent"))
+				.arg(QString::fromUtf8(cur_snap.source_name.c_str())));
+		QObject::connect(pin_cur_act, &QAction::triggered, [this, cur_snap]() {
+			pin_tab_for_target(cur_snap.source_name, cur_snap.scene_name, cur_snap.source_uuid, "", true);
+		});
+	}
+
 	const std::vector<std::string> sm_scenes = sm_list_scenes_with_stream_media();
+	if (!sm_scenes.empty())
+		menu.addSeparator();
+
+	int unpinned_sources = 0;
+	const QString pinned_sfx = QString::fromUtf8(obs_module_text("DockTabAlreadyPinnedSuffix"));
 	for (const std::string &sc : sm_scenes) {
 		const auto sources = sm_scene_list_stream_media_sources(sc);
 		for (const auto &src : sources) {
-			const QString src_label = QString("%1 — %2")
-							  .arg(QString::fromUtf8(src.source_name.c_str()),
-							       QString::fromUtf8(sc.c_str()));
+			const bool src_pinned = is_target_pinned(src.source_uuid, "");
+			if (!src_pinned)
+				++unpinned_sources;
+			const QString src_label =
+				QString("%1 — %2%3")
+					.arg(QString::fromUtf8(src.source_name.c_str()), QString::fromUtf8(sc.c_str()),
+					     src_pinned ? pinned_sfx : QString());
 			const sm_scene_dock_snapshot_t snap =
 				sm_target_get_snapshot(sm_dock_target_t{sc, src.source_uuid});
 			std::vector<sm_playlist_item_t> blocks;
@@ -4769,16 +5432,19 @@ void sm_drop_dock_widget_t::open_add_tab_menu(QPushButton *anchor)
 						 });
 			} else {
 				QMenu *sub = menu.addMenu(src_label);
-				QAction *full_act =
-					sub->addAction(QString::fromUtf8(obs_module_text("DockTabMenuPinSource")));
+				QAction *full_act = sub->addAction(
+					QString::fromUtf8(obs_module_text("DockTabMenuPinSource")) +
+					(src_pinned ? pinned_sfx : QString()));
 				QObject::connect(full_act, &QAction::triggered,
 						 [this, lbl = src.source_name, sc, uuid = src.source_uuid]() {
 							 pin_tab_for_target(lbl, sc, uuid, "", true);
 						 });
 				sub->addSeparator();
 				for (const auto &b : blocks) {
-					QAction *ba =
-						sub->addAction(QString("[%1]").arg(QString::fromUtf8(b.title.c_str())));
+					const bool blk_pinned = is_target_pinned(src.source_uuid, b.id);
+					QAction *ba = sub->addAction(
+						QString("[%1]%2").arg(QString::fromUtf8(b.title.c_str()),
+								      blk_pinned ? pinned_sfx : QString()));
 					QObject::connect(ba, &QAction::triggered,
 							 [this, lbl = b.title, sc, uuid = src.source_uuid, bid = b.id]() {
 								 pin_tab_for_target(lbl, sc, uuid, bid, true);
@@ -4788,13 +5454,82 @@ void sm_drop_dock_widget_t::open_add_tab_menu(QPushButton *anchor)
 		}
 	}
 
-	if (!sm_scenes.empty())
-		menu.addSeparator();
+	if (unpinned_sources >= 2) {
+		QAction *pin_all_act = menu.addAction(QString::fromUtf8(obs_module_text("DockTabMenuPinAllSources")));
+		QObject::connect(pin_all_act, &QAction::triggered, [this]() { pin_all_existing_sources_as_tabs(); });
+	}
+
+	menu.addSeparator();
 
 	QAction *create_act = menu.addAction(QString::fromUtf8(obs_module_text("DockTabMenuCreateSource")));
 	QObject::connect(create_act, &QAction::triggered, [this]() { open_create_source_dialog(); });
 
 	menu.exec(anchor->mapToGlobal(QPoint(0, anchor->height())));
+}
+
+void sm_drop_dock_widget_t::rename_pinned_tab(const std::string &tab_id)
+{
+	sm_modal_guard_t guard(this);
+	const sm_global_config_t cfg = sm_global_config_get();
+	std::string cur_lbl;
+	bool found = false;
+	for (const auto &t : cfg.dock_tabs) {
+		if (t.id == tab_id) {
+			cur_lbl = t.title;
+			found = true;
+			break;
+		}
+	}
+	if (!found)
+		return;
+	bool ok = false;
+	const QString next = QInputDialog::getText(this, QString::fromUtf8(obs_module_text("DockTabRenameTitle")),
+						   QString::fromUtf8(obs_module_text("DockTabRenamePrompt")),
+						   QLineEdit::Normal, QString::fromUtf8(cur_lbl.c_str()), &ok);
+	if (ok && !next.trimmed().isEmpty()) {
+		sm_global_config_t updated = sm_global_config_get();
+		for (auto &t : updated.dock_tabs) {
+			if (t.id == tab_id) {
+				t.title = next.trimmed().toUtf8().constData();
+				break;
+			}
+		}
+		sm_global_config_set(updated);
+		sm_global_config_save_default();
+		last_tab_bar_key_.clear();
+		sync_tab_bar_and_mode_visibility();
+	}
+}
+
+void sm_drop_dock_widget_t::set_pinned_tab_color(const std::string &tab_id, sm_item_color_t color)
+{
+	sm_global_config_t updated = sm_global_config_get();
+	bool changed = false;
+	for (auto &t : updated.dock_tabs) {
+		if (t.id == tab_id) {
+			t.color_tag = color;
+			changed = true;
+			break;
+		}
+	}
+	if (!changed)
+		return;
+	sm_global_config_set(updated);
+	sm_global_config_save_default();
+	last_tab_bar_key_.clear();
+	sync_tab_bar_and_mode_visibility();
+}
+
+void sm_drop_dock_widget_t::reorder_pinned_tab(const std::string &dragged_id, const std::string &target_id,
+						 bool insert_after)
+{
+	sm_global_config_t updated = sm_global_config_get();
+	if (!sm_dock_tabs_reorder(&updated.dock_tabs, dragged_id, target_id, insert_after))
+		return;
+	sm_global_config_set(updated);
+	sm_global_config_save_default();
+	last_tab_bar_key_.clear();
+	sync_tab_bar_and_mode_visibility();
 }
 
 void sm_drop_dock_widget_t::open_tab_context_menu(const std::string &tab_id, const QPoint &global_pos)
@@ -4815,26 +5550,22 @@ void sm_drop_dock_widget_t::open_tab_context_menu(const std::string &tab_id, con
 
 	QMenu menu(this);
 	QAction *ren_act = menu.addAction(QString::fromUtf8(obs_module_text("DockTabMenuRename")));
-	QObject::connect(ren_act, &QAction::triggered, [this, tab_id, cur_lbl = tab.title]() {
-		bool ok = false;
-		const QString next = QInputDialog::getText(
-			this, QString::fromUtf8(obs_module_text("DockTabRenameTitle")),
-			QString::fromUtf8(obs_module_text("DockTabRenamePrompt")), QLineEdit::Normal,
-			QString::fromUtf8(cur_lbl.c_str()), &ok);
-		if (ok && !next.trimmed().isEmpty()) {
-			sm_global_config_t updated = sm_global_config_get();
-			for (auto &t : updated.dock_tabs) {
-				if (t.id == tab_id) {
-					t.title = next.trimmed().toUtf8().constData();
-					break;
-				}
-			}
-			sm_global_config_set(updated);
-			sm_global_config_save_default();
-			last_tab_bar_key_.clear();
-			deferred_refresh_pending_ = true;
-		}
-	});
+	QObject::connect(ren_act, &QAction::triggered, [this, tab_id]() { rename_pinned_tab(tab_id); });
+
+	QMenu *color_menu = menu.addMenu(QString::fromUtf8(obs_module_text("DockTabMenuColor")));
+	auto add_col = [&](const char *lbl_key, sm_item_color_t col) {
+		QAction *ca = color_menu->addAction(make_color_swatch_icon(col, th.is_dark, 14),
+						    QString::fromUtf8(obs_module_text(lbl_key)));
+		ca->setCheckable(true);
+		ca->setChecked(tab.color_tag == col);
+		QObject::connect(ca, &QAction::triggered, [this, tab_id, col]() { set_pinned_tab_color(tab_id, col); });
+	};
+	add_col("DockTabMenuColorInherit", sm_item_color_t::SM_COLOR_NONE);
+	add_col("ItemColorBlue", sm_item_color_t::SM_COLOR_BLUE);
+	add_col("ItemColorPurple", sm_item_color_t::SM_COLOR_PURPLE);
+	add_col("ItemColorRed", sm_item_color_t::SM_COLOR_RED);
+	add_col("ItemColorGreen", sm_item_color_t::SM_COLOR_GREEN);
+	add_col("ItemColorAmber", sm_item_color_t::SM_COLOR_AMBER);
 
 	QAction *cfg_act = menu.addAction(QString::fromUtf8(obs_module_text("DockTabMenuConfigureSource")));
 	QObject::connect(cfg_act, &QAction::triggered, [this, tab_id]() {

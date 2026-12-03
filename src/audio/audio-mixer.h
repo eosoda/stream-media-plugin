@@ -5,6 +5,8 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #pragma once
 
+#include "audio/audio-loudness.h"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -68,9 +70,21 @@ public:
 	uint32_t push_browser(const float *const *planes, size_t channels, uint32_t frames);
 
 	// Mixes active_planes + queued fading_ring (when crossfade_active) + queued browser_ring
-	// into out_planes, applying soft-clipping and computing peak level.
+	// into out_planes, applying per-slot gains, optional real-time LUFS leveling, fade-out ramps,
+	// and soft-clipping, then computing peak level.
 	void mix_block(const float *const *active_planes, float *const *out_planes, size_t channels, uint32_t frames,
-		       float transition_alpha, bool crossfade_active, float *out_peak = nullptr);
+		       float transition_alpha, bool crossfade_active, float *out_peak = nullptr,
+		       uint32_t samples_per_sec = 48000);
+
+	// Lock-free Broadcast DSP & Fade controls (safe to call from any thread)
+	void set_active_gain(float manual_gain_lin, float lufs_gain_lin);
+	void set_realtime_lufs(bool enabled, float target_lufs, float max_gain_db);
+	void reset_realtime_lufs();
+	void snapshot_active_to_fading_gain();
+	void set_trim_fade_gain(float gain_lin);
+	void begin_stop_fade_out(uint32_t total_frames);
+	void cancel_stop_fade_out();
+	bool is_stop_fade_out_finished() const;
 
 	uint64_t ensure_monotonic_timestamp(uint64_t candidate_ts);
 	void reset_rings();
@@ -103,6 +117,21 @@ private:
 
 	std::atomic<uint64_t> last_active_ts_ns_{0};
 	std::atomic<uint64_t> last_output_ts_ns_{0};
+
+	// Lock-free per-slot gain, hybrid LUFS normalization & fade-out state
+	std::atomic<float> active_manual_gain_lin_{1.0f};
+	std::atomic<float> active_lufs_gain_lin_{1.0f};
+	std::atomic<float> last_effective_active_gain_{1.0f};
+	std::atomic<float> fading_total_gain_lin_{1.0f};
+	std::atomic<float> trim_fade_gain_lin_{1.0f};
+	std::atomic<bool> rt_lufs_enabled_{false};
+	std::atomic<float> rt_target_lufs_{-16.0f};
+	std::atomic<float> rt_max_gain_db_{12.0f};
+	std::atomic<bool> rt_reset_requested_{false};
+	std::atomic<uint32_t> stop_fade_total_frames_{0};
+	std::atomic<uint32_t> stop_fade_remaining_frames_{0};
+	float smoothed_active_gain_{1.0f};
+	sm_realtime_lufs_leveler_t rt_leveler_;
 
 	// Pre-allocated scratch buffers used on OBS audio thread (allocated once in ctor, zero audio-thread allocs)
 	float *scratch_active_ptr(size_t ch) { return scratch_active_.data() + (ch * kMaxBlockFrames); }

@@ -5,6 +5,8 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #include "settings/settings.h"
 
+#include "audio/audio-loudness.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -259,6 +261,26 @@ int parse_json_int(const std::string &json, const std::string &key, int default_
 		return default_val;
 	try {
 		return std::stoi(json.substr(val_start));
+	} catch (...) {
+		return default_val;
+	}
+}
+
+double parse_json_double(const std::string &json, const std::string &key, double default_val)
+{
+	const std::string token = "\"" + key + "\"";
+	const size_t key_pos = json.find(token);
+	if (key_pos == std::string::npos)
+		return default_val;
+	const size_t colon = json.find(':', key_pos + token.size());
+	if (colon == std::string::npos)
+		return default_val;
+	size_t val_start = colon + 1;
+	skip_ws(json, val_start);
+	if (val_start >= json.size())
+		return default_val;
+	try {
+		return std::stod(json.substr(val_start));
 	} catch (...) {
 		return default_val;
 	}
@@ -593,6 +615,49 @@ sm_dock_mode_t sm_dock_mode_from_int(int value)
 	case 0:
 	default:
 		return sm_dock_mode_t::SM_DOCK_MODE_AUTO;
+	}
+}
+
+sm_audio_norm_mode_t sm_audio_norm_mode_from_int(int value)
+{
+	switch (value) {
+	case 1:
+		return sm_audio_norm_mode_t::SM_AUDIO_NORM_FORCE_ON;
+	case 2:
+		return sm_audio_norm_mode_t::SM_AUDIO_NORM_FORCE_OFF;
+	case 0:
+	default:
+		return sm_audio_norm_mode_t::SM_AUDIO_NORM_INHERIT;
+	}
+}
+
+void sm_resolve_item_audio_policy(const sm_playlist_item_t &item, const sm_global_config_t &gcfg, double *out_gain_db,
+				  bool *out_norm_enabled, double *out_target_lufs, double *out_max_gain_db,
+				  int *out_fade_out_ms)
+{
+	if (out_gain_db)
+		*out_gain_db = sm_clamp_gain_db(item.audio_gain_db);
+	if (out_norm_enabled) {
+		switch (item.audio_norm_mode) {
+		case sm_audio_norm_mode_t::SM_AUDIO_NORM_FORCE_ON:
+			*out_norm_enabled = true;
+			break;
+		case sm_audio_norm_mode_t::SM_AUDIO_NORM_FORCE_OFF:
+			*out_norm_enabled = false;
+			break;
+		case sm_audio_norm_mode_t::SM_AUDIO_NORM_INHERIT:
+		default:
+			*out_norm_enabled = gcfg.audio_normalize_enabled;
+			break;
+		}
+	}
+	if (out_target_lufs)
+		*out_target_lufs = sm_clamp_target_lufs(gcfg.audio_target_lufs);
+	if (out_max_gain_db)
+		*out_max_gain_db = sm_clamp_max_gain_db(gcfg.audio_max_gain_db);
+	if (out_fade_out_ms) {
+		*out_fade_out_ms = (item.audio_fade_out_ms >= 0) ? sm_clamp_fade_out_ms(item.audio_fade_out_ms)
+								 : sm_clamp_fade_out_ms(gcfg.audio_fade_out_ms);
 	}
 }
 
@@ -954,7 +1019,12 @@ std::string sm_playlist_serialize_json(const std::vector<sm_playlist_item_t> &it
 		    << "\"block_end_screen\":" << static_cast<int>(it.block_end_screen) << ","
 		    << "\"block_end_target_scene\":\"" << json_escape(it.block_end_target_scene) << "\","
 		    << "\"block_end_target_id\":\"" << json_escape(it.block_end_target_id) << "\","
-		    << "\"block_sequential\":" << (it.block_sequential ? "true" : "false")
+		    << "\"block_sequential\":" << (it.block_sequential ? "true" : "false") << ","
+		    << "\"audio_gain_db\":" << std::fixed << std::setprecision(2) << sm_clamp_gain_db(it.audio_gain_db)
+		    << ","
+		    << "\"audio_norm_mode\":" << static_cast<int>(it.audio_norm_mode) << ","
+		    << "\"audio_fade_out_ms\":"
+		    << ((it.audio_fade_out_ms < 0) ? -1 : sm_clamp_fade_out_ms(it.audio_fade_out_ms))
 		    << "}";
 	}
 	oss << "]";
@@ -1122,6 +1192,13 @@ bool sm_playlist_deserialize_json(const std::string &json, std::vector<sm_playli
 					else if (key == "overlay_mode") {
 						item.overlay_mode = sm_item_overlay_mode_from_int(std::stoi(num_str));
 						has_explicit_overlay_mode = true;
+					} else if (key == "audio_gain_db")
+						item.audio_gain_db = sm_clamp_gain_db(std::stod(num_str));
+					else if (key == "audio_norm_mode")
+						item.audio_norm_mode = sm_audio_norm_mode_from_int(std::stoi(num_str));
+					else if (key == "audio_fade_out_ms") {
+						const int v = std::stoi(num_str);
+						item.audio_fade_out_ms = (v < 0) ? -1 : sm_clamp_fade_out_ms(v);
 					}
 				} catch (...) {
 				}
@@ -1952,6 +2029,7 @@ std::vector<sm_dock_tab_t> parse_dock_tabs_json(const std::string &arr_json)
 		tab.scene_name = parse_json_string(obj, "scene_name", "");
 		tab.source_uuid = parse_json_string(obj, "source_uuid", "");
 		tab.block_id = parse_json_string(obj, "block_id", "");
+		tab.color_tag = sm_item_color_from_int(parse_json_int(obj, "color_tag", 0));
 		if (tab.id.empty())
 			tab.id = sm_generate_uuid();
 		if (!tab.source_uuid.empty() || !tab.scene_name.empty())
@@ -2029,6 +2107,12 @@ std::string sm_global_config_serialize_json(const sm_global_config_t &config)
 	    << "  \"audio_anti_pop_enabled\": " << (config.audio_anti_pop_enabled ? "true" : "false") << ",\n"
 	    << "  \"audio_anti_pop_ms\": " << sm_clamp_anti_pop_ms(config.audio_anti_pop_ms) << ",\n"
 	    << "  \"audio_forward_browser\": " << (config.audio_forward_browser ? "true" : "false") << ",\n"
+	    << "  \"audio_normalize_enabled\": " << (config.audio_normalize_enabled ? "true" : "false") << ",\n"
+	    << "  \"audio_target_lufs\": " << std::fixed << std::setprecision(1)
+	    << sm_clamp_target_lufs(config.audio_target_lufs) << ",\n"
+	    << "  \"audio_max_gain_db\": " << std::fixed << std::setprecision(1)
+	    << sm_clamp_max_gain_db(config.audio_max_gain_db) << ",\n"
+	    << "  \"audio_fade_out_ms\": " << sm_clamp_fade_out_ms(config.audio_fade_out_ms) << ",\n"
 	    << "  \"cue_preview_volume\": " << static_cast<int>(sm_clamp_volume_percent(config.cue_preview_volume))
 	    << ",\n"
 	    << "  \"dock_density\": " << static_cast<int>(a.density) << ",\n"
@@ -2077,7 +2161,8 @@ std::string sm_global_config_serialize_json(const sm_global_config_t &config)
 		    << "\"title\":\"" << json_escape(t.title) << "\","
 		    << "\"scene_name\":\"" << json_escape(t.scene_name) << "\","
 		    << "\"source_uuid\":\"" << json_escape(t.source_uuid) << "\","
-		    << "\"block_id\":\"" << json_escape(t.block_id) << "\"}";
+		    << "\"block_id\":\"" << json_escape(t.block_id) << "\","
+		    << "\"color_tag\":" << static_cast<int>(t.color_tag) << "}";
 	}
 	oss << "],\n  \"block_templates\": [";
 	for (size_t i = 0; i < config.block_templates.size(); ++i) {
@@ -2128,6 +2213,10 @@ bool sm_global_config_deserialize_json(const std::string &json, sm_global_config
 	parsed.audio_anti_pop_enabled = parse_json_bool(top, "audio_anti_pop_enabled", true);
 	parsed.audio_anti_pop_ms = sm_clamp_anti_pop_ms(parse_json_int(top, "audio_anti_pop_ms", 120));
 	parsed.audio_forward_browser = parse_json_bool(top, "audio_forward_browser", true);
+	parsed.audio_normalize_enabled = parse_json_bool(top, "audio_normalize_enabled", false);
+	parsed.audio_target_lufs = sm_clamp_target_lufs(parse_json_double(top, "audio_target_lufs", -16.0));
+	parsed.audio_max_gain_db = sm_clamp_max_gain_db(parse_json_double(top, "audio_max_gain_db", 12.0));
+	parsed.audio_fade_out_ms = sm_clamp_fade_out_ms(parse_json_int(top, "audio_fade_out_ms", 250));
 	parsed.cue_preview_volume =
 		static_cast<int>(sm_clamp_volume_percent(parse_json_int(top, "cue_preview_volume", 100)));
 
@@ -2219,6 +2308,33 @@ bool sm_global_config_save_to_file(const std::string &path)
 	return write_text_file_atomic(sm_path_from_utf8(path), sm_global_config_serialize_json(cfg));
 }
 
+bool sm_dock_tabs_reorder(std::vector<sm_dock_tab_t> *tabs, const std::string &dragged_id, const std::string &target_id,
+			  bool insert_after)
+{
+	if (!tabs || dragged_id.empty() || target_id.empty() || dragged_id == target_id)
+		return false;
+	auto drag_it = std::find_if(tabs->begin(), tabs->end(),
+				    [&](const sm_dock_tab_t &t) { return t.id == dragged_id; });
+	auto targ_it = std::find_if(tabs->begin(), tabs->end(),
+				    [&](const sm_dock_tab_t &t) { return t.id == target_id; });
+	if (drag_it == tabs->end() || targ_it == tabs->end())
+		return false;
+	const size_t drag_idx = static_cast<size_t>(std::distance(tabs->begin(), drag_it));
+	sm_dock_tab_t moved = *drag_it;
+	tabs->erase(drag_it);
+	targ_it = std::find_if(tabs->begin(), tabs->end(),
+			       [&](const sm_dock_tab_t &t) { return t.id == target_id; });
+	if (targ_it == tabs->end()) {
+		tabs->push_back(std::move(moved));
+		return false;
+	}
+	if (insert_after)
+		++targ_it;
+	const size_t dest_idx = static_cast<size_t>(std::distance(tabs->begin(), targ_it));
+	tabs->insert(targ_it, std::move(moved));
+	return dest_idx != drag_idx;
+}
+
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 
 void sm_settings_apply_defaults(obs_data_t *settings)
@@ -2242,6 +2358,10 @@ void sm_settings_apply_defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "video_crossfade_ms", 0);
 	obs_data_set_default_int(settings, "video_audio_monitoring",
 				 static_cast<int>(sm_audio_monitoring_t::SM_AUDIO_MONITOR_OFF));
+	obs_data_set_default_double(settings, "video_audio_gain_db", 0.0);
+	obs_data_set_default_int(settings, "video_audio_norm_mode",
+				 static_cast<int>(sm_audio_norm_mode_t::SM_AUDIO_NORM_INHERIT));
+	obs_data_set_default_int(settings, "video_audio_fade_out_ms", -1);
 
 	// Browser Layer
 	obs_data_set_default_bool(settings, "browser_enabled", true);
@@ -2323,6 +2443,13 @@ sm_source_settings_t sm_settings_load_from_data(obs_data_t *settings)
 	out.video.crossfade_ms = sm_clamp_crossfade_ms(static_cast<int>(obs_data_get_int(settings, "video_crossfade_ms")));
 	out.video.audio_monitoring =
 		sm_audio_monitoring_from_int(static_cast<int>(obs_data_get_int(settings, "video_audio_monitoring")));
+	out.video.audio_gain_db = sm_clamp_gain_db(obs_data_get_double(settings, "video_audio_gain_db"));
+	out.video.audio_norm_mode =
+		sm_audio_norm_mode_from_int(static_cast<int>(obs_data_get_int(settings, "video_audio_norm_mode")));
+	{
+		const int fo = static_cast<int>(obs_data_get_int(settings, "video_audio_fade_out_ms"));
+		out.video.audio_fade_out_ms = (fo < 0) ? -1 : sm_clamp_fade_out_ms(fo);
+	}
 
 	out.browser.enabled = obs_data_get_bool(settings, "browser_enabled");
 	out.browser.is_local_file = obs_data_get_bool(settings, "browser_is_local_file");
@@ -2414,6 +2541,11 @@ void sm_settings_save_to_data(const sm_source_settings_t &settings, obs_data_t *
 	obs_data_set_int(data, "video_trim_out_ms", settings.video.trim_out_ms);
 	obs_data_set_int(data, "video_crossfade_ms", sm_clamp_crossfade_ms(settings.video.crossfade_ms));
 	obs_data_set_int(data, "video_audio_monitoring", static_cast<int>(settings.video.audio_monitoring));
+	obs_data_set_double(data, "video_audio_gain_db", sm_clamp_gain_db(settings.video.audio_gain_db));
+	obs_data_set_int(data, "video_audio_norm_mode", static_cast<int>(settings.video.audio_norm_mode));
+	obs_data_set_int(data, "video_audio_fade_out_ms",
+			 (settings.video.audio_fade_out_ms < 0) ? -1
+								: sm_clamp_fade_out_ms(settings.video.audio_fade_out_ms));
 
 	obs_data_set_bool(data, "browser_enabled", settings.browser.enabled);
 	obs_data_set_int(data, "browser_overlay_mode", static_cast<int>(settings.browser.overlay_mode));

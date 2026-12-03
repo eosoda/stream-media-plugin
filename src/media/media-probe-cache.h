@@ -26,6 +26,9 @@ struct sm_media_probe_result_t {
 	uint32_t video_width = 0;
 	uint32_t video_height = 0;
 	uint32_t fps_x100 = 0;
+	bool lufs_valid = false;
+	bool lufs_attempted = false;
+	int32_t lufs_x100 = 0;
 	bool thumbnail_attempted = false;
 #if defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
 	QImage thumbnail;
@@ -39,6 +42,9 @@ struct sm_probe_disk_meta_t {
 	uint32_t video_width = 0;
 	uint32_t video_height = 0;
 	uint32_t fps_x100 = 0;
+	bool lufs_valid = false;
+	bool lufs_attempted = false;
+	int32_t lufs_x100 = 0;
 	int cache_ver = 0;
 	int64_t last_access_sec = 0;
 };
@@ -74,6 +80,9 @@ public:
 
 	// Fast non-blocking existence state lookup (returns Pending if not yet probed).
 	sm_probe_state_t cached_state(const std::string &file_path) const;
+
+	// Fast non-blocking cached integrated loudness lookup (returns true if valid measurement exists).
+	bool cached_lufs(const std::string &file_path, double *out_lufs, bool *out_attempted = nullptr) const;
 
 	// Monotonic counter incremented each time a background probe finishes.
 	uint64_t revision() const;

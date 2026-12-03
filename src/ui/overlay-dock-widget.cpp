@@ -20,6 +20,8 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFont>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -31,6 +33,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <sstream>
 
@@ -134,8 +137,7 @@ bool sm_open_overlay_source_editor_dialog(const std::string &overlay_uuid, QWidg
 
 	const std::string chosen_tid = tpl_combo->currentData().toString().toUtf8().constData();
 	const sm_template_data_t updated = editor->collect_data();
-	return sm_overlay_update_config(overlay_uuid, sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE, chosen_tid, snap.url,
-					snap.local_file, true, audio_chk->isChecked(), updated);
+	return sm_overlay_update_config(overlay_uuid, chosen_tid, audio_chk->isChecked(), updated);
 }
 
 sm_overlay_dock_widget_t::sm_overlay_dock_widget_t(QWidget *parent) : QWidget(parent)
@@ -144,44 +146,55 @@ sm_overlay_dock_widget_t::sm_overlay_dock_widget_t(QWidget *parent) : QWidget(pa
 	root->setContentsMargins(8, 8, 8, 8);
 	root->setSpacing(6);
 
-	auto *top_bar = new QHBoxLayout();
-	top_bar->setSpacing(4);
+	auto *top_wrap = new QVBoxLayout();
+	top_wrap->setContentsMargins(0, 0, 0, 0);
+	top_wrap->setSpacing(5);
+
+	auto *top_row_1 = new QHBoxLayout();
+	top_row_1->setSpacing(5);
+
+	auto *top_row_2 = new QHBoxLayout();
+	top_row_2->setSpacing(5);
 
 	scope_scene_btn_ = new QPushButton(sm_ovl_tr("OverlayDockScopeScene"), this);
 	scope_scene_btn_->setCheckable(true);
-	scope_scene_btn_->setFixedHeight(24);
+	scope_scene_btn_->setFixedHeight(28);
 	scope_scene_btn_->setFocusPolicy(Qt::NoFocus);
 	scope_scene_btn_->setCursor(Qt::PointingHandCursor);
 
 	scope_all_btn_ = new QPushButton(sm_ovl_tr("OverlayDockScopeAll"), this);
 	scope_all_btn_->setCheckable(true);
 	scope_all_btn_->setChecked(true);
-	scope_all_btn_->setFixedHeight(24);
+	scope_all_btn_->setFixedHeight(28);
 	scope_all_btn_->setFocusPolicy(Qt::NoFocus);
 	scope_all_btn_->setCursor(Qt::PointingHandCursor);
 
 	new_overlay_btn_ = new QPushButton(sm_ovl_tr("OverlayDockNewBtn"), this);
-	new_overlay_btn_->setFixedHeight(24);
+	new_overlay_btn_->setFixedHeight(28);
 	new_overlay_btn_->setFocusPolicy(Qt::NoFocus);
 	new_overlay_btn_->setCursor(Qt::PointingHandCursor);
 
 	templates_btn_ = new QPushButton(sm_ovl_tr("OverlayDockTemplatesBtn"), this);
-	templates_btn_->setFixedHeight(24);
+	templates_btn_->setFixedHeight(28);
 	templates_btn_->setFocusPolicy(Qt::NoFocus);
 	templates_btn_->setCursor(Qt::PointingHandCursor);
 
 	studio_btn_ = new QPushButton(sm_ovl_tr("OverlayDockStudioBtn"), this);
-	studio_btn_->setFixedHeight(24);
+	studio_btn_->setFixedHeight(28);
 	studio_btn_->setFocusPolicy(Qt::NoFocus);
 	studio_btn_->setCursor(Qt::PointingHandCursor);
 
-	top_bar->addWidget(scope_scene_btn_);
-	top_bar->addWidget(scope_all_btn_);
-	top_bar->addStretch(1);
-	top_bar->addWidget(new_overlay_btn_);
-	top_bar->addWidget(templates_btn_);
-	top_bar->addWidget(studio_btn_);
-	root->addLayout(top_bar);
+	top_row_1->addWidget(scope_scene_btn_);
+	top_row_1->addWidget(scope_all_btn_);
+	top_row_1->addStretch(1);
+	top_row_1->addWidget(new_overlay_btn_);
+
+	top_row_2->addWidget(templates_btn_, 1);
+	top_row_2->addWidget(studio_btn_, 1);
+
+	top_wrap->addLayout(top_row_1);
+	top_wrap->addLayout(top_row_2);
+	root->addLayout(top_wrap);
 
 	scroll_area_ = new QScrollArea(this);
 	scroll_area_->setWidgetResizable(true);
@@ -279,21 +292,40 @@ void sm_overlay_dock_widget_t::request_refresh()
 void sm_overlay_dock_widget_t::refresh_theme()
 {
 	const sm_theme_tokens_t th = sm_theme_from_widget(this);
-	const QString pill_style = make_pill_btn_style(th, 11, 8);
-	if (scope_scene_btn_)
+	const QString pill_style = make_pill_btn_style(th, 11, 10);
+	QFont btn_font = font();
+	btn_font.setPixelSize(11);
+	btn_font.setBold(true);
+	const QFontMetrics fm(btn_font);
+	auto apply_min_fit = [&](QPushButton *btn) {
+		if (!btn)
+			return;
+		btn->setMinimumWidth(fm.horizontalAdvance(btn->text()) + 24);
+	};
+
+	if (scope_scene_btn_) {
 		scope_scene_btn_->setStyleSheet(pill_style);
-	if (scope_all_btn_)
+		apply_min_fit(scope_scene_btn_);
+	}
+	if (scope_all_btn_) {
 		scope_all_btn_->setStyleSheet(pill_style);
-	if (templates_btn_)
+		apply_min_fit(scope_all_btn_);
+	}
+	if (templates_btn_) {
 		templates_btn_->setStyleSheet(pill_style);
-	if (studio_btn_)
+		apply_min_fit(templates_btn_);
+	}
+	if (studio_btn_) {
 		studio_btn_->setStyleSheet(pill_style);
+		apply_min_fit(studio_btn_);
+	}
 	if (new_overlay_btn_) {
 		new_overlay_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; color: #ffffff; "
-				"border-radius: 4px; padding: 0px 8px; min-width: 0px; min-height: 0px; font-size: 11px; font-weight: 700; }"
+				"border-radius: 4px; padding: 0px 10px; min-width: 0px; min-height: 0px; font-size: 11px; font-weight: 700; }"
 				"QPushButton:hover { background-color: %3; }")
 				.arg(sm_qs(th.accent), sm_qs(th.accent), sm_qs(th.accent_hover)));
+		apply_min_fit(new_overlay_btn_);
 	}
 	if (empty_lbl_) {
 		empty_lbl_->setStyleSheet(
@@ -307,6 +339,17 @@ void sm_overlay_dock_widget_t::poll_tick()
 {
 	if (shutting_down_ || modal_depth_ > 0 || !isVisible())
 		return;
+	if (!live_timers_.empty()) {
+		const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+					       std::chrono::system_clock::now().time_since_epoch())
+					       .count();
+		for (const auto &lt : live_timers_) {
+			if (lt.label && lt.state.running) {
+				lt.label->setText(QString::fromUtf8(
+					sm_timer_format_mmss(sm_timer_effective_seconds(lt.state, now_ms)).c_str()));
+			}
+		}
+	}
 	rebuild_cards();
 }
 
@@ -324,14 +367,15 @@ void sm_overlay_dock_widget_t::rebuild_cards()
 									 1000.0))
 					    : 0;
 		sig << s.uuid << ':' << s.source_name << ':' << (s.in_program ? 'P' : (s.in_preview ? 'V' : 'I'))
-		    << ':' << (s.visible ? '1' : '0') << ':' << s.template_id << ':' << rem_sec << ':' << s.revision
-		    << ';';
+		    << ':' << (s.visible ? '1' : '0') << ':' << (s.preview_active ? 'R' : '0') << ':'
+		    << s.template_id << ':' << rem_sec << ':' << s.revision << ';';
 	}
 	const std::string next_sig = sig.str();
 	if (next_sig == last_render_sig_)
 		return;
 	last_render_sig_ = next_sig;
 
+	live_timers_.clear();
 	while (QLayoutItem *it = cards_layout_->takeAt(0)) {
 		if (QWidget *w = it->widget())
 			w->deleteLater();
@@ -471,6 +515,30 @@ void sm_overlay_dock_widget_t::rebuild_cards()
 			col->addWidget(tpl_lbl);
 		}
 
+		if (s.preview_active) {
+			auto *prv_bar = new QHBoxLayout();
+			prv_bar->setContentsMargins(0, 0, 0, 0);
+			prv_bar->setSpacing(6);
+			auto *prv_lbl = new QLabel(sm_ovl_tr("OverlayDockPreviewActiveBadge"), card);
+			prv_lbl->setStyleSheet(
+				QString("border: none; border-radius: 3px; padding: 2px 6px; font-size: 10px; font-weight: 700; "
+					"background-color: %1; color: %2;")
+					.arg(sm_qs(th.amber_bg), sm_qs(th.amber_text)));
+			prv_bar->addWidget(prv_lbl, 1);
+			auto *clr_prv_btn = new QPushButton(sm_ovl_tr("OverlayDockClearPreviewBtn"), card);
+			clr_prv_btn->setFixedHeight(20);
+			clr_prv_btn->setFocusPolicy(Qt::NoFocus);
+			clr_prv_btn->setCursor(Qt::PointingHandCursor);
+			clr_prv_btn->setStyleSheet(
+				QString("QPushButton { background-color: %1; border: 1px solid %2; color: %3; "
+					"border-radius: 3px; padding: 0px 6px; min-width: 0px; min-height: 0px; font-size: 10px; font-weight: 600; }")
+					.arg(sm_qs(th.surface_pill), sm_qs(th.border), sm_qs(th.text_primary)));
+			QObject::connect(clr_prv_btn, &QPushButton::clicked,
+					 [u = s.uuid]() { sm_overlay_clear_preview(u); });
+			prv_bar->addWidget(clr_prv_btn);
+			col->addLayout(prv_bar);
+		}
+
 		// Render slot buttons
 		std::vector<std::string> ordered_keys;
 		if (tpl_def) {
@@ -553,6 +621,161 @@ void sm_overlay_dock_widget_t::rebuild_cards()
 			if (cur_row)
 				cur_row->addStretch(1);
 			col->addWidget(flow_holder);
+
+			// Quick live scoreboard (+1 / -1) and timer (Play / Pause / Reset) widget controls
+			if (sdef && !sdata->entries.empty()) {
+				const sm_template_entry_t *active_entry = nullptr;
+				if (!sdata->active_entry_id.empty()) {
+					for (const auto &cand : sdata->entries) {
+						if (cand.id == sdata->active_entry_id) {
+							active_entry = &cand;
+							break;
+						}
+					}
+				}
+				if (!active_entry)
+					active_entry = &sdata->entries.front();
+
+				std::vector<const sm_template_subfield_def_t *> widget_fields;
+				for (const auto &sf : sdef->subfields) {
+					if (sf.type == sm_template_field_type_t::Counter ||
+					    sf.type == sm_template_field_type_t::Timer) {
+						widget_fields.push_back(&sf);
+					}
+				}
+				if (!widget_fields.empty() && active_entry) {
+					auto *w_bar = new QFrame(card);
+					w_bar->setStyleSheet(
+						QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 5px; }")
+							.arg(sm_qs(th.surface_card_alt), sm_qs(th.border_subtle)));
+					auto *w_lay = new QHBoxLayout(w_bar);
+					w_lay->setContentsMargins(6, 4, 6, 4);
+					w_lay->setSpacing(6);
+
+					const QString sq_btn_style =
+						QString("QPushButton { background-color: %1; border: 1px solid %2; color: %3; "
+							"border-radius: 3px; padding: 0px; min-width: 0px; min-height: 0px; font-size: 11px; font-weight: 700; }"
+							"QPushButton:hover { border-color: %4; background-color: %5; }")
+							.arg(sm_qs(th.surface_pill), sm_qs(th.border),
+							     sm_qs(th.text_primary), sm_qs(th.accent),
+							     sm_qs(th.prv_soft_bg));
+
+					const int64_t now_ms =
+						std::chrono::duration_cast<std::chrono::milliseconds>(
+							std::chrono::system_clock::now().time_since_epoch())
+							.count();
+
+					for (const auto *sf : widget_fields) {
+						if (sf->type == sm_template_field_type_t::Counter) {
+							std::string lbl_str = sf->label.empty() ? sf->key : sf->label;
+							if (sf->key == "ptsA") {
+								const std::string t =
+									sm_template_entry_get_value(*active_entry, "timeA");
+								if (!t.empty())
+									lbl_str = t;
+							} else if (sf->key == "ptsB") {
+								const std::string t =
+									sm_template_entry_get_value(*active_entry, "timeB");
+								if (!t.empty())
+									lbl_str = t;
+							}
+							const std::string raw_val = sm_template_entry_get_value(
+								*active_entry, sf->key, "0");
+
+							auto *clbl = new QLabel(
+								QString::fromUtf8(lbl_str.c_str()), w_bar);
+							clbl->setStyleSheet(
+								QString("border: none; background: transparent; color: %1; font-size: 10px; font-weight: 700;")
+									.arg(sm_qs(th.text_secondary)));
+							w_lay->addWidget(clbl);
+
+							auto *dec_btn = new QPushButton("-", w_bar);
+							dec_btn->setFixedSize(20, 20);
+							dec_btn->setFocusPolicy(Qt::NoFocus);
+							dec_btn->setCursor(Qt::PointingHandCursor);
+							dec_btn->setStyleSheet(sq_btn_style);
+							QObject::connect(
+								dec_btn, &QPushButton::clicked,
+								[u = s.uuid, skey, eid = active_entry->id,
+								 fk = sf->key]() {
+									sm_overlay_adjust_counter(u, skey, eid, fk, -1);
+								});
+							w_lay->addWidget(dec_btn);
+
+							auto *val_lbl = new QLabel(
+								QString::fromUtf8(raw_val.empty() ? "0" : raw_val.c_str()),
+								w_bar);
+							val_lbl->setStyleSheet(
+								QString("border: none; background: transparent; color: %1; font-size: 12px; font-weight: 800; "
+									"font-family: \"Cascadia Mono\", \"Consolas\", monospace; min-width: 16px;")
+									.arg(sm_qs(th.text_primary)));
+							val_lbl->setAlignment(Qt::AlignCenter);
+							w_lay->addWidget(val_lbl);
+
+							auto *inc_btn = new QPushButton("+", w_bar);
+							inc_btn->setFixedSize(20, 20);
+							inc_btn->setFocusPolicy(Qt::NoFocus);
+							inc_btn->setCursor(Qt::PointingHandCursor);
+							inc_btn->setStyleSheet(sq_btn_style);
+							QObject::connect(
+								inc_btn, &QPushButton::clicked,
+								[u = s.uuid, skey, eid = active_entry->id,
+								 fk = sf->key]() {
+									sm_overlay_adjust_counter(u, skey, eid, fk, 1);
+								});
+							w_lay->addWidget(inc_btn);
+						} else if (sf->type == sm_template_field_type_t::Timer) {
+							const sm_timer_state_t st = sm_timer_state_parse(
+								sm_template_entry_get_value(*active_entry, sf->key,
+											    sf->default_value));
+							const std::string disp = sm_timer_format_mmss(
+								sm_timer_effective_seconds(st, now_ms));
+
+							auto *tlbl = new QLabel(QString::fromUtf8(disp.c_str()), w_bar);
+							tlbl->setStyleSheet(
+								QString("border: none; border-radius: 3px; padding: 1px 5px; font-size: 11px; font-weight: 700; "
+									"font-family: \"Cascadia Mono\", \"Consolas\", monospace; background-color: %1; color: %2;")
+									.arg(st.running ? sm_qs(th.pgm)
+											: sm_qs(th.surface_pill),
+									     st.running ? QString("#ffffff")
+											: sm_qs(th.text_primary)));
+							w_lay->addWidget(tlbl);
+							live_timers_.push_back({tlbl, st});
+
+							auto *tog_btn = new QPushButton(
+								QString::fromUtf8(st.running ? "⏸" : "▶"), w_bar);
+							tog_btn->setFixedSize(20, 20);
+							tog_btn->setFocusPolicy(Qt::NoFocus);
+							tog_btn->setCursor(Qt::PointingHandCursor);
+							tog_btn->setStyleSheet(sq_btn_style);
+							QObject::connect(
+								tog_btn, &QPushButton::clicked,
+								[u = s.uuid, skey, eid = active_entry->id,
+								 fk = sf->key]() {
+									sm_overlay_control_timer(u, skey, eid, fk,
+												 "toggle");
+								});
+							w_lay->addWidget(tog_btn);
+
+							auto *rst_btn = new QPushButton(QString::fromUtf8("↺"), w_bar);
+							rst_btn->setFixedSize(20, 20);
+							rst_btn->setFocusPolicy(Qt::NoFocus);
+							rst_btn->setCursor(Qt::PointingHandCursor);
+							rst_btn->setStyleSheet(sq_btn_style);
+							QObject::connect(
+								rst_btn, &QPushButton::clicked,
+								[u = s.uuid, skey, eid = active_entry->id,
+								 fk = sf->key]() {
+									sm_overlay_control_timer(u, skey, eid, fk,
+												 "reset", 0);
+								});
+							w_lay->addWidget(rst_btn);
+						}
+					}
+					w_lay->addStretch(1);
+					col->addWidget(w_bar);
+				}
+			}
 		}
 
 		if (!any_entries) {

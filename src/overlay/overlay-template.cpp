@@ -1120,6 +1120,10 @@ sm_template_field_type_t sm_template_field_type_from_string(const std::string &v
 		return sm_template_field_type_t::Bool;
 	if (low == "select" || low == "enum" || low == "list")
 		return sm_template_field_type_t::Select;
+	if (low == "counter" || low == "score" || low == "number" || low == "int")
+		return sm_template_field_type_t::Counter;
+	if (low == "timer" || low == "stopwatch" || low == "countdown" || low == "clock")
+		return sm_template_field_type_t::Timer;
 	return sm_template_field_type_t::Text;
 }
 
@@ -1134,6 +1138,10 @@ const char *sm_template_field_type_to_string(sm_template_field_type_t type)
 		return "bool";
 	case sm_template_field_type_t::Select:
 		return "select";
+	case sm_template_field_type_t::Counter:
+		return "counter";
+	case sm_template_field_type_t::Timer:
+		return "timer";
 	case sm_template_field_type_t::Text:
 	default:
 		return "text";
@@ -1277,6 +1285,9 @@ std::vector<sm_overlay_template_def_t> sm_template_discover_builtins(const std::
 	for (const auto &entry : std::filesystem::directory_iterator(dir, ec)) {
 		if (!entry.is_regular_file(ec))
 			continue;
+		const std::string fname = to_lower_ascii(path_to_utf8(entry.path().filename()));
+		if (fname.rfind("_live_preview_", 0) == 0)
+			continue;
 		const std::string ext = to_lower_ascii(path_to_utf8(entry.path().extension()));
 		if (ext == ".html" || ext == ".htm")
 			html_files.push_back(entry.path());
@@ -1418,7 +1429,8 @@ std::string sm_template_format_entry_label(const sm_template_slot_def_t *slot_de
 	std::string joined;
 	if (slot_def && !slot_def->subfields.empty()) {
 		for (const auto &sf : slot_def->subfields) {
-			if (sf.type == sm_template_field_type_t::Color || sf.type == sm_template_field_type_t::Bool)
+			if (sf.type == sm_template_field_type_t::Color || sf.type == sm_template_field_type_t::Bool ||
+			    sf.type == sm_template_field_type_t::Timer)
 				continue;
 			const std::string val = trim_ascii(sm_template_entry_get_value(entry, sf.key));
 			if (val.empty())
@@ -1852,6 +1864,213 @@ bool sm_template_clear_slots(sm_template_data_t *data, const std::string &option
 		}
 	}
 	return changed;
+}
+
+sm_timer_state_t sm_timer_state_parse(const std::string &raw)
+{
+	sm_timer_state_t st;
+	const std::string s = trim_ascii(raw);
+	if (s.empty())
+		return st;
+
+	if (s.find('|') != std::string::npos) {
+		std::vector<std::string> parts;
+		size_t start = 0;
+		while (start <= s.size()) {
+			const size_t bar = s.find('|', start);
+			if (bar == std::string::npos) {
+				parts.push_back(trim_ascii(s.substr(start)));
+				break;
+			}
+			parts.push_back(trim_ascii(s.substr(start, bar - start)));
+			start = bar + 1;
+		}
+		try {
+			if (!parts.empty() && !parts[0].empty())
+				st.base_sec = std::clamp(std::stoi(parts[0]), 0, 359999);
+		} catch (...) {
+		}
+		if (parts.size() >= 2)
+			st.running = (parts[1] == "1" || to_lower_ascii(parts[1]) == "true");
+		if (parts.size() >= 3)
+			st.count_down = (to_lower_ascii(parts[2]) == "down");
+		try {
+			if (parts.size() >= 4 && !parts[3].empty())
+				st.started_epoch_ms = std::max<int64_t>(0, std::stoll(parts[3]));
+		} catch (...) {
+		}
+		return st;
+	}
+
+	const size_t colon = s.find(':');
+	if (colon != std::string::npos) {
+		try {
+			const int m = std::max(0, std::stoi(s.substr(0, colon)));
+			const int sec = std::clamp(std::stoi(s.substr(colon + 1)), 0, 59);
+			st.base_sec = std::clamp(m * 60 + sec, 0, 359999);
+		} catch (...) {
+		}
+		return st;
+	}
+
+	try {
+		st.base_sec = std::clamp(std::stoi(s), 0, 359999);
+	} catch (...) {
+	}
+	return st;
+}
+
+std::string sm_timer_state_format(const sm_timer_state_t &st)
+{
+	const int sec = std::clamp(st.base_sec, 0, 359999);
+	const int64_t started = st.running ? std::max<int64_t>(0, st.started_epoch_ms) : 0;
+	return std::to_string(sec) + "|" + (st.running ? "1" : "0") + "|" + (st.count_down ? "down" : "up") + "|" +
+	       std::to_string(started);
+}
+
+int sm_timer_effective_seconds(const sm_timer_state_t &st, int64_t now_epoch_ms)
+{
+	if (!st.running || st.started_epoch_ms <= 0 || now_epoch_ms <= st.started_epoch_ms)
+		return std::clamp(st.base_sec, 0, 359999);
+	const int64_t elapsed_sec = (now_epoch_ms - st.started_epoch_ms) / 1000LL;
+	if (st.count_down)
+		return static_cast<int>(std::max<int64_t>(0, static_cast<int64_t>(st.base_sec) - elapsed_sec));
+	return static_cast<int>(std::min<int64_t>(359999, static_cast<int64_t>(st.base_sec) + elapsed_sec));
+}
+
+std::string sm_timer_format_mmss(int total_seconds)
+{
+	const int s = std::clamp(total_seconds, 0, 359999);
+	const int hrs = s / 3600;
+	const int mins = (s % 3600) / 60;
+	const int secs = s % 60;
+	char buf[32]{};
+	if (hrs > 0)
+		std::snprintf(buf, sizeof(buf), "%d:%02d:%02d", hrs, mins, secs);
+	else
+		std::snprintf(buf, sizeof(buf), "%02d:%02d", mins, secs);
+	return std::string(buf);
+}
+
+namespace {
+sm_template_entry_t *resolve_widget_target_entry(sm_template_data_t *data, const std::string &slot_key,
+						 const std::string &entry_id, const std::string &field_key)
+{
+	if (!data || field_key.empty())
+		return nullptr;
+	sm_template_slot_data_t *slot = slot_key.empty() ? nullptr : find_slot_mut(data, slot_key);
+	if (!slot) {
+		for (auto &cand : data->slot_list) {
+			if (cand.entries.empty())
+				continue;
+			const sm_template_entry_t *e = cand.active_entry_id.empty()
+							       ? &cand.entries.front()
+							       : find_entry_const(cand, cand.active_entry_id);
+			if (!e)
+				e = &cand.entries.front();
+			for (const auto &kv : e->values) {
+				if (kv.first == field_key) {
+					slot = &cand;
+					break;
+				}
+			}
+			if (slot)
+				break;
+		}
+	}
+	if (!slot || slot->entries.empty())
+		return nullptr;
+	if (!entry_id.empty()) {
+		if (sm_template_entry_t *exact = find_entry_mut(*slot, entry_id))
+			return exact;
+	}
+	if (!slot->active_entry_id.empty()) {
+		if (sm_template_entry_t *act = find_entry_mut(*slot, slot->active_entry_id))
+			return act;
+	}
+	return &slot->entries.front();
+}
+} // namespace
+
+bool sm_template_adjust_counter(sm_template_data_t *data, const std::string &slot_key, const std::string &entry_id,
+				  const std::string &field_key, int delta, int min_val, int max_val, int *out_new_value)
+{
+	sm_template_entry_t *entry = resolve_widget_target_entry(data, slot_key, entry_id, field_key);
+	if (!entry)
+		return false;
+	int cur = 0;
+	const std::string raw = trim_ascii(sm_template_entry_get_value(*entry, field_key, "0"));
+	if (!raw.empty()) {
+		try {
+			cur = std::stoi(raw);
+		} catch (...) {
+			cur = 0;
+		}
+	}
+	const int lo = std::min(min_val, max_val);
+	const int hi = std::max(min_val, max_val);
+	const int next_val = std::clamp(cur + delta, lo, hi);
+	sm_template_entry_set_value(entry, field_key, std::to_string(next_val));
+	if (out_new_value)
+		*out_new_value = next_val;
+	return true;
+}
+
+bool sm_template_control_timer(sm_template_data_t *data, const std::string &slot_key, const std::string &entry_id,
+				 const std::string &field_key, const std::string &action, int64_t now_epoch_ms,
+				 int seconds_arg, const std::string &direction_arg, std::string *out_new_raw)
+{
+	sm_template_entry_t *entry = resolve_widget_target_entry(data, slot_key, entry_id, field_key);
+	if (!entry)
+		return false;
+	sm_timer_state_t st = sm_timer_state_parse(sm_template_entry_get_value(*entry, field_key, "0|0|up|0"));
+	const std::string dir_low = to_lower_ascii(trim_ascii(direction_arg));
+	if (dir_low == "down")
+		st.count_down = true;
+	else if (dir_low == "up")
+		st.count_down = false;
+
+	const std::string act = to_lower_ascii(trim_ascii(action));
+	if (act == "start") {
+		if (!st.running) {
+			st.started_epoch_ms = now_epoch_ms;
+			st.running = true;
+		}
+	} else if (act == "pause" || act == "stop") {
+		st.base_sec = sm_timer_effective_seconds(st, now_epoch_ms);
+		st.running = false;
+		st.started_epoch_ms = 0;
+	} else if (act == "toggle") {
+		if (st.running) {
+			st.base_sec = sm_timer_effective_seconds(st, now_epoch_ms);
+			st.running = false;
+			st.started_epoch_ms = 0;
+		} else {
+			st.started_epoch_ms = now_epoch_ms;
+			st.running = true;
+		}
+	} else if (act == "reset") {
+		st.running = false;
+		st.started_epoch_ms = 0;
+		st.base_sec = std::clamp(seconds_arg, 0, 359999);
+	} else if (act == "set") {
+		st.base_sec = std::clamp(seconds_arg, 0, 359999);
+		if (st.running)
+			st.started_epoch_ms = now_epoch_ms;
+	} else if (act == "add") {
+		const int eff = sm_timer_effective_seconds(st, now_epoch_ms);
+		st.base_sec = std::clamp(eff + seconds_arg, 0, 359999);
+		if (st.running)
+			st.started_epoch_ms = now_epoch_ms;
+	} else {
+		return false;
+	}
+
+	const std::string formatted = sm_timer_state_format(st);
+	sm_template_entry_set_value(entry, field_key, formatted);
+	if (out_new_raw)
+		*out_new_raw = formatted;
+	return true;
 }
 
 std::vector<std::pair<std::string, std::string>>

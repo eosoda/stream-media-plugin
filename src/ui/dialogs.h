@@ -61,6 +61,7 @@ private:
 	bool is_current_file_image() const;
 	int64_t current_still_duration_ms() const;
 	void update_media_type_ui();
+	void update_audio_lufs_label();
 	void update_effective_duration_label();
 	sm_item_edit_validation_t update_live_validation();
 	void restore_item_defaults();
@@ -101,6 +102,11 @@ private:
 	QLabel *still_row_label_ = nullptr;
 	QWidget *still_row_widget_ = nullptr;
 	QDoubleSpinBox *still_dur_spin_ = nullptr;
+	QGroupBox *audio_group_ = nullptr;
+	QDoubleSpinBox *audio_gain_spin_ = nullptr;
+	QComboBox *audio_norm_combo_ = nullptr;
+	QLabel *audio_lufs_status_lbl_ = nullptr;
+	QSpinBox *audio_fade_out_spin_ = nullptr;
 	QButtonGroup *color_group_ = nullptr;
 	QLineEdit *note_edit_ = nullptr;
 	QCheckBox *loop_check_ = nullptr;
@@ -309,6 +315,10 @@ private:
 	QCheckBox *anti_pop_check_ = nullptr;
 	QSpinBox *anti_pop_spin_ = nullptr;
 	QCheckBox *forward_browser_audio_check_ = nullptr;
+	QCheckBox *audio_norm_check_ = nullptr;
+	QComboBox *audio_target_lufs_combo_ = nullptr;
+	QDoubleSpinBox *audio_max_gain_spin_ = nullptr;
+	QSpinBox *audio_fade_out_spin_ = nullptr;
 
 	QComboBox *density_combo_ = nullptr;
 	QCheckBox *chk_show_player_ = nullptr;

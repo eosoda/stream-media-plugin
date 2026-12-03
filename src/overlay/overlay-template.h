@@ -40,6 +40,8 @@ enum class sm_template_field_type_t : int {
 	ImageUrl = 2,
 	Bool = 3,
 	Select = 4,
+	Counter = 5,
+	Timer = 6,
 };
 
 struct sm_template_subfield_def_t {
@@ -163,6 +165,27 @@ bool sm_template_arm_entry(sm_template_data_t *data, const std::string &slot_key
 			   bool respect_links);
 bool sm_template_show_armed_or_first(sm_template_data_t *data, bool respect_links);
 bool sm_template_clear_slots(sm_template_data_t *data, const std::string &optional_slot_key = "");
+
+// Live interactive widget state helpers (Scoreboard Counter & Live Timer)
+struct sm_timer_state_t {
+	int base_sec = 0;
+	bool running = false;
+	bool count_down = false;
+	int64_t started_epoch_ms = 0;
+};
+
+sm_timer_state_t sm_timer_state_parse(const std::string &raw);
+std::string sm_timer_state_format(const sm_timer_state_t &st);
+int sm_timer_effective_seconds(const sm_timer_state_t &st, int64_t now_epoch_ms);
+std::string sm_timer_format_mmss(int total_seconds);
+
+bool sm_template_adjust_counter(sm_template_data_t *data, const std::string &slot_key, const std::string &entry_id,
+				  const std::string &field_key, int delta, int min_val = 0, int max_val = 9999,
+				  int *out_new_value = nullptr);
+bool sm_template_control_timer(sm_template_data_t *data, const std::string &slot_key, const std::string &entry_id,
+				 const std::string &field_key, const std::string &action, int64_t now_epoch_ms,
+				 int seconds_arg = 0, const std::string &direction_arg = "",
+				 std::string *out_new_raw = nullptr);
 
 // Inheritance resolvers (Item -> Source -> Template Manifest)
 std::vector<std::pair<std::string, std::string>>

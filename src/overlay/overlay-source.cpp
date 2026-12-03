@@ -8,12 +8,17 @@ Copyright (C) 2026 StreamMedia Contributors
 #include "canvas/canvas-manager.h"
 #include "plugin-support.h"
 #include "stream-media.h"
+#include "websocket/websocket-api.h"
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -152,6 +157,13 @@ public:
 			std::lock_guard<std::mutex> lock(g_overlay_map_mutex);
 			g_overlay_map.erase(instance_uuid_);
 		}
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			preview_active_ = false;
+			sm_overlay_remove_preview_file(preview_file_path_);
+			preview_file_path_.clear();
+			preview_event_payload_.clear();
+		}
 		browser_.set_on_state_changed({});
 		browser_.shutdown();
 		schedule_overlay_ui_refresh();
@@ -193,15 +205,13 @@ public:
 			return;
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
-			browser_cfg_.overlay_mode = sm_overlay_mode_from_int(
-				static_cast<int>(obs_data_get_int(settings, "overlay_mode")));
+			browser_cfg_.overlay_mode = sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE;
 			const char *tid = obs_data_get_string(settings, "template_id");
-			browser_cfg_.template_id = tid ? tid : "";
-			browser_cfg_.is_local_file = obs_data_get_bool(settings, "is_local_file");
-			const char *u = obs_data_get_string(settings, "url");
-			browser_cfg_.url = u ? u : "";
-			const char *lf = obs_data_get_string(settings, "local_file");
-			browser_cfg_.local_file = lf ? lf : "";
+			browser_cfg_.template_id =
+				(tid && tid[0]) ? std::string(tid) : std::string(SM_BUILTIN_NEWS_GC_TEMPLATE_ID);
+			browser_cfg_.is_local_file = true;
+			browser_cfg_.url.clear();
+			browser_cfg_.local_file.clear();
 			browser_cfg_.audio_enabled = obs_data_get_bool(settings, "audio_enabled");
 			browser_cfg_.visible = obs_data_get_bool(settings, "visible");
 			browser_cfg_.enabled = true;
@@ -308,7 +318,7 @@ public:
 		bool vis = false;
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
-			vis = browser_cfg_.visible;
+			vis = preview_active_ || browser_cfg_.visible;
 		}
 		if (!vis)
 			return;
@@ -347,6 +357,7 @@ public:
 		snap.url = browser_cfg_.url;
 		snap.local_file = browser_cfg_.local_file;
 		snap.audio_enabled = browser_cfg_.audio_enabled;
+		snap.preview_active = preview_active_;
 		snap.template_data = browser_cfg_.template_data;
 		snap.has_visible_slot = sm_template_data_has_visible_slot(browser_cfg_.template_data);
 		snap.auto_hide_remaining_ms = auto_hide_ms_ > 0.0 ? static_cast<int64_t>(auto_hide_ms_) : 0;
@@ -380,6 +391,7 @@ public:
 		apply_browser_state(false);
 		sync_to_obs_data();
 		schedule_overlay_ui_refresh();
+		sm_websocket_emit_overlay_sources_changed(instance_uuid_, source_name(), "click_entry");
 		return true;
 	}
 
@@ -393,6 +405,7 @@ public:
 		dispatch_template_event(false);
 		sync_to_obs_data();
 		schedule_overlay_ui_refresh();
+		sm_websocket_emit_overlay_sources_changed(instance_uuid_, source_name(), "links_toggled");
 		return true;
 	}
 
@@ -409,6 +422,7 @@ public:
 		dispatch_template_event(false);
 		sync_to_obs_data();
 		schedule_overlay_ui_refresh();
+		sm_websocket_emit_overlay_sources_changed(instance_uuid_, source_name(), "visibility");
 		return true;
 	}
 
@@ -423,6 +437,7 @@ public:
 		dispatch_template_event(false);
 		sync_to_obs_data();
 		schedule_overlay_ui_refresh();
+		sm_websocket_emit_overlay_sources_changed(instance_uuid_, source_name(), "clear");
 		return true;
 	}
 
@@ -449,17 +464,16 @@ public:
 		return true;
 	}
 
-	bool update_config(sm_overlay_mode_t mode, const std::string &template_id, const std::string &url,
-			   const std::string &local_file, bool is_local_file, bool audio_enabled,
-			   const sm_template_data_t &data)
+	bool update_config(const std::string &template_id, bool audio_enabled, const sm_template_data_t &data)
 	{
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
-			browser_cfg_.overlay_mode = mode;
-			browser_cfg_.template_id = template_id;
-			browser_cfg_.url = url;
-			browser_cfg_.local_file = local_file;
-			browser_cfg_.is_local_file = is_local_file;
+			browser_cfg_.overlay_mode = sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE;
+			browser_cfg_.template_id =
+				template_id.empty() ? std::string(SM_BUILTIN_NEWS_GC_TEMPLATE_ID) : template_id;
+			browser_cfg_.url.clear();
+			browser_cfg_.local_file.clear();
+			browser_cfg_.is_local_file = true;
 			browser_cfg_.audio_enabled = audio_enabled;
 			browser_cfg_.template_data = data;
 			++revision_;
@@ -556,6 +570,115 @@ public:
 		dispatch_template_event(false);
 		sync_to_obs_data();
 		schedule_overlay_ui_refresh();
+		sm_websocket_emit_overlay_sources_changed(instance_uuid_, source_name(), "delete_entry");
+		return true;
+	}
+
+	bool adjust_counter(const std::string &slot_key, const std::string &entry_id, const std::string &field_key,
+			    int delta, int *out_new_value)
+	{
+		bool changed = false;
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			changed = sm_template_adjust_counter(&browser_cfg_.template_data, slot_key, entry_id,
+							     field_key, delta, 0, 9999, out_new_value);
+			if (changed)
+				++revision_;
+		}
+		if (!changed)
+			return false;
+		dispatch_template_event(false);
+		sync_to_obs_data();
+		schedule_overlay_ui_refresh();
+		sm_websocket_emit_overlay_sources_changed(instance_uuid_, source_name(), "counter");
+		return true;
+	}
+
+	bool control_timer(const std::string &slot_key, const std::string &entry_id, const std::string &field_key,
+			   const std::string &action, int seconds_arg, const std::string &direction_arg,
+			   std::string *out_new_raw)
+	{
+		const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+					       std::chrono::system_clock::now().time_since_epoch())
+					       .count();
+		bool changed = false;
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			changed = sm_template_control_timer(&browser_cfg_.template_data, slot_key, entry_id,
+							    field_key, action, now_ms, seconds_arg, direction_arg,
+							    out_new_raw);
+			if (changed)
+				++revision_;
+		}
+		if (!changed)
+			return false;
+		dispatch_template_event(false);
+		sync_to_obs_data();
+		schedule_overlay_ui_refresh();
+		sm_websocket_emit_overlay_sources_changed(instance_uuid_, source_name(), "timer");
+		return true;
+	}
+
+	bool start_preview(const std::string &html_content, const std::string &event_payload_json,
+			   std::string *out_error)
+	{
+		const std::string dir = sm_get_user_templates_dir_utf8();
+		std::string preview_path;
+		if (!sm_overlay_write_preview_file(dir, instance_uuid_, html_content, &preview_path, out_error))
+			return false;
+
+		sm_browser_settings_t bs;
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			preview_active_ = true;
+			preview_file_path_ = preview_path;
+			preview_event_payload_ = event_payload_json;
+			bs = browser_cfg_;
+			bs.enabled = true;
+			bs.overlay_mode = sm_overlay_mode_t::SM_OVERLAY_MODE_BROWSER;
+			bs.is_local_file = true;
+			bs.local_file = preview_path;
+			bs.visible = true;
+			++revision_;
+		}
+
+		const uint64_t gen_before = browser_.content_generation();
+		browser_.apply_settings(bs);
+		browser_.set_visible(true);
+		browser_.sync_canvas_size(canvas_.width(), canvas_.height());
+		if (gen_before == browser_.content_generation() && !event_payload_json.empty())
+			browser_.dispatch_js_event("streammedia:template", event_payload_json);
+		if (!event_payload_json.empty()) {
+			std::lock_guard<std::mutex> lock(mutex_);
+			pending_replay_payload_ = event_payload_json;
+			replay_1_ms_ = 250.0;
+			replay_2_ms_ = 800.0;
+			replay_3_ms_ = 1500.0;
+		}
+		schedule_overlay_ui_refresh();
+		sm_websocket_emit_overlay_sources_changed(instance_uuid_, source_name(), "preview_started");
+		return true;
+	}
+
+	bool clear_preview()
+	{
+		bool was_active = false;
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			was_active = preview_active_;
+			preview_active_ = false;
+			sm_overlay_remove_preview_file(preview_file_path_);
+			preview_file_path_.clear();
+			preview_event_payload_.clear();
+			pending_replay_payload_.clear();
+			if (was_active)
+				++revision_;
+		}
+		if (was_active) {
+			apply_browser_state(true);
+			schedule_overlay_ui_refresh();
+			sm_websocket_emit_overlay_sources_changed(instance_uuid_, source_name(), "preview_cleared");
+		}
 		return true;
 	}
 
@@ -567,16 +690,13 @@ private:
 			instance_uuid_ = (u && u[0]) ? std::string(u) : sm_generate_uuid();
 			obs_data_set_string(settings, "instance_uuid", instance_uuid_.c_str());
 
-			browser_cfg_.overlay_mode = sm_overlay_mode_from_int(
-				static_cast<int>(obs_data_get_int(settings, "overlay_mode")));
+			browser_cfg_.overlay_mode = sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE;
 			const char *tid = obs_data_get_string(settings, "template_id");
 			browser_cfg_.template_id = (tid && tid[0]) ? std::string(tid)
 								   : std::string(SM_BUILTIN_NEWS_GC_TEMPLATE_ID);
-			browser_cfg_.is_local_file = obs_data_get_bool(settings, "is_local_file");
-			const char *url = obs_data_get_string(settings, "url");
-			browser_cfg_.url = url ? url : "";
-			const char *lf = obs_data_get_string(settings, "local_file");
-			browser_cfg_.local_file = lf ? lf : "";
+			browser_cfg_.is_local_file = true;
+			browser_cfg_.url.clear();
+			browser_cfg_.local_file.clear();
 			browser_cfg_.audio_enabled = obs_data_get_bool(settings, "audio_enabled");
 			browser_cfg_.visible = obs_data_get_bool(settings, "visible");
 			if (const char *td_json = obs_data_get_string(settings, "template_data_json");
@@ -604,11 +724,7 @@ private:
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
 			obs_data_set_string(s, "instance_uuid", instance_uuid_.c_str());
-			obs_data_set_int(s, "overlay_mode", static_cast<int>(browser_cfg_.overlay_mode));
 			obs_data_set_string(s, "template_id", browser_cfg_.template_id.c_str());
-			obs_data_set_bool(s, "is_local_file", browser_cfg_.is_local_file);
-			obs_data_set_string(s, "url", browser_cfg_.url.c_str());
-			obs_data_set_string(s, "local_file", browser_cfg_.local_file.c_str());
 			obs_data_set_bool(s, "audio_enabled", browser_cfg_.audio_enabled);
 			obs_data_set_bool(s, "visible", browser_cfg_.visible);
 			const std::string td_json = sm_template_data_to_json(browser_cfg_.template_data);
@@ -621,11 +737,17 @@ private:
 	{
 		const auto reg = sm_get_all_overlay_templates();
 		sm_browser_settings_t bs;
+		bool in_preview = false;
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
-			materialize_overlay_browser(&browser_cfg_, reg);
-			bs = browser_cfg_;
+			in_preview = preview_active_;
+			if (!in_preview) {
+				materialize_overlay_browser(&browser_cfg_, reg);
+				bs = browser_cfg_;
+			}
 		}
+		if (in_preview)
+			return;
 		const uint64_t gen_before = browser_.content_generation();
 		browser_.apply_settings(bs);
 		browser_.sync_canvas_size(canvas_.width(), canvas_.height());
@@ -638,15 +760,20 @@ private:
 		std::string payload;
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
-			if (browser_cfg_.overlay_mode != sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE)
-				return;
-			const auto *tpl = sm_template_find_by_id(reg, browser_cfg_.template_id);
-			const auto opts = sm_template_resolve_options(tpl, &browser_cfg_.template_data, nullptr);
-			++template_event_rev_;
-			payload = sm_template_build_js_event_json(
-				template_event_rev_, browser_cfg_.template_id, "", browser_cfg_.visible,
-				in_program_.load(std::memory_order_relaxed), tpl, browser_cfg_.template_data, opts);
-			if (schedule_replay) {
+			if (preview_active_) {
+				payload = preview_event_payload_;
+			} else {
+				if (browser_cfg_.overlay_mode != sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE)
+					return;
+				const auto *tpl = sm_template_find_by_id(reg, browser_cfg_.template_id);
+				const auto opts = sm_template_resolve_options(tpl, &browser_cfg_.template_data, nullptr);
+				++template_event_rev_;
+				payload = sm_template_build_js_event_json(
+					template_event_rev_, browser_cfg_.template_id, "", browser_cfg_.visible,
+					in_program_.load(std::memory_order_relaxed), tpl, browser_cfg_.template_data,
+					opts);
+			}
+			if (schedule_replay && !payload.empty()) {
 				pending_replay_payload_ = payload;
 				replay_1_ms_ = 250.0;
 				replay_2_ms_ = 800.0;
@@ -672,6 +799,9 @@ private:
 	double replay_2_ms_ = 0.0;
 	double replay_3_ms_ = 0.0;
 	double auto_hide_ms_ = 0.0;
+	bool preview_active_ = false;
+	std::string preview_file_path_;
+	std::string preview_event_payload_;
 };
 
 sm_overlay_lease_t acquire_overlay_lease(const std::string &uuid)
@@ -716,11 +846,7 @@ void sm_ovl_update(void *data, obs_data_t *settings)
 
 void sm_ovl_defaults(obs_data_t *settings)
 {
-	obs_data_set_default_int(settings, "overlay_mode", static_cast<int>(sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE));
 	obs_data_set_default_string(settings, "template_id", SM_BUILTIN_NEWS_GC_TEMPLATE_ID);
-	obs_data_set_default_bool(settings, "is_local_file", true);
-	obs_data_set_default_string(settings, "url", "");
-	obs_data_set_default_string(settings, "local_file", "");
 	obs_data_set_default_bool(settings, "audio_enabled", false);
 	obs_data_set_default_bool(settings, "visible", true);
 	obs_data_set_default_string(settings, "template_data_json", "");
@@ -729,22 +855,11 @@ void sm_ovl_defaults(obs_data_t *settings)
 obs_properties_t *sm_ovl_properties(void *)
 {
 	obs_properties_t *props = obs_properties_create();
-	obs_property_t *mode = obs_properties_add_list(props, "overlay_mode", obs_module_text("OverlayMode"),
-						       OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-	obs_property_list_add_int(mode, obs_module_text("OverlayModeTemplate"),
-				  static_cast<int>(sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE));
-	obs_property_list_add_int(mode, obs_module_text("OverlayModeBrowser"),
-				  static_cast<int>(sm_overlay_mode_t::SM_OVERLAY_MODE_BROWSER));
-
 	obs_property_t *tpl = obs_properties_add_list(props, "template_id", obs_module_text("OverlayTemplateLabel"),
 						      OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
 	for (const auto &def : sm_get_all_overlay_templates())
 		obs_property_list_add_string(tpl, def.name.c_str(), def.id.c_str());
 
-	obs_properties_add_text(props, "url", obs_module_text("BrowserUrl"), OBS_TEXT_DEFAULT);
-	obs_properties_add_path(props, "local_file", obs_module_text("BrowserLocalFile"), OBS_PATH_FILE,
-				"HTML (*.html *.htm);;All Files (*.*)", nullptr);
-	obs_properties_add_bool(props, "is_local_file", obs_module_text("BrowserIsLocalFile"));
 	obs_properties_add_bool(props, "visible", obs_module_text("BrowserVisible"));
 	obs_properties_add_bool(props, "audio_enabled", obs_module_text("BrowserAudioEnabled"));
 	return props;
@@ -1041,20 +1156,15 @@ int sm_overlay_reload_all_using_template(const std::string &template_id)
 #endif
 }
 
-bool sm_overlay_update_config(const std::string &uuid, sm_overlay_mode_t mode, const std::string &template_id,
-			      const std::string &url, const std::string &local_file, bool is_local_file,
-			      bool audio_enabled, const sm_template_data_t &data)
+bool sm_overlay_update_config(const std::string &uuid, const std::string &template_id, bool audio_enabled,
+			      const sm_template_data_t &data)
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	if (sm_overlay_lease_t lease = acquire_overlay_lease(uuid))
-		return lease->update_config(mode, template_id, url, local_file, is_local_file, audio_enabled, data);
+		return lease->update_config(template_id, audio_enabled, data);
 #else
 	(void)uuid;
-	(void)mode;
 	(void)template_id;
-	(void)url;
-	(void)local_file;
-	(void)is_local_file;
 	(void)audio_enabled;
 	(void)data;
 #endif
@@ -1106,6 +1216,209 @@ bool sm_overlay_toggle_first_in_active_scene()
 #else
 	return false;
 #endif
+}
+
+bool sm_overlay_adjust_counter(const std::string &uuid, const std::string &slot_key, const std::string &entry_id,
+			       const std::string &field_key, int delta, int *out_new_value)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	if (sm_overlay_lease_t lease = acquire_overlay_lease(uuid))
+		return lease->adjust_counter(slot_key, entry_id, field_key, delta, out_new_value);
+#else
+	(void)uuid;
+	(void)slot_key;
+	(void)entry_id;
+	(void)field_key;
+	(void)delta;
+	(void)out_new_value;
+#endif
+	return false;
+}
+
+bool sm_overlay_control_timer(const std::string &uuid, const std::string &slot_key, const std::string &entry_id,
+			      const std::string &field_key, const std::string &action, int seconds_arg,
+			      const std::string &direction_arg, std::string *out_new_raw)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	if (sm_overlay_lease_t lease = acquire_overlay_lease(uuid))
+		return lease->control_timer(slot_key, entry_id, field_key, action, seconds_arg, direction_arg,
+					    out_new_raw);
+#else
+	(void)uuid;
+	(void)slot_key;
+	(void)entry_id;
+	(void)field_key;
+	(void)action;
+	(void)seconds_arg;
+	(void)direction_arg;
+	(void)out_new_raw;
+#endif
+	return false;
+}
+
+bool sm_overlay_preview_html(const std::string &uuid, const std::string &html_content,
+			     const std::string &event_payload_json, std::string *out_error)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	if (sm_overlay_lease_t lease = acquire_overlay_lease(uuid))
+		return lease->start_preview(html_content, event_payload_json, out_error);
+	if (out_error)
+		*out_error = "Fonte StreamMedia Overlay não encontrada.";
+#else
+	(void)uuid;
+	(void)html_content;
+	(void)event_payload_json;
+	if (out_error)
+		*out_error = "Preview OBS indisponível em testes standalone.";
+#endif
+	return false;
+}
+
+bool sm_overlay_clear_preview(const std::string &uuid)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	if (sm_overlay_lease_t lease = acquire_overlay_lease(uuid))
+		return lease->clear_preview();
+#else
+	(void)uuid;
+#endif
+	return false;
+}
+
+void sm_overlay_cleanup_all_previews()
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	std::vector<std::string> uuids;
+	{
+		std::lock_guard<std::mutex> lock(g_overlay_map_mutex);
+		uuids.reserve(g_overlay_map.size());
+		for (const auto &kv : g_overlay_map)
+			uuids.push_back(kv.first);
+	}
+	for (const std::string &u : uuids) {
+		if (sm_overlay_lease_t lease = acquire_overlay_lease(u))
+			lease->clear_preview();
+	}
+	const std::string dir = sm_get_user_templates_dir_utf8();
+	if (!dir.empty()) {
+		std::error_code ec;
+		const std::filesystem::path dp = sm_path_from_utf8(dir);
+		if (std::filesystem::exists(dp, ec) && !ec) {
+			for (const auto &it : std::filesystem::directory_iterator(dp, ec)) {
+				if (ec)
+					break;
+				const std::string fname = sm_path_to_utf8(it.path().filename());
+				if (fname.rfind("_live_preview_", 0) == 0) {
+					std::error_code rm_ec;
+					std::filesystem::remove(it.path(), rm_ec);
+				}
+			}
+		}
+	}
+#endif
+}
+
+bool sm_overlay_write_preview_file(const std::string &dir_utf8, const std::string &prefix_id,
+				   const std::string &html_content, std::string *out_path_utf8, std::string *out_error)
+{
+	if (dir_utf8.empty()) {
+		if (out_error)
+			*out_error = "Diretório de templates indisponível.";
+		return false;
+	}
+	if (html_content.empty()) {
+		if (out_error)
+			*out_error = "HTML do preview está vazio.";
+		return false;
+	}
+	if (html_content.size() > SM_TEMPLATE_MAX_HTML_BYTES) {
+		if (out_error)
+			*out_error = "HTML do preview excede o limite de 5 MiB.";
+		return false;
+	}
+	std::string safe_id = sm_template_sanitize_id(prefix_id);
+	if (safe_id.empty())
+		safe_id = "default";
+	std::error_code ec;
+	const std::filesystem::path dir = sm_path_from_utf8(dir_utf8);
+	std::filesystem::create_directories(dir, ec);
+	if (ec) {
+		if (out_error)
+			*out_error = "Falha ao criar diretório para preview.";
+		return false;
+	}
+	const std::filesystem::path target = dir / sm_path_from_utf8("_live_preview_" + safe_id + ".html");
+	const std::filesystem::path tmp = dir / sm_path_from_utf8("_live_preview_" + safe_id + ".html.tmp");
+	{
+		std::ofstream ofs(tmp, std::ios::binary | std::ios::trunc);
+		if (!ofs.is_open()) {
+			if (out_error)
+				*out_error = "Falha ao gravar arquivo temporário de preview.";
+			return false;
+		}
+		ofs.write(html_content.data(), static_cast<std::streamsize>(html_content.size()));
+		ofs.flush();
+		if (!ofs.good()) {
+			if (out_error)
+				*out_error = "Erro de E/S ao gravar preview.";
+			return false;
+		}
+	}
+	std::filesystem::rename(tmp, target, ec);
+	if (ec) {
+		std::error_code ec2;
+		std::filesystem::remove(target, ec2);
+		ec.clear();
+		std::filesystem::rename(tmp, target, ec);
+		if (ec) {
+			std::error_code ec3;
+			std::filesystem::remove(tmp, ec3);
+			if (out_error)
+				*out_error = "Falha ao publicar arquivo de preview.";
+			return false;
+		}
+	}
+	if (out_path_utf8)
+		*out_path_utf8 = sm_path_to_utf8(target);
+	return true;
+}
+
+void sm_overlay_remove_preview_file(const std::string &path_utf8)
+{
+	if (path_utf8.empty())
+		return;
+	std::error_code ec;
+	std::filesystem::remove(sm_path_from_utf8(path_utf8), ec);
+}
+
+std::string sm_overlay_snapshot_to_json(const sm_overlay_source_snapshot_t &snap,
+					const std::vector<sm_overlay_template_def_t> &registry)
+{
+	const auto *tpl_def = sm_template_find_by_id(registry, snap.template_id);
+	std::ostringstream oss;
+	oss << "{"
+	    << "\"found\":" << (snap.found ? "true" : "false") << ","
+	    << "\"uuid\":\"" << sm_template_json_escape(snap.uuid) << "\","
+	    << "\"obsUuid\":\"" << sm_template_json_escape(snap.obs_uuid) << "\","
+	    << "\"sourceName\":\"" << sm_template_json_escape(snap.source_name) << "\","
+	    << "\"sceneName\":\"" << sm_template_json_escape(snap.scene_name) << "\","
+	    << "\"inProgram\":" << (snap.in_program ? "true" : "false") << ","
+	    << "\"inPreview\":" << (snap.in_preview ? "true" : "false") << ","
+	    << "\"visible\":" << (snap.visible ? "true" : "false") << ","
+	    << "\"hasVisibleSlot\":" << (snap.has_visible_slot ? "true" : "false") << ","
+	    << "\"previewActive\":" << (snap.preview_active ? "true" : "false") << ","
+	    << "\"overlayMode\":\"" << sm_overlay_mode_to_string(snap.overlay_mode) << "\","
+	    << "\"templateId\":\"" << sm_template_json_escape(snap.template_id) << "\","
+	    << "\"isLocalFile\":" << (snap.is_local_file ? "true" : "false") << ","
+	    << "\"url\":\"" << sm_template_json_escape(snap.url) << "\","
+	    << "\"localFile\":\"" << sm_template_json_escape(snap.local_file) << "\","
+	    << "\"audioEnabled\":" << (snap.audio_enabled ? "true" : "false") << ","
+	    << "\"autoHideRemainingMs\":" << snap.auto_hide_remaining_ms << ","
+	    << "\"revision\":" << snap.revision << ","
+	    << "\"templateData\":" << sm_template_data_to_json(snap.template_data) << ","
+	    << "\"template\":" << (tpl_def ? sm_template_def_to_json(*tpl_def) : "null")
+	    << "}";
+	return oss.str();
 }
 
 } // namespace sm

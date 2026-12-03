@@ -1,7 +1,7 @@
 #define PluginName "StreamMedia Engine"
 #define PluginId "stream-media-plugin"
 #ifndef PluginVersion
-  #define PluginVersion "1.6.0"
+  #define PluginVersion "1.7.0"
 #endif
 #ifndef PluginConfig
   #define PluginConfig "RelWithDebInfo"
@@ -47,6 +47,10 @@ SignedUninstaller=yes
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[CustomMessages]
+brazilianportuguese.LaunchObs=Abrir o OBS Studio
+english.LaunchObs=Launch OBS Studio
 
 [Tasks]
 Name: "portable"; Description: "Instalar em uma pasta do OBS Portable"; Flags: unchecked
@@ -101,6 +105,9 @@ Type: dirifempty; Name: "{app}\data\studio"
 Type: dirifempty; Name: "{app}\data"
 Type: dirifempty; Name: "{app}"
 
+[Run]
+Filename: "{code:GetLaunchObsExe}"; WorkingDir: "{code:GetLaunchObsWorkDir}"; Description: "{cm:LaunchObs}"; Flags: nowait postinstall skipifsilent unchecked runasoriginaluser; Check: HasTargetObsExe
+
 [Code]
 var
   ChangelogPage: TOutputMsgMemoWizardPage;
@@ -150,6 +157,24 @@ begin
     Result := PortableObsExe
   else
     Result := StandardObsExe;
+end;
+
+function GetLaunchObsExe(Param: String): String;
+begin
+  Result := TargetObsExe;
+end;
+
+function GetLaunchObsWorkDir(Param: String): String;
+begin
+  Result := ExtractFileDir(TargetObsExe);
+end;
+
+function HasTargetObsExe: Boolean;
+var
+  ObsExe: String;
+begin
+  ObsExe := TargetObsExe;
+  Result := (ObsExe <> '') and FileExists(ObsExe);
 end;
 
 function IsObs33OrNewer: Boolean;

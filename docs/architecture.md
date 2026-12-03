@@ -81,10 +81,16 @@ Frontend / Global Singletons
   2. Browser Layer por cima (sempre independente do estado de pausa/término do vídeo).
 - Suporta `FIT` (padrão, preserva proporção), `COVER` (preenche canvas com recorte offscreen preciso) e `STRETCH`.
 
-### 2.6 Audio Manager (`src/audio/audio-manager.h`, `src/audio/audio-manager.cpp`)
+### 2.6 Audio Manager & Broadcast DSP (`src/audio/audio-manager.h`, `src/audio/audio-mixer.h`, `src/audio/audio-loudness.h`)
 - A fonte `stream_media` é registrada com `OBS_SOURCE_AUDIO` (sem `OBS_SOURCE_COMPOSITE`), encaminhando áudio zero-copy via `obs_source_output_audio()` diretamente dos callbacks de captura dos filhos (`ffmpeg_source` e opcionalmente `browser_source`), permitindo integração nativa com o **Audio Mixer** do OBS (fader, mudo, filtros, faixas 1–6 e Monitoramento de Áudio).
-- Aplica envelope linear anti-pop configurável (`0..300 ms`) em buffer pré-alocado para eliminar cliques de início/troca/parada sem alocações na thread de áudio.
+- **Normalização LUFS Híbrida (ITU-R BS.1770-4)** e ganho por vídeo configurável em 2 níveis (Global → Item):
+  - **Scan Offline (`media-probe-cache.cpp`)**: o worker em segundo plano decodifica áudio via Windows Media Foundation (`IMFSourceReader`, `MFAudioFormat_Float`, amostragem multi-janela em vídeos >10 min) para calcular integrated LUFS (`sm_lufs_integrator_t`) e persistir no cache em disco v3 (`lufs_x100`).
+  - **Fallback em Tempo Real (`sm_realtime_lufs_leveler_t`)**: para containers não suportados pelo MF offline (ex.: `.mkv`, `.webm`, `.flv`) ou enquanto o scan offline ainda não concluiu, o nivelador lock-free na thread de áudio ajusta o ganho suavemente sem boost em silêncio.
+- **Mixer Lock-Free & Fade-Out Suave**: `sm_audio_mixer_t` separa ganho do slot ativo vs `fading_slot_` durante crossfade (via `snapshot_active_to_fading_gain()`), aplica slew suave (10 ms) para edições ao vivo e rampa linear de fade-out (`0..2000 ms`) tanto no **Stop** manual (`begin_stop_fade_out`, 2º clique corta imediato) quanto na aproximação do **Trim Out** (`set_trim_fade_gain`).
 - Calcula pico em tempo real (`sm_audio_compute_peak`, `current_peak_level()` em `0.0..1.0`) para o VU Meter da Dock.
+
+### 2.4.2 Live Preview Não-Destrutivo (`overlay-source.cpp`, `stream-media.cpp`)
+- O Template Studio v2 pode testar alterações em tempo real diretamente em uma fonte `StreamMedia` ou `StreamMedia Overlay` via WebSocket (`PreviewOverlayTemplate`), gravando um arquivo temporário `_live_preview_<uuid>.html` (ignorado na listagem de templates) e despachando um `streammedia:template` efêmero sem sobrescrever a configuração nem arquivos definitivos em disco. `ClearOverlayPreview` e a descarga do plugin (`sm_overlay_cleanup_all_previews()`) removem os previews temporários e restauram o template original.
 
 ### 2.6.1 Monitor de Prévia Isolado (`src/preview/cue-preview-widget.h`, `src/preview/cue-preview-widget.cpp`)
 - Módulo 100% isolado e reversível via opção CMake `SM_ENABLE_CUE_PREVIEW` (e toggle em runtime `dock_show_cue_preview`).

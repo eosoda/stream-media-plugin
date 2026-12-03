@@ -2,6 +2,7 @@
 StreamMedia Engine - Canvas, Scaling, Audio & Composition Unit Tests
 */
 
+#include "audio/audio-loudness.h"
 #include "audio/audio-manager.h"
 #include "audio/audio-mixer.h"
 #include "canvas/canvas-manager.h"
@@ -266,6 +267,97 @@ int main()
 		SM_CHECK(t1 == 1000);
 		SM_CHECK(t2 == 1001);
 		SM_CHECK(t3 == 2000);
+	}
+
+	// 8. Broadcast Audio LUFS Metering, Real-time Fallback Leveler & Fade-Out Mixer DSP
+	{
+		SM_CHECK(approx_eq(static_cast<float>(sm_db_to_linear(0.0)), 1.0f, 0.0001f));
+		SM_CHECK(approx_eq(static_cast<float>(sm_db_to_linear(-20.0)), 0.1f, 0.0001f));
+		SM_CHECK(approx_eq(static_cast<float>(sm_linear_to_db(0.1f)), -20.0f, 0.01f));
+		SM_CHECK(approx_eq(static_cast<float>(sm_clamp_gain_db(99.0)), 12.0f, 0.001f));
+		SM_CHECK(approx_eq(static_cast<float>(sm_clamp_gain_db(-99.0)), -24.0f, 0.001f));
+		SM_CHECK(approx_eq(static_cast<float>(sm_clamp_target_lufs(-35.0)), -30.0f, 0.001f));
+		SM_CHECK(approx_eq(static_cast<float>(sm_clamp_target_lufs(-4.0)), -8.0f, 0.001f));
+		SM_CHECK(approx_eq(static_cast<float>(sm_clamp_max_gain_db(40.0)), 24.0f, 0.001f));
+		SM_CHECK(sm_clamp_fade_out_ms(-10) == 0);
+		SM_CHECK(sm_clamp_fade_out_ms(9999) == 2000);
+
+		SM_CHECK(approx_eq(static_cast<float>(sm_compute_lufs_gain_db(SM_LUFS_INVALID, -14.0, 12.0)), 0.0f));
+		SM_CHECK(approx_eq(static_cast<float>(sm_compute_lufs_gain_db(-34.0, -14.0, 9.0)), 9.0f));
+		SM_CHECK(approx_eq(static_cast<float>(sm_compute_lufs_gain_db(-8.0, -14.0, 9.0)), -6.0f));
+
+		// ITU-R BS.1770-4 integrated LUFS meter:
+		// - Stereo dual-mono 1 kHz -20 dBFS sine sums L+R energies -> ~ -17.0 LUFS
+		// - Mono 1 kHz -20 dBFS sine -> ~ -20.0 LUFS
+		sm_lufs_integrator_t meter;
+		meter.reset(48000, 2);
+		const double two_pi = 6.28318530717958647692;
+		const double peak_amp = 0.1 * 1.41421356237; // RMS = -20 dBFS per channel
+		std::vector<float> sine_buf(48000 * 2 * 2, 0.0f);
+		std::vector<float> mono_buf(48000 * 2, 0.0f);
+		for (size_t i = 0; i < 48000 * 2; ++i) {
+			const float v = static_cast<float>(peak_amp * std::sin(two_pi * 1000.0 * static_cast<double>(i) / 48000.0));
+			sine_buf[i * 2] = v;
+			sine_buf[i * 2 + 1] = v;
+			mono_buf[i] = v;
+		}
+		meter.process_interleaved(sine_buf.data(), 48000 * 2);
+		const double measured_stereo = meter.finalize_lufs();
+		SM_CHECK(std::fabs(measured_stereo - (-17.0)) <= 0.5);
+
+		sm_lufs_integrator_t mono_meter;
+		mono_meter.reset(48000, 1);
+		mono_meter.process_interleaved(mono_buf.data(), 48000 * 2);
+		const double measured_mono = mono_meter.finalize_lufs();
+		SM_CHECK(std::fabs(measured_mono - (-20.0)) <= 0.5);
+
+		// Silence gating must return SM_LUFS_INVALID
+		sm_lufs_integrator_t silent_meter;
+		silent_meter.reset(48000, 2);
+		std::vector<float> zero_buf(48000 * 2, 0.0f);
+		silent_meter.process_interleaved(zero_buf.data(), 48000);
+		SM_CHECK(silent_meter.finalize_lufs() <= -900.0);
+
+		// Real-time fallback leveler: silence must NOT boost; loud -6 dBFS tone must attenuate toward -16 LUFS
+		sm_realtime_lufs_leveler_t rt;
+		rt.configure(48000, 2);
+		std::vector<float> z_l(1024, 0.0f), z_r(1024, 0.0f);
+		const float *z_planes[2] = {z_l.data(), z_r.data()};
+		float g_sil = 1.0f;
+		for (int b = 0; b < 20; ++b)
+			g_sil = rt.process_block_and_get_gain(z_planes, 2, 1024, -16.0f, 12.0f);
+		SM_CHECK(approx_eq(g_sil, 1.0f, 0.01f));
+
+		std::vector<float> loud_l(1024), loud_r(1024);
+		for (size_t i = 0; i < 1024; ++i) {
+			const float v = static_cast<float>(0.5 * std::sin(two_pi * 1000.0 * static_cast<double>(i) / 48000.0));
+			loud_l[i] = v;
+			loud_r[i] = v;
+		}
+		const float *loud_planes[2] = {loud_l.data(), loud_r.data()};
+		float g_loud = 1.0f;
+		for (int b = 0; b < 80; ++b)
+			g_loud = rt.process_block_and_get_gain(loud_planes, 2, 1024, -16.0f, 12.0f);
+		SM_CHECK(g_loud < 0.65f);
+
+		// Lock-free mixer: active vs fading gain snapshot, Trim fade, and linear Stop fade-out ramp
+		sm_audio_mixer_t mixer;
+		mixer.set_active_gain(0.5f, 1.0f);
+		mixer.snapshot_active_to_fading_gain();
+		mixer.set_active_gain(1.0f, 0.5f);
+		mixer.set_trim_fade_gain(0.5f);
+		mixer.begin_stop_fade_out(8);
+		SM_CHECK(!mixer.is_stop_fade_out_finished());
+
+		std::vector<float> in_l(16, 1.0f), in_r(16, 1.0f);
+		std::vector<float> out_l(16, 0.0f), out_r(16, 0.0f);
+		const float *in_p[2] = {in_l.data(), in_r.data()};
+		float *out_p[2] = {out_l.data(), out_r.data()};
+		mixer.mix_block(in_p, out_p, 2, 16, 1.0f, false, nullptr, 48000);
+		SM_CHECK(mixer.is_stop_fade_out_finished());
+		SM_CHECK(out_l[0] > out_l[4] && out_l[4] > out_l[7]);
+		SM_CHECK(approx_eq(out_l[8], 0.0f, 0.001f));
+		SM_CHECK(approx_eq(out_l[15], 0.0f, 0.001f));
 	}
 
 	std::cout << "[PASS] composition-tests\n";

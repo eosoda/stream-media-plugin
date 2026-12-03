@@ -581,6 +581,76 @@ int main()
 		SM_CHECK(!deleted_file);
 		SM_CHECK(std::filesystem::exists(outside_dir / "ext.html", ec));
 
+		// Built-in discovery must ignore _live_preview_*.html temp files
+		{
+			std::ofstream prev_out(builtins_dir / "_live_preview_temp.html", std::ios::binary);
+			prev_out << builtin_html;
+		}
+		const auto builtins_after = sm_template_discover_builtins(b_dir_u8);
+		SM_CHECK(builtins_after.size() == 1 && builtins_after[0].id == "builtin_sample_gc");
+
+		// Interactive widgets: counter & timer manifest parsing, label skipping, mutators
+		const std::string widget_html = R"HTML(<!DOCTYPE html>
+<html><head>
+<script type="application/json" id="sm-template-manifest">
+{
+  "id": "widget_test_tpl",
+  "name": "Widget Test",
+  "slots": [
+    {
+      "key": "placar",
+      "label": "Placar",
+      "subfields": [
+        { "key": "timeA", "label": "Time A", "type": "text" },
+        { "key": "ptsA", "label": "Gols A", "type": "counter", "default": "0" },
+        { "key": "cronometro", "label": "Cronômetro", "type": "timer", "default": "0|0|up|0" }
+      ]
+    }
+  ]
+}
+</script>
+</head><body></body></html>)HTML";
+		sm_overlay_template_def_t w_def;
+		SM_CHECK(sm_template_parse_manifest_from_html(widget_html, &w_def));
+		SM_CHECK(w_def.slot_list.size() == 1 && w_def.slot_list[0].subfields.size() == 3);
+		SM_CHECK(w_def.slot_list[0].subfields[1].type == sm_template_field_type_t::Counter);
+		SM_CHECK(w_def.slot_list[0].subfields[2].type == sm_template_field_type_t::Timer);
+
+		sm_template_data_t td;
+		sm_template_slot_data_t sd;
+		sd.slot_key = "placar";
+		sm_template_entry_t ent;
+		ent.id = "p1";
+		ent.values = {{"timeA", "BRA"}, {"ptsA", "2"}, {"cronometro", "0|0|up|0"}};
+		sd.entries.push_back(ent);
+		sd.active_entry_id = "p1";
+		td.slot_list.push_back(sd);
+
+		// Fallback label must skip timer field raw wire value
+		const std::string auto_lbl =
+			sm_template_format_entry_label(&w_def.slot_list[0], td.slot_list[0].entries[0]);
+		SM_CHECK(auto_lbl.find("0|0|up|0") == std::string::npos);
+
+		int new_pts = 0;
+		SM_CHECK(sm_template_adjust_counter(&td, "placar", "p1", "ptsA", 1, 0, 99, &new_pts));
+		SM_CHECK(new_pts == 3);
+		SM_CHECK(sm_template_adjust_counter(&td, "placar", "p1", "ptsA", -10, 0, 99, &new_pts));
+		SM_CHECK(new_pts == 0);
+
+		std::string t_raw;
+		SM_CHECK(sm_template_control_timer(&td, "placar", "p1", "cronometro", "set", 1000000, 90, "down", &t_raw));
+		SM_CHECK(sm_timer_state_parse(t_raw).base_sec == 90);
+		SM_CHECK(sm_timer_state_parse(t_raw).count_down);
+		SM_CHECK(sm_template_control_timer(&td, "placar", "p1", "cronometro", "start", 1000000, 0, "", &t_raw));
+		const sm_timer_state_t st_run = sm_timer_state_parse(t_raw);
+		SM_CHECK(st_run.running);
+		SM_CHECK(sm_timer_effective_seconds(st_run, 1005000) == 85);
+		SM_CHECK(sm_timer_format_mmss(85) == "01:25");
+		SM_CHECK(sm_template_control_timer(&td, "placar", "p1", "cronometro", "pause", 1005000, 0, "", &t_raw));
+		SM_CHECK(!sm_timer_state_parse(t_raw).running && sm_timer_state_parse(t_raw).base_sec == 85);
+		SM_CHECK(sm_template_control_timer(&td, "placar", "p1", "cronometro", "reset", 1006000, 0, "", &t_raw));
+		SM_CHECK(sm_timer_state_parse(t_raw).base_sec == 0 && !sm_timer_state_parse(t_raw).running);
+
 		std::filesystem::remove_all(tmp_root, ec);
 	}
 

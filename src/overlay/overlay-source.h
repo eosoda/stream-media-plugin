@@ -37,10 +37,18 @@ struct sm_overlay_source_snapshot_t {
 	std::string url;
 	std::string local_file;
 	bool audio_enabled = false;
+	bool preview_active = false;
 	int64_t auto_hide_remaining_ms = 0;
 	sm_template_data_t template_data;
 	uint64_t revision = 0;
 };
+
+std::string sm_overlay_snapshot_to_json(const sm_overlay_source_snapshot_t &snap,
+					const std::vector<sm_overlay_template_def_t> &registry);
+bool sm_overlay_write_preview_file(const std::string &dir_utf8, const std::string &prefix_id,
+				   const std::string &html_content, std::string *out_path_utf8,
+				   std::string *out_error = nullptr);
+void sm_overlay_remove_preview_file(const std::string &path_utf8);
 
 void sm_register_overlay_source();
 void sm_overlay_refresh_ui_callback_set(void (*cb)());
@@ -56,14 +64,22 @@ bool sm_overlay_set_visible(const std::string &uuid, bool visible);
 bool sm_overlay_clear(const std::string &uuid, const std::string &optional_slot_key = "");
 bool sm_overlay_reload(const std::string &uuid);
 int sm_overlay_reload_all_using_template(const std::string &template_id);
-bool sm_overlay_update_config(const std::string &uuid, sm_overlay_mode_t mode, const std::string &template_id,
-			      const std::string &url, const std::string &local_file, bool is_local_file,
-			      bool audio_enabled, const sm_template_data_t &data);
+bool sm_overlay_update_config(const std::string &uuid, const std::string &template_id, bool audio_enabled,
+			      const sm_template_data_t &data);
 bool sm_overlay_upsert_entry(const std::string &uuid, const std::string &slot_key, const std::string &entry_id,
 			     const std::string &label_override,
 			     const std::vector<std::pair<std::string, std::string>> &values, bool activate_now,
 			     std::string *out_entry_id = nullptr);
 bool sm_overlay_delete_entry(const std::string &uuid, const std::string &slot_key, const std::string &entry_id);
 bool sm_overlay_toggle_first_in_active_scene();
+bool sm_overlay_adjust_counter(const std::string &uuid, const std::string &slot_key, const std::string &entry_id,
+			       const std::string &field_key, int delta, int *out_new_value = nullptr);
+bool sm_overlay_control_timer(const std::string &uuid, const std::string &slot_key, const std::string &entry_id,
+			      const std::string &field_key, const std::string &action, int seconds_arg = 0,
+			      const std::string &direction_arg = "", std::string *out_new_raw = nullptr);
+bool sm_overlay_preview_html(const std::string &uuid, const std::string &html_content,
+			     const std::string &event_payload_json, std::string *out_error = nullptr);
+bool sm_overlay_clear_preview(const std::string &uuid);
+void sm_overlay_cleanup_all_previews();
 
 } // namespace sm

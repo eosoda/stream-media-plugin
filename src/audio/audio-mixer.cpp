@@ -129,8 +129,60 @@ uint32_t sm_audio_mixer_t::push_browser(const float *const *planes, size_t chann
 	return browser_ring_.push(planes, channels, frames);
 }
 
+void sm_audio_mixer_t::set_active_gain(float manual_gain_lin, float lufs_gain_lin)
+{
+	active_manual_gain_lin_.store(std::clamp(manual_gain_lin, 0.0f, 16.0f), std::memory_order_release);
+	active_lufs_gain_lin_.store(std::clamp(lufs_gain_lin, 0.0f, 16.0f), std::memory_order_release);
+}
+
+void sm_audio_mixer_t::set_realtime_lufs(bool enabled, float target_lufs, float max_gain_db)
+{
+	rt_target_lufs_.store(static_cast<float>(sm_clamp_target_lufs(target_lufs)), std::memory_order_relaxed);
+	rt_max_gain_db_.store(static_cast<float>(sm_clamp_max_gain_db(max_gain_db)), std::memory_order_relaxed);
+	const bool prev = rt_lufs_enabled_.exchange(enabled, std::memory_order_acq_rel);
+	if (enabled && !prev)
+		rt_reset_requested_.store(true, std::memory_order_release);
+}
+
+void sm_audio_mixer_t::reset_realtime_lufs()
+{
+	rt_reset_requested_.store(true, std::memory_order_release);
+}
+
+void sm_audio_mixer_t::snapshot_active_to_fading_gain()
+{
+	fading_total_gain_lin_.store(last_effective_active_gain_.load(std::memory_order_acquire),
+				     std::memory_order_release);
+}
+
+void sm_audio_mixer_t::set_trim_fade_gain(float gain_lin)
+{
+	trim_fade_gain_lin_.store(std::clamp(gain_lin, 0.0f, 1.0f), std::memory_order_release);
+}
+
+void sm_audio_mixer_t::begin_stop_fade_out(uint32_t total_frames)
+{
+	const uint32_t clamped = std::max<uint32_t>(1, total_frames);
+	stop_fade_total_frames_.store(clamped, std::memory_order_release);
+	stop_fade_remaining_frames_.store(clamped, std::memory_order_release);
+}
+
+void sm_audio_mixer_t::cancel_stop_fade_out()
+{
+	stop_fade_total_frames_.store(0, std::memory_order_release);
+	stop_fade_remaining_frames_.store(0, std::memory_order_release);
+}
+
+bool sm_audio_mixer_t::is_stop_fade_out_finished() const
+{
+	const uint32_t tot = stop_fade_total_frames_.load(std::memory_order_acquire);
+	const uint32_t rem = stop_fade_remaining_frames_.load(std::memory_order_acquire);
+	return (tot > 0 && rem == 0);
+}
+
 void sm_audio_mixer_t::mix_block(const float *const *active_planes, float *const *out_planes, size_t channels,
-				 uint32_t frames, float transition_alpha, bool crossfade_active, float *out_peak)
+				 uint32_t frames, float transition_alpha, bool crossfade_active, float *out_peak,
+				 uint32_t samples_per_sec)
 {
 	if (!out_planes || channels == 0 || frames == 0) {
 		if (out_peak)
@@ -144,25 +196,88 @@ void sm_audio_mixer_t::mix_block(const float *const *active_planes, float *const
 	const float active_weight = use_crossfade ? clamped_alpha : 1.0f;
 	const float fading_weight = use_crossfade ? (1.0f - clamped_alpha) : 0.0f;
 
-	for (size_t ch = 0; ch < ch_count; ++ch) {
-		float *dst = out_planes[ch];
-		if (!dst)
-			continue;
-		const float *src = active_planes ? active_planes[ch] : nullptr;
-		if (src) {
-			if (active_weight == 1.0f) {
+	if (rt_reset_requested_.exchange(false, std::memory_order_acq_rel))
+		rt_leveler_.reset();
+
+	const float manual_gain = active_manual_gain_lin_.load(std::memory_order_acquire);
+	const float static_lufs_gain = active_lufs_gain_lin_.load(std::memory_order_acquire);
+	const bool rt_enabled = rt_lufs_enabled_.load(std::memory_order_acquire);
+	float lufs_gain = static_lufs_gain;
+	if (rt_enabled && active_planes) {
+		rt_leveler_.configure(std::max<uint32_t>(8000, samples_per_sec), ch_count);
+		lufs_gain = rt_leveler_.process_block_and_get_gain(
+			active_planes, ch_count, frames, rt_target_lufs_.load(std::memory_order_relaxed),
+			rt_max_gain_db_.load(std::memory_order_relaxed));
+	}
+
+	const float program_gain = manual_gain * lufs_gain;
+	last_effective_active_gain_.store(program_gain, std::memory_order_release);
+
+	const float trim_gain = trim_fade_gain_lin_.load(std::memory_order_acquire);
+	const float target_gain = program_gain * trim_gain;
+
+	const uint32_t stop_total = stop_fade_total_frames_.load(std::memory_order_acquire);
+	const uint32_t stop_rem = stop_fade_remaining_frames_.load(std::memory_order_acquire);
+
+	const float sr_f = static_cast<float>(std::max<uint32_t>(8000, samples_per_sec));
+	const float gain_slew = 1.0f - std::exp(-1.0f / (0.010f * sr_f));
+	const bool gain_is_unity = (std::fabs(target_gain - 1.0f) < 1e-4f &&
+				    std::fabs(smoothed_active_gain_ - 1.0f) < 1e-4f && stop_total == 0);
+
+	if (gain_is_unity && active_weight == 1.0f) {
+		smoothed_active_gain_ = target_gain;
+		for (size_t ch = 0; ch < ch_count; ++ch) {
+			float *dst = out_planes[ch];
+			if (!dst)
+				continue;
+			const float *src = active_planes ? active_planes[ch] : nullptr;
+			if (src)
 				std::memcpy(dst, src, frames * sizeof(float));
-			} else {
-				for (uint32_t i = 0; i < frames; ++i)
-					dst[i] = src[i] * active_weight;
+			else
+				std::memset(dst, 0, frames * sizeof(float));
+		}
+	} else {
+		float end_smoothed = smoothed_active_gain_;
+		const float inv_stop_total = (stop_total > 0) ? (1.0f / static_cast<float>(stop_total)) : 0.0f;
+
+		for (size_t ch = 0; ch < ch_count; ++ch) {
+			float *dst = out_planes[ch];
+			if (!dst)
+				continue;
+			const float *src = active_planes ? active_planes[ch] : nullptr;
+			if (!src) {
+				std::memset(dst, 0, frames * sizeof(float));
+				continue;
 			}
-		} else {
-			std::memset(dst, 0, frames * sizeof(float));
+			float g = smoothed_active_gain_;
+			for (uint32_t i = 0; i < frames; ++i) {
+				g += (target_gain - g) * gain_slew;
+				float stop_mult = 1.0f;
+				if (stop_total > 0) {
+					if (stop_rem > i)
+						stop_mult = static_cast<float>(stop_rem - i) * inv_stop_total;
+					else
+						stop_mult = 0.0f;
+				}
+				dst[i] = src[i] * (g * active_weight * stop_mult);
+			}
+			end_smoothed = g;
+		}
+		if (!active_planes) {
+			for (uint32_t i = 0; i < frames; ++i)
+				end_smoothed += (target_gain - end_smoothed) * gain_slew;
+		}
+		smoothed_active_gain_ = end_smoothed;
+
+		if (stop_total > 0 && stop_rem > 0) {
+			const uint32_t next_rem = (stop_rem > frames) ? (stop_rem - frames) : 0;
+			stop_fade_remaining_frames_.store(next_rem, std::memory_order_release);
 		}
 	}
 
 	if (use_crossfade && fading_weight > 0.0f) {
-		fading_ring_.pop_add(out_planes, ch_count, frames, fading_weight);
+		const float fading_gain = fading_total_gain_lin_.load(std::memory_order_acquire);
+		fading_ring_.pop_add(out_planes, ch_count, frames, fading_weight * fading_gain);
 	} else if (fading_ring_.available() > 0) {
 		fading_ring_.clear();
 	}
@@ -240,12 +355,20 @@ float sm_audio_mixer_t::on_active_video_audio(obs_source_t *owner, const struct 
 	const size_t ch_count = std::min<size_t>(channels, std::min<size_t>(kMaxChannels, MAX_AV_PLANES));
 	const uint32_t frames = audio_data->frames;
 
-	// Fast zero-copy path when no anti-pop fade, no crossfade, and no queued browser audio
+	// Fast zero-copy path when no anti-pop fade, no crossfade, no queued browser audio, and no gain/LUFS/fade-out DSP
 	const uint32_t rem = fade_remaining_frames.load(std::memory_order_relaxed);
 	const uint32_t total = fade_total_frames.load(std::memory_order_relaxed);
 	const bool need_antipop = (rem > 0 && total > 0 && frames <= kMaxBlockFrames);
 	const bool need_crossfade = (crossfade_active && transition_alpha < 1.0f && frames <= kMaxBlockFrames);
 	const bool need_browser_mix = (browser_ring_.available() > 0 && frames <= kMaxBlockFrames);
+	const bool need_dsp =
+		frames <= kMaxBlockFrames &&
+		(std::fabs(active_manual_gain_lin_.load(std::memory_order_relaxed) - 1.0f) > 1e-4f ||
+		 std::fabs(active_lufs_gain_lin_.load(std::memory_order_relaxed) - 1.0f) > 1e-4f ||
+		 std::fabs(trim_fade_gain_lin_.load(std::memory_order_relaxed) - 1.0f) > 1e-4f ||
+		 std::fabs(smoothed_active_gain_ - 1.0f) > 1e-4f ||
+		 rt_lufs_enabled_.load(std::memory_order_relaxed) ||
+		 stop_fade_total_frames_.load(std::memory_order_relaxed) > 0);
 
 	struct obs_source_audio out {};
 	out.frames = frames;
@@ -254,7 +377,7 @@ float sm_audio_mixer_t::on_active_video_audio(obs_source_t *owner, const struct 
 	out.samples_per_sec = samples_per_sec;
 	out.timestamp = ensure_monotonic_timestamp(audio_data->timestamp);
 
-	if (!need_antipop && !need_crossfade && !need_browser_mix) {
+	if (!need_antipop && !need_crossfade && !need_browser_mix && !need_dsp) {
 		if (fading_ring_.available() > 0)
 			fading_ring_.clear();
 		float peak = 0.0f;
@@ -304,7 +427,7 @@ float sm_audio_mixer_t::on_active_video_audio(obs_source_t *owner, const struct 
 	}
 
 	float peak = 0.0f;
-	mix_block(active_ptrs, mix_ptrs, ch_count, frames, transition_alpha, need_crossfade, &peak);
+	mix_block(active_ptrs, mix_ptrs, ch_count, frames, transition_alpha, need_crossfade, &peak, samples_per_sec);
 
 	for (size_t ch = 0; ch < ch_count; ++ch)
 		out.data[ch] = reinterpret_cast<const uint8_t *>(scratch_mix_ptr(ch));

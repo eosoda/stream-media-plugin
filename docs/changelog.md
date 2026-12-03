@@ -4,6 +4,29 @@ Registro consolidado de todas as entregas e correções realizadas no projeto `s
 
 ---
 
+## [1.7.0] — Áudio Broadcast (LUFS Híbrido + Fade-Out), Template Studio v2 (Broadcast Pro) & Overlays Interativos
+
+- **Áudio Broadcast Configurável (Global + Por Vídeo)**:
+  - Novo motor ITU-R BS.1770-4 (`src/audio/audio-loudness.{h,cpp}`) com medição offline via Windows Media Foundation (`IMFSourceReader`), persistência no cache em disco v3 (`lufs_x100`) e nivelador lock-free em tempo real para formatos não suportados offline (`.mkv`, `.webm`, `.flv`).
+  - Ajuste manual de ganho (`-24..+12 dB`), normalização LUFS (`-23..-14 LUFS`) com cap de ganho máximo (`0..+18 dB`) e herança em 2 níveis (aba *Áudio Broadcast* em Configurações Globais + controles no Editor de Vídeo e badges na Dock).
+  - Fade-out suave configurável (`0..2000 ms`) no comando manual **Stop** (com corte instantâneo no 2º clique) e rampa automática na aproximação do **Trim Out**, além de separação de ganho ativo vs fading durante crossfades em `sm_audio_mixer_t`.
+- **Template Studio v2 — Broadcast Pro (`data/studio/index.html`)**:
+  - **Stagger em cascata** por elemento (`staggerMs`) e saída reversa/simultânea (`exitStaggerMode`) compilados para variáveis CSS `--sm-delay-in` / `--sm-delay-out`.
+  - **Brand Kit Offline**: paletas reutilizáveis (`localStorage` + JSON import/export), logos embutidos Data URI com inserção em 1 clique no slot e upload de fontes `.woff2/.ttf/.otf` convertidas em `@font-face` Base64 dentro do próprio `.html`.
+  - **Live Preview no OBS**: envio não-destrutivo do template em edição direto para uma fonte `StreamMedia` ou `StreamMedia Overlay` sem gravar no arquivo definitivo (com opção de auto-sync).
+  - Novo preset **Placar + Cronômetro Ao Vivo** e suporte visual/simulador aos subcampos `"counter"` e `"timer"`.
+- **Overlays Interativos, Web Remote & WebSocket 5.x (`55` comandos)**:
+  - Subcampos `"counter"` e `"timer"` (`base_sec|running|direction|started_epoch_ms`) no template nativo `corner-bug-scoreboard.html`, com botões ao vivo `+1/-1` e `▶/⏸/↺` (`250 ms`) na `Overlay Dock` e na nova aba **Overlays & Placar** do Painel Web Remoto (`data/remote/index.html`).
+  - 10 novos comandos WebSocket (`ListOverlaySources`, `GetOverlaySourceState`, `ActivateOverlayEntry`, `ClearOverlaySource`, `UpsertOverlayEntry`, `DeleteOverlayEntry`, `AdjustOverlayCounter`, `ControlOverlayTimer`, `PreviewOverlayTemplate`, `ClearOverlayPreview`) e novo evento `OverlaySourcesChanged`.
+
+- **Abas da Dock — Criação Rápida, Botões Maiores e Ergonomia Broadcast (`src/ui/dock-widget.cpp`, `src/settings/settings.cpp`)**:
+  - Barra de abas sempre visível nos modos **Automático** e **Abas** (`Auto` + pílula `+ Nova Aba`), botões ampliados para `32 px` (`36 px` scroll, `28×28 px` topo) com setas `‹ ›` automáticas no overflow.
+  - Fluxo híbrido no `+` (`Nova Aba de Playlist (nesta fonte)...`, fixar fonte atual, fixar todas ou criar fonte), além de fechar no `×`/botão do meio, duplo clique para renomear, reordenar por drag-and-drop (`sm_dock_tabs_reorder`), faixa de cor e contador de itens `(N)`.
+- **StreamMedia Overlay, Overlay Dock & Instalador**:
+  - Fonte `StreamMedia Overlay` dedicada exclusivamente a Templates de Overlay (removidas opções redundantes de HTML/Browser Source); cabeçalho da Dock `StreamMedia Overlays` reorganizado em 2 linhas sem corte de texto; e checkbox opcional *"Abrir o OBS Studio"* (desmarcado por padrão) na tela final do instalador.
+
+---
+
 ## [1.6.0] — StreamMedia Template Studio (Web), WebSocket Global de Templates & Correção de Monitoramento de Áudio
 
 - **Template Studio (Web — `data/studio/index.html`)**:

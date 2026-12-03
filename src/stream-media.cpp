@@ -5,6 +5,7 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #include "stream-media.h"
 
+#include "audio/audio-loudness.h"
 #include "audio/audio-manager.h"
 #include "audio/audio-mixer.h"
 #include "automation/stream-automation.h"
@@ -12,6 +13,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include "canvas/canvas-manager.h"
 #include "compositor/compositor.h"
 #include "media/media-probe-cache.h"
+#include "overlay/overlay-source.h"
 #include "plugin-support.h"
 #include "settings/settings.h"
 #include "video/video-engine.h"
@@ -19,6 +21,7 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -262,6 +265,13 @@ public:
 		}
 		video_.set_callbacks({});
 		browser_.set_on_state_changed({});
+		{
+			std::lock_guard<std::mutex> lock(state_mutex_);
+			browser_preview_active_ = false;
+			sm_overlay_remove_preview_file(browser_preview_file_path_);
+			browser_preview_file_path_.clear();
+			browser_preview_payload_.clear();
+		}
 		video_.shutdown();
 		browser_.shutdown();
 		compositor_.release_graphics();
@@ -405,6 +415,18 @@ public:
 			next_title = resolve_next_title_locked();
 		}
 
+		// Sync Broadcast Audio DSP when offline LUFS finishes or Global Audio settings change
+		if (has_active_item) {
+			const uint64_t cur_probe_rev = sm_media_probe_cache_t::instance().revision();
+			const sm_global_config_t gcfg = sm_global_config_get();
+			if (cur_probe_rev != last_dsp_probe_rev_ ||
+			    gcfg.audio_normalize_enabled != last_dsp_norm_enabled_ ||
+			    gcfg.audio_target_lufs != last_dsp_target_lufs_ ||
+			    gcfg.audio_max_gain_db != last_dsp_max_gain_db_) {
+				sync_active_item_audio_dsp(active_copy, gcfg, cur_probe_rev);
+			}
+		}
+
 		const sm_trim_eval_t trim = sm_video_evaluate_trim(
 			vst.position_ms, vst.duration_ms, vst.trim_in_ms, vst.trim_out_ms, vst.looping);
 
@@ -524,6 +546,9 @@ public:
 						nvs.trim_in_ms = std::max<int64_t>(0, next_item.trim_in_ms);
 						nvs.trim_out_ms = std::max<int64_t>(0, next_item.trim_out_ms);
 						nvs.crossfade_ms = sm_clamp_crossfade_ms(next_item.crossfade_ms);
+						nvs.audio_gain_db = next_item.audio_gain_db;
+						nvs.audio_norm_mode = next_item.audio_norm_mode;
+						nvs.audio_fade_out_ms = next_item.audio_fade_out_ms;
 						if (video_.preload_next(nvs)) {
 							std::lock_guard<std::mutex> lock(state_mutex_);
 							preloaded_item_id_ = next_item.id;
@@ -582,8 +607,8 @@ public:
 			input.transition_type = vsnap.transition_type;
 
 			input.has_browser_source = (browser_child != nullptr);
-			input.browser_enabled = settings_.browser.enabled;
-			input.browser_visible = settings_.browser.visible;
+			input.browser_enabled = browser_preview_active_ || settings_.browser.enabled;
+			input.browser_visible = browser_preview_active_ || settings_.browser.visible;
 			input.browser_auto_resolution = settings_.browser.auto_resolution;
 			input.browser_manual_width = settings_.browser.width;
 			input.browser_manual_height = settings_.browser.height;
@@ -1026,6 +1051,9 @@ public:
 					settings_.video.trim_in_ms = std::max<int64_t>(0, copy.trim_in_ms);
 					settings_.video.trim_out_ms = std::max<int64_t>(0, copy.trim_out_ms);
 					settings_.video.crossfade_ms = copy.crossfade_ms;
+					settings_.video.audio_gain_db = copy.audio_gain_db;
+					settings_.video.audio_norm_mode = copy.audio_norm_mode;
+					settings_.video.audio_fade_out_ms = copy.audio_fade_out_ms;
 					settings_.automation.stop_stream_on_video_end = copy.stop_stream_on_end;
 				}
 				const bool ended_frozen =
@@ -1061,9 +1089,12 @@ public:
 			video_.set_loop(copy.loop);
 			video_.set_end_behavior(copy.end_behavior);
 			video_.set_speed_percent(copy.speed_percent);
+			video_.set_audio_fade_out_ms(copy.audio_fade_out_ms);
 			automation_.set_stop_stream_on_video_end(copy.stop_stream_on_end);
 			automation_.set_looping(copy.loop);
 			audio_.set_video_volume_percent(copy.volume_percent);
+			sync_active_item_audio_dsp(copy, sm_global_config_get(),
+						   sm_media_probe_cache_t::instance().revision());
 		}
 
 		sync_settings_to_obs_data();
@@ -2906,6 +2937,142 @@ public:
 		return true;
 	}
 
+	bool ws_adjust_overlay_counter(const std::string &item_id, const std::string &slot_key,
+				       const std::string &entry_id, const std::string &field_key, int delta,
+				       int *out_new_value) override
+	{
+		bool changed = false;
+		bool need_dispatch = false;
+		{
+			std::lock_guard<std::mutex> lock(state_mutex_);
+			std::string target_id = item_id.empty() ? settings_.active_item_id : item_id;
+			sm_template_data_t *td = nullptr;
+			if (target_id.empty()) {
+				td = &base_browser_settings_.template_data;
+				need_dispatch = true;
+			} else {
+				for (auto &it : settings_.playlist) {
+					if (it.id == target_id) {
+						td = &it.overlay_template_data;
+						need_dispatch = (!overlay_reset_on_stop_ &&
+								 settings_.active_item_id == target_id);
+						break;
+					}
+				}
+			}
+			if (td) {
+				changed = sm_template_adjust_counter(td, slot_key, entry_id, field_key, delta, 0,
+								     9999, out_new_value);
+			}
+		}
+		if (!changed)
+			return false;
+		if (need_dispatch)
+			dispatch_template_event(false);
+		sync_settings_to_obs_data();
+		schedule_dock_refresh();
+		return true;
+	}
+
+	bool ws_control_overlay_timer(const std::string &item_id, const std::string &slot_key,
+				      const std::string &entry_id, const std::string &field_key,
+				      const std::string &action, int seconds_arg, const std::string &direction_arg,
+				      std::string *out_new_raw) override
+	{
+		const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+					       std::chrono::system_clock::now().time_since_epoch())
+					       .count();
+		bool changed = false;
+		bool need_dispatch = false;
+		{
+			std::lock_guard<std::mutex> lock(state_mutex_);
+			std::string target_id = item_id.empty() ? settings_.active_item_id : item_id;
+			sm_template_data_t *td = nullptr;
+			if (target_id.empty()) {
+				td = &base_browser_settings_.template_data;
+				need_dispatch = true;
+			} else {
+				for (auto &it : settings_.playlist) {
+					if (it.id == target_id) {
+						td = &it.overlay_template_data;
+						need_dispatch = (!overlay_reset_on_stop_ &&
+								 settings_.active_item_id == target_id);
+						break;
+					}
+				}
+			}
+			if (td) {
+				changed = sm_template_control_timer(td, slot_key, entry_id, field_key, action, now_ms,
+								    seconds_arg, direction_arg, out_new_raw);
+			}
+		}
+		if (!changed)
+			return false;
+		if (need_dispatch)
+			dispatch_template_event(false);
+		sync_settings_to_obs_data();
+		schedule_dock_refresh();
+		return true;
+	}
+
+	bool ws_preview_overlay_html(const std::string &html_content, const std::string &event_payload_json,
+				     std::string *out_error) override
+	{
+		const std::string dir = sm_get_user_templates_dir_utf8();
+		std::string preview_path;
+		if (!sm_overlay_write_preview_file(dir, "sm_" + instance_uuid_, html_content, &preview_path, out_error))
+			return false;
+
+		sm_browser_settings_t bs;
+		{
+			std::lock_guard<std::mutex> lock(state_mutex_);
+			browser_preview_active_ = true;
+			browser_preview_file_path_ = preview_path;
+			browser_preview_payload_ = event_payload_json;
+			bs = settings_.browser;
+			bs.enabled = true;
+			bs.overlay_mode = sm_overlay_mode_t::SM_OVERLAY_MODE_BROWSER;
+			bs.is_local_file = true;
+			bs.local_file = preview_path;
+			bs.visible = true;
+		}
+		const uint64_t gen_before = browser_.content_generation();
+		apply_browser_runtime_settings(bs);
+		browser_.set_visible(true);
+		if (gen_before == browser_.content_generation() && !event_payload_json.empty())
+			browser_.dispatch_js_event("streammedia:template", event_payload_json);
+		if (!event_payload_json.empty()) {
+			std::lock_guard<std::mutex> lock(state_mutex_);
+			last_template_payload_ = event_payload_json;
+			template_replay_1_ms_ = 250.0;
+			template_replay_2_ms_ = 800.0;
+			template_replay_3_ms_ = 1500.0;
+		}
+		return true;
+	}
+
+	bool ws_clear_overlay_preview() override
+	{
+		sm_browser_settings_t bs;
+		bool was_active = false;
+		{
+			std::lock_guard<std::mutex> lock(state_mutex_);
+			was_active = browser_preview_active_;
+			browser_preview_active_ = false;
+			sm_overlay_remove_preview_file(browser_preview_file_path_);
+			browser_preview_file_path_.clear();
+			browser_preview_payload_.clear();
+			bs = settings_.browser;
+			materialize_browser_for_template(&bs, sm_get_all_overlay_templates());
+		}
+		if (was_active) {
+			const uint64_t gen_before = browser_.content_generation();
+			apply_browser_runtime_settings(bs);
+			dispatch_template_event(browser_.content_generation() != gen_before);
+		}
+		return true;
+	}
+
 	obs_media_state media_state_for_obs() const { return to_obs_media_state(video_.get_status().state); }
 	int64_t media_duration_ms() const { return video_.get_status().duration_ms; }
 	int64_t media_position_ms() const { return video_.get_status().position_ms; }
@@ -3041,6 +3208,45 @@ private:
 		browser_.dispatch_js_event("streammedia:state", sm_browser_build_js_event_json(payload));
 	}
 
+	void sync_active_item_audio_dsp(const sm_playlist_item_t &item, const sm_global_config_t &gcfg,
+					uint64_t probe_rev)
+	{
+		last_dsp_probe_rev_ = probe_rev;
+		last_dsp_norm_enabled_ = gcfg.audio_normalize_enabled;
+		last_dsp_target_lufs_ = gcfg.audio_target_lufs;
+		last_dsp_max_gain_db_ = gcfg.audio_max_gain_db;
+
+		double gain_db = 0.0;
+		bool norm_enabled = false;
+		double target_lufs = -16.0;
+		double max_gain_db = 12.0;
+		sm_resolve_item_audio_policy(item, gcfg, &gain_db, &norm_enabled, &target_lufs, &max_gain_db, nullptr);
+
+		const float manual_lin = static_cast<float>(sm_db_to_linear(gain_db));
+		if (item.item_type == sm_item_type_t::SM_ITEM_IMAGE || item.file_path.empty() || !norm_enabled) {
+			audio_mixer_.set_active_gain(manual_lin, 1.0f);
+			audio_mixer_.set_realtime_lufs(false, static_cast<float>(target_lufs),
+						       static_cast<float>(max_gain_db));
+			return;
+		}
+
+		double measured_lufs = 0.0;
+		bool attempted = false;
+		if (sm_media_probe_cache_t::instance().cached_lufs(item.file_path, &measured_lufs, &attempted)) {
+			const double corr_db = sm_compute_lufs_gain_db(measured_lufs, target_lufs, max_gain_db);
+			audio_mixer_.set_active_gain(manual_lin, static_cast<float>(sm_db_to_linear(corr_db)));
+			audio_mixer_.set_realtime_lufs(false, static_cast<float>(target_lufs),
+						       static_cast<float>(max_gain_db));
+		} else {
+			if (!attempted)
+				sm_media_probe_cache_t::instance().request_or_get(item.file_path, item.trim_in_ms,
+										  false);
+			audio_mixer_.set_active_gain(manual_lin, 1.0f);
+			audio_mixer_.set_realtime_lufs(true, static_cast<float>(target_lufs),
+						       static_cast<float>(max_gain_db));
+		}
+	}
+
 	bool apply_item_runtime_config(const sm_playlist_item_t &item, bool start_playback)
 	{
 		sm_video_settings_t vs;
@@ -3065,6 +3271,9 @@ private:
 			settings_.video.trim_in_ms = std::max<int64_t>(0, item.trim_in_ms);
 			settings_.video.trim_out_ms = std::max<int64_t>(0, item.trim_out_ms);
 			settings_.video.crossfade_ms = sm_clamp_crossfade_ms(item.crossfade_ms);
+			settings_.video.audio_gain_db = item.audio_gain_db;
+			settings_.video.audio_norm_mode = item.audio_norm_mode;
+			settings_.video.audio_fade_out_ms = item.audio_fade_out_ms;
 			settings_.automation.stop_stream_on_video_end = item.stop_stream_on_end;
 
 			// Never poison persisted settings_.video.autoplay with runtime playback;
@@ -3120,6 +3329,8 @@ private:
 
 		const uint64_t gen_before = browser_.content_generation();
 		video_.apply_settings(vs);
+		sync_active_item_audio_dsp(item, sm_global_config_get(),
+					   sm_media_probe_cache_t::instance().revision());
 		browser_.apply_settings(bs);
 		browser_.sync_canvas_size(canvas_.width(), canvas_.height());
 		dispatch_template_event(browser_.content_generation() != gen_before);
@@ -3415,6 +3626,17 @@ private:
 		audio_.set_monitoring_mode(normalized.video.audio_monitoring);
 		audio_.set_browser_audio_enabled(normalized.browser.audio_enabled);
 		audio_.sync_sources(video_.child_source(), video_.fading_child_source(), browser_.child_source());
+		{
+			sm_playlist_item_t synth;
+			synth.file_path = normalized.video.file_path;
+			synth.item_type = normalized.video.item_type;
+			synth.trim_in_ms = normalized.video.trim_in_ms;
+			synth.audio_gain_db = normalized.video.audio_gain_db;
+			synth.audio_norm_mode = normalized.video.audio_norm_mode;
+			synth.audio_fade_out_ms = normalized.video.audio_fade_out_ms;
+			sync_active_item_audio_dsp(synth, sm_global_config_get(),
+						   sm_media_probe_cache_t::instance().revision());
+		}
 
 		if (sync_global_drop) {
 			sm_global_config_t cfg = sm_global_config_get();
@@ -3489,49 +3711,60 @@ private:
 		const bool in_program = video_.is_owner_active();
 		{
 			std::lock_guard<std::mutex> lock(state_mutex_);
-			if (settings_.browser.overlay_mode != sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE ||
-			    !settings_.browser.enabled) {
+			if (browser_preview_active_) {
+				payload = browser_preview_payload_;
+				last_template_payload_ = payload;
+				if (schedule_replay_burst && !payload.empty()) {
+					template_replay_1_ms_ = 250.0;
+					template_replay_2_ms_ = 800.0;
+					template_replay_3_ms_ = 1500.0;
+				}
+			} else if (settings_.browser.overlay_mode != sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE ||
+				   !settings_.browser.enabled) {
 				last_template_payload_.clear();
 				template_replay_1_ms_ = 0.0;
 				template_replay_2_ms_ = 0.0;
 				template_replay_3_ms_ = 0.0;
 				return;
-			}
-			const sm_playlist_item_t *active_item = nullptr;
-			if (!overlay_reset_on_stop_ && !settings_.active_item_id.empty()) {
-				for (const auto &it : settings_.playlist) {
-					if (it.id == settings_.active_item_id) {
-						active_item = &it;
-						break;
+			} else {
+				const sm_playlist_item_t *active_item = nullptr;
+				if (!overlay_reset_on_stop_ && !settings_.active_item_id.empty()) {
+					for (const auto &it : settings_.playlist) {
+						if (it.id == settings_.active_item_id) {
+							active_item = &it;
+							break;
+						}
 					}
 				}
-			}
-			const auto *tpl_def = resolve_template_def_in_registry(reg, settings_.browser.template_id);
-			const sm_template_data_t &eff_data = active_item ? active_item->overlay_template_data
-									 : base_browser_settings_.template_data;
-			const auto resolved_opts = sm_template_resolve_options(
-				tpl_def, &base_browser_settings_.template_data,
-				active_item ? &active_item->overlay_template_data : nullptr);
-			const bool active = settings_.browser.visible &&
-					    (!active_item ||
-					     active_item->overlay_mode !=
-						     sm_item_overlay_mode_t::SM_ITEM_OVERLAY_DISABLED);
-			emit_rev = ++template_revision_;
-			emit_uuid = settings_.instance_uuid;
-			emit_item_id = active_item ? active_item->id : std::string();
-			emit_tpl_id = tpl_def ? tpl_def->id : settings_.browser.template_id;
-			payload = sm_template_build_js_event_json(emit_rev, emit_tpl_id, emit_item_id, active,
-								  in_program, tpl_def, eff_data, resolved_opts);
-			last_template_payload_ = payload;
-			if (schedule_replay_burst) {
-				template_replay_1_ms_ = 250.0;
-				template_replay_2_ms_ = 800.0;
-				template_replay_3_ms_ = 1500.0;
+				const auto *tpl_def = resolve_template_def_in_registry(reg, settings_.browser.template_id);
+				const sm_template_data_t &eff_data = active_item ? active_item->overlay_template_data
+										 : base_browser_settings_.template_data;
+				const auto resolved_opts = sm_template_resolve_options(
+					tpl_def, &base_browser_settings_.template_data,
+					active_item ? &active_item->overlay_template_data : nullptr);
+				const bool active = settings_.browser.visible &&
+						    (!active_item ||
+						     active_item->overlay_mode !=
+							     sm_item_overlay_mode_t::SM_ITEM_OVERLAY_DISABLED);
+				emit_rev = ++template_revision_;
+				emit_uuid = settings_.instance_uuid;
+				emit_item_id = active_item ? active_item->id : std::string();
+				emit_tpl_id = tpl_def ? tpl_def->id : settings_.browser.template_id;
+				payload = sm_template_build_js_event_json(emit_rev, emit_tpl_id, emit_item_id, active,
+									  in_program, tpl_def, eff_data, resolved_opts);
+				last_template_payload_ = payload;
+				if (schedule_replay_burst) {
+					template_replay_1_ms_ = 250.0;
+					template_replay_2_ms_ = 800.0;
+					template_replay_3_ms_ = 1500.0;
+				}
 			}
 		}
 		if (!payload.empty()) {
 			browser_.dispatch_js_event("streammedia:template", payload);
-			sm_websocket_emit_template_state(emit_uuid, source_name(), emit_item_id, emit_tpl_id, emit_rev);
+			if (!emit_uuid.empty())
+				sm_websocket_emit_template_state(emit_uuid, source_name(), emit_item_id, emit_tpl_id,
+								 emit_rev);
 		}
 	}
 
@@ -3702,6 +3935,13 @@ private:
 	std::string preloaded_item_id_;
 	std::string instance_uuid_;
 	std::atomic<uint64_t> playlist_revision_{0};
+	uint64_t last_dsp_probe_rev_ = 0;
+	bool last_dsp_norm_enabled_ = false;
+	double last_dsp_target_lufs_ = -16.0;
+	double last_dsp_max_gain_db_ = 12.0;
+	bool browser_preview_active_ = false;
+	std::string browser_preview_file_path_;
+	std::string browser_preview_payload_;
 };
 
 std::string build_unique_scene_source_name(const std::string &scene_name)

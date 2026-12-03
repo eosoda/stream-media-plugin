@@ -5,7 +5,10 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #pragma once
 
+#include "overlay/overlay-template.h"
+
 #include <string>
+#include <vector>
 
 #if defined(SM_HAS_OBS) && defined(SM_HAS_FRONTEND) && defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
 #include <QWidget>
@@ -37,6 +40,11 @@ public:
 	void shutdown_ui();
 
 private:
+	struct sm_live_timer_label_t {
+		QLabel *label = nullptr;
+		sm_timer_state_t state;
+	};
+
 	void rebuild_cards();
 	void poll_tick();
 
@@ -44,6 +52,7 @@ private:
 	bool shutting_down_ = false;
 	int modal_depth_ = 0;
 	std::string last_render_sig_;
+	std::vector<sm_live_timer_label_t> live_timers_;
 
 	QPushButton *scope_scene_btn_ = nullptr;
 	QPushButton *scope_all_btn_ = nullptr;

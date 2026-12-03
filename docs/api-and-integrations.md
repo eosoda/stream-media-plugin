@@ -9,7 +9,7 @@ Referência completa de integrações externas do **StreamMedia Engine** (`strea
 - **Vendor Name:** `stream_media`
 - **Endereçamento de instância:** passe `"uuid"` (aceita tanto o `instance_uuid` interno quanto o `inputUuid` nativo do OBS) ou `"sourceName"` em `requestData`. Quando existem múltiplas instâncias e nenhum identificador é fornecido, o roteador recusa com erro para evitar ambiguidade (exceto `ListInstances`).
 
-### 1.1 Comandos Suportados (41 comandos)
+### 1.1 Comandos Suportados (55 comandos)
 
 | Grupo | Comando | Parâmetros principais (`requestData`) | Retorno / Efeito |
 |---|---|---|---|
@@ -58,6 +58,16 @@ Referência completa de integrações externas do **StreamMedia Engine** (`strea
 | **Templates / GC** | `UpsertTemplateEntry` | `uuid`, `itemId` (opcional), `slotKey`, `entryId` (opcional), `labelOverride` (opcional), `values` (`object`), `activate` (`bool`, opcional) | Cria ou edita registro de GC no slot; atualiza ao vivo se já estiver visível no ar ou ativa imediatamente se `activate=true` |
 | **Templates / GC** | `DeleteTemplateEntry` | `uuid`, `itemId` (opcional), `slotKey`, `entryId` | Remove o registro de GC do slot, limpa vínculos órfãos e oculta o slot caso estivesse visível no ar |
 | **Descoberta** | `ListInstances` | *(nenhum)* | Lista todas as fontes `stream_media` registradas (`uuid`, `obsUuid`, `sourceName`, `inProgram`, `inPreview`, `itemCount`) |
+| **Overlay Sources** | `ListOverlaySources` | `currentSceneOnly` (opcional) | Lista fontes independentes `StreamMedia Overlay` (`uuid`, `obsUuid`, `sourceName`, `templateId`, `slots`, `previewActive`) |
+| **Overlay Sources** | `GetOverlaySourceState` | `overlayUuid` | Retorna estado completo da fonte `StreamMedia Overlay`, manifesto e registros dos slots |
+| **Overlay Sources** | `ActivateOverlayEntry` | `overlayUuid`, `slotKey`, `entryId`, `respectLinks`, `toggleOff` | Exibe/alterna um registro de GC na fonte `StreamMedia Overlay` |
+| **Overlay Sources** | `ClearOverlaySource` | `overlayUuid`, `slotKey` (opcional) | Oculta um slot ou todos os slots da fonte `StreamMedia Overlay` |
+| **Overlay Sources** | `UpsertOverlayEntry` | `overlayUuid`, `slotKey`, `entryId`, `labelOverride`, `values`, `activate` | Cria ou edita registro de GC na fonte `StreamMedia Overlay` |
+| **Overlay Sources** | `DeleteOverlayEntry` | `overlayUuid`, `slotKey`, `entryId` | Remove registro de GC da fonte `StreamMedia Overlay` |
+| **Widgets / Live** | `AdjustOverlayCounter` | `uuid` ou `overlayUuid`, `slotKey`, `entryId`, `fieldKey`, `delta`, `itemId` (se `StreamMedia`) | Incrementa/decrementa campo `"counter"` (ex.: placar +1/-1) ao vivo e retorna `value` |
+| **Widgets / Live** | `ControlOverlayTimer` | `uuid` ou `overlayUuid`, `slotKey`, `entryId`, `fieldKey`, `action` (`start`/`pause`/`reset`/`set`/`toggle`), `seconds`, `direction`, `itemId` | Controla campo `"timer"` (`base_sec\|running\|direction\|started_epoch_ms`) e retorna `timerRaw` e `timerDisplay` |
+| **Live Preview** | `PreviewOverlayTemplate` | `uuid` ou `overlayUuid`, `html`, `payload` (opcional) | Aplica HTML + payload efêmeros para teste na cena sem salvar em disco (`_live_preview_*.html`) |
+| **Live Preview** | `ClearOverlayPreview` | `uuid` ou `overlayUuid` | Limpa o preview temporário e restaura o template original da fonte |
 
 ### 1.2 Eventos Emitidos (`VendorEvent`)
 
@@ -66,6 +76,7 @@ Referência completa de integrações externas do **StreamMedia Engine** (`strea
 | `MediaStateChanged` | `uuid`, `sourceName`, `state`, `filePath` | Transição de estado de mídia (`PLAYING`, `PAUSED`, `STOPPED`, `ENDED`, `ERROR`) |
 | `OverlayStateChanged` | `uuid`, `sourceName`, `visible`, `url` | Mudança de visibilidade, URL ou recarregamento do Browser Layer |
 | `TemplateStateChanged` | `uuid`, `sourceName`, `state` (`itemId`), `message` (`templateId\|revision`) | Alteração ao vivo de qualquer slot, vínculo ou opção do Template de Overlay |
+| `OverlaySourcesChanged` | `uuid` (`overlayUuid`), `sourceName`, `state` (`activated`/`cleared`/`upserted`/`deleted`/`counter`/`timer`/`preview`), `message` (`templateId\|revision`) | Qualquer alteração de conteúdo, widget ou preview em uma fonte `StreamMedia Overlay` |
 | `OverlayTemplatesChanged` | `uuid` (`templateId`), `state` (`saved`/`duplicated`/`deleted`), `sourceName` (`totalCount`) | Criação, edição, clonagem ou exclusão de um template na biblioteca global |
 | `PlaylistChanged` | `uuid`, `sourceName`, `state` (`itemCount`), `message` (`revision`) | Qualquer adição, importação, Watch Folder, edição, reordenação ou remoção na playlist |
 | `AutomationTriggered` | `uuid`, `sourceName`, `state: "STOP_STREAM_REQUESTED"` | Encerramento automático da transmissão disparado com segurança |
@@ -173,6 +184,9 @@ Gerado por `sm_playlist_export_to_file()` e lido por `sm_playlist_import_from_fi
     "trim_in_ms": 0,
     "trim_out_ms": 0,
     "crossfade_ms": 500,
+    "audio_gain_db": 0.0,
+    "audio_norm_mode": 0,
+    "audio_fade_out_ms": -1,
     "target_scene_on_end": "Cena Camera",
     "cue_remaining_ms": 3000,
     "cue_show_overlay": true,
@@ -200,7 +214,11 @@ Salva em `%APPDATA%\obs-studio\plugin_config\stream-media-plugin\stream-media-co
   "drop_mode": 0,
   "preview_drop_action": 1,
   "prefer_stream_media": true,
-  "safety_strict_mode": true
+  "safety_strict_mode": true,
+  "audio_normalize_enabled": false,
+  "audio_target_lufs": -16.0,
+  "audio_max_gain_db": 12.0,
+  "audio_fade_out_ms": 250
 }
 ```
 

@@ -2,6 +2,27 @@
   StreamMedia Engine — Histórico de Versões (Changelog)
 ====================================================================
 
+[v1.7.0] — Áudio Broadcast (LUFS + Fade-Out), Template Studio v2 & Abas da Dock
+--------------------------------------------------------------------
+* Áudio Broadcast Configurável (Global + Por Vídeo):
+  - Normalização ITU-R BS.1770-4 híbrida: medição offline via Media Foundation
+    em cache v3 (MP4/MOV/WMV) e nivelador em tempo real para MKV/WebM/FLV.
+  - Ganho manual por vídeo (-24 a +12 dB), alvo LUFS configurável e fade-out
+    suave (0 a 2000 ms) no Stop manual e na aproximação do Trim Out.
+* Template Studio v2 — Broadcast Pro & Overlays Interativos:
+  - Animações Stagger em cascata por elemento e saída reversa.
+  - Brand Kit 100% offline (paletas, logos Data URI e fontes @font-face).
+  - Live Preview não-destrutivo direto nas cenas do OBS sem salvar em disco.
+  - Novo preset "Placar + Cronômetro Ao Vivo" com widgets counter e timer na
+    Overlay Dock, Painel Web Remoto (aba Overlays & Placar) e 55 comandos WS.
+* Abas da Dock Aprimoradas & UI:
+  - Barra de abas sempre acessível no modo Automático, botões maiores (32 px),
+    setas de rolagem, criação rápida "Nova Aba de Playlist...", fechar no x /
+    botão do meio, duplo clique para renomear, arrastar para reordenar, faixa
+    de cor e contador de itens.
+  - StreamMedia Overlay focado só em templates, ajuste de largura dos botões
+    na Overlay Dock e opção (desmarcada) para abrir o OBS no instalador.
+
 [v1.6.0] — StreamMedia Template Studio (Web), API Global & Monitoramento
 --------------------------------------------------------------------
 * StreamMedia Template Studio (Web — data/studio/index.html):

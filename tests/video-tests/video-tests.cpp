@@ -2,6 +2,7 @@
 StreamMedia Engine - Video Engine Unit Tests
 */
 
+#include "media/media-probe-cache.h"
 #include "video/video-engine.h"
 
 #include <cstdlib>
@@ -761,6 +762,84 @@ int main()
 		SM_CHECK(pf.remaining_duration_ms == 12000);
 
 		std::filesystem::remove_all(pf_dir, pf_ec);
+	}
+
+	// Broadcast Audio v1.7.0: per-item JSON round-trip, policy resolver, probe disk cache v3 LUFS, and Stop fade-out
+	{
+		sm_global_config_t gcfg;
+		gcfg.audio_normalize_enabled = true;
+		gcfg.audio_target_lufs = -14.0;
+		gcfg.audio_max_gain_db = 9.0;
+		gcfg.audio_fade_out_ms = 300;
+
+		sm_playlist_item_t it = sm_playlist_make_item_from_path("C:\\Videos\\BroadcastMix.mp4");
+		it.audio_gain_db = 3.5;
+		it.audio_norm_mode = sm_audio_norm_mode_t::SM_AUDIO_NORM_FORCE_OFF;
+		it.audio_fade_out_ms = 600;
+
+		const std::string json = sm_playlist_serialize_json({it});
+		std::vector<sm_playlist_item_t> parsed;
+		SM_CHECK(sm_playlist_deserialize_json(json, &parsed));
+		SM_CHECK(parsed.size() == 1);
+		SM_CHECK(parsed[0].audio_gain_db == 3.5);
+		SM_CHECK(parsed[0].audio_norm_mode == sm_audio_norm_mode_t::SM_AUDIO_NORM_FORCE_OFF);
+		SM_CHECK(parsed[0].audio_fade_out_ms == 600);
+
+		double out_gain = 0.0;
+		bool out_norm = true;
+		double out_lufs = 0.0;
+		double out_max = 0.0;
+		int out_fade = 0;
+		sm_resolve_item_audio_policy(parsed[0], gcfg, &out_gain, &out_norm, &out_lufs, &out_max, &out_fade);
+		SM_CHECK(out_gain == 3.5);
+		SM_CHECK(!out_norm);
+		SM_CHECK(out_fade == 600);
+
+		parsed[0].audio_norm_mode = sm_audio_norm_mode_t::SM_AUDIO_NORM_INHERIT;
+		parsed[0].audio_fade_out_ms = -1;
+		sm_resolve_item_audio_policy(parsed[0], gcfg, &out_gain, &out_norm, &out_lufs, &out_max, &out_fade);
+		SM_CHECK(out_norm);
+		SM_CHECK(out_lufs == -14.0);
+		SM_CHECK(out_max == 9.0);
+		SM_CHECK(out_fade == 300);
+
+		// Probe disk cache v3 LUFS metadata round-trip
+		const auto probe_dir = std::filesystem::temp_directory_path() / "sm_probe_v3_test";
+		std::error_code pr_ec;
+		std::filesystem::remove_all(probe_dir, pr_ec);
+		std::filesystem::create_directories(probe_dir, pr_ec);
+		const std::string hash_k = sm_probe_disk_cache_hash("C:\\Media\\ClipLUFS.mp4");
+		sm_probe_disk_meta_t meta;
+		meta.file_size = 123456;
+		meta.mtime_sec = 1700000000;
+		meta.duration_ms = 42000;
+		meta.video_width = 1920;
+		meta.video_height = 1080;
+		meta.fps_x100 = 5994;
+		meta.lufs_valid = true;
+		meta.lufs_attempted = true;
+		meta.lufs_x100 = -1825;
+		SM_CHECK(sm_probe_disk_cache_write_meta(probe_dir.string(), hash_k, meta));
+		sm_probe_disk_meta_t read_meta;
+		SM_CHECK(sm_probe_disk_cache_read_meta(probe_dir.string(), hash_k, read_meta));
+		SM_CHECK(read_meta.lufs_valid && read_meta.lufs_attempted && read_meta.lufs_x100 == -1825);
+		std::filesystem::remove_all(probe_dir, pr_ec);
+
+		// Graceful Stop fade-out: 1st stop enters fade (still PLAYING until audio ramps or 2nd stop cuts immediately)
+		const auto f_vid = create_temp_video_file("fade_stop_test.mp4");
+		sm_video_engine_t eng;
+		int nat_ends = 0;
+		eng.set_callbacks({{}, [&](const sm_video_status_t &) { ++nat_ends; }, {}});
+		SM_CHECK(eng.set_file(f_vid.string()));
+		eng.set_media_dimensions_for_test(1920, 1080, 10000);
+		eng.set_audio_fade_out_ms(400);
+		SM_CHECK(eng.play());
+		SM_CHECK(eng.stop()); // 1st click: starts stop fade-out
+		SM_CHECK(eng.stop()); // 2nd click: immediate cut to STOPPED
+		SM_CHECK(eng.get_status().state == sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
+		eng.simulate_natural_end_for_test();
+		SM_CHECK(nat_ends == 0);
+		std::filesystem::remove_all(f_vid.parent_path(), pr_ec);
 	}
 
 	std::cout << "[PASS] video-tests\n";

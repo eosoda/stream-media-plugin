@@ -640,6 +640,81 @@
     z-index: 200;
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .preview-popover {
+    position: fixed;
+    top: 56px;
+    left: 12px;
+    width: 320px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 12px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+    z-index: 150;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .brand-swatch-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .brand-logo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 8px;
+  }
+  .brand-logo-thumb {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+  }
+  .brand-logo-thumb img {
+    width: 56px;
+    height: 40px;
+    object-fit: contain;
+    background: rgba(255,255,255,0.04);
+    border-radius: 4px;
+  }
+  .brand-font-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 11px;
+  }
+  .sim-widget-box {
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .sim-widget-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .sim-widget-val {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    font-size: 12px;
+    font-weight: 800;
+    min-width: 44px;
+    text-align: center;
+  }
   .hidden { display: none !important; }
   .muted { color: var(--muted); font-size: 11px; }
 </style>
@@ -672,6 +747,29 @@
     <div class="topbar-group">
       <button id="undoBtn" type="button" class="btn-ghost" title="Desfazer (Ctrl+Z)" disabled>↶</button>
       <button id="redoBtn" type="button" class="btn-ghost" title="Refazer (Ctrl+Y)" disabled>↷</button>
+      <button id="brandKitBtn" type="button" title="Paletas, Logos e Fontes Offline">Brand Kit</button>
+      <div style="position:relative;display:inline-flex;align-items:center;">
+        <button id="obsPreviewBtn" type="button" title="Preview ao vivo direto na cena do OBS sem salvar">Preview no OBS <span id="obsPreviewBadge" class="hidden" style="color:#4ade80;">●</span></button>
+        <div id="obsPreviewPopover" class="preview-popover hidden">
+          <div class="section-title">
+            <span>Preview Ao Vivo no OBS</span>
+            <button id="refreshObsTargetsBtn" type="button" class="btn-xs" title="Atualizar fontes do OBS">↻</button>
+          </div>
+          <div class="field-row">
+            <label>Fonte de destino (Overlay ou Vídeo)</label>
+            <select id="obsPreviewTargetSelect"></select>
+          </div>
+          <label class="check-line">
+            <input id="obsPreviewAutoSync" type="checkbox">
+            <span>Auto-sincronizar ao editar</span>
+          </label>
+          <div class="topbar-group" style="justify-content:space-between;">
+            <button id="obsPreviewSendBtn" type="button" class="btn-primary" style="flex:1;">Enviar Preview</button>
+            <button id="obsPreviewClearBtn" type="button" class="btn-danger">Limpar</button>
+          </div>
+          <div id="obsPreviewStatus" class="muted">Conecte ao OBS para testar na cena sem salvar.</div>
+        </div>
+      </div>
       <button id="newPresetBtn" type="button">+ Novo / Presets</button>
       <button id="openFileBtn" type="button">Abrir .html</button>
       <input id="openFileInput" type="file" accept=".html,.htm" class="hidden">
@@ -829,6 +927,69 @@
       <button id="closePresetBtn" type="button" class="btn-xs">Fechar</button>
     </div>
     <div id="presetGrid" class="preset-grid"></div>
+  </div>
+</div>
+
+<!-- Brand Kit Offline Modal -->
+<div id="brandKitModal" class="modal-backdrop hidden">
+  <div class="modal-card" style="max-width:640px;">
+    <div class="section-title">
+      <span>Brand Kit Offline (Paletas, Logos e Fontes)</span>
+      <button id="closeBrandKitBtn" type="button" class="btn-xs">Fechar</button>
+    </div>
+
+    <div class="topbar-group" style="justify-content:space-between;flex-wrap:wrap;">
+      <div class="topbar-group" style="flex:1;min-width:220px;">
+        <select id="brandKitSelect" style="flex:1;"></select>
+        <button id="brandKitNewBtn" type="button" class="btn-xs">+ Novo Kit</button>
+        <button id="brandKitDelBtn" type="button" class="btn-xs btn-danger">Excluir</button>
+      </div>
+      <div class="topbar-group">
+        <button id="brandKitImportBtn" type="button" class="btn-xs">Importar JSON</button>
+        <input id="brandKitImportInput" type="file" accept=".json,application/json" class="hidden">
+        <button id="brandKitExportBtn" type="button" class="btn-xs">Exportar JSON</button>
+      </div>
+    </div>
+
+    <div class="section-box">
+      <div class="section-title">
+        <span>Identidade & Paleta</span>
+        <button id="brandKitApplyPaletteBtn" type="button" class="btn-xs btn-primary">Aplicar Paleta nos Slots</button>
+      </div>
+      <div class="field-row">
+        <label>Nome do Brand Kit</label>
+        <input id="brandKitNameInput" type="text" placeholder="Ex: Canal Esportes 2026">
+      </div>
+      <div class="brand-swatch-row">
+        <div class="field-row"><label>Destaque</label><input id="bkAccentInput" type="color" value="#2563eb" style="width:100%;"></div>
+        <div class="field-row"><label>Fundo 1</label><input id="bkBg1Input" type="color" value="#0b101b" style="width:100%;"></div>
+        <div class="field-row"><label>Fundo 2</label><input id="bkBg2Input" type="color" value="#162238" style="width:100%;"></div>
+        <div class="field-row"><label>Texto</label><input id="bkTextInput" type="color" value="#f8fafc" style="width:100%;"></div>
+      </div>
+    </div>
+
+    <div class="section-box">
+      <div class="section-title">
+        <span>Logos Offline (Data URI)</span>
+        <label class="btn-xs btn-primary" style="cursor:pointer;display:inline-flex;align-items:center;">
+          + Enviar Logo
+          <input id="bkLogoUploadInput" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" class="hidden">
+        </label>
+      </div>
+      <div id="bkLogosGrid" class="brand-logo-grid"></div>
+    </div>
+
+    <div class="section-box">
+      <div class="section-title">
+        <span>Fontes Offline no Template (@font-face Base64)</span>
+        <label class="btn-xs btn-primary" style="cursor:pointer;display:inline-flex;align-items:center;">
+          + Embutir Fonte (.woff2/.ttf/.otf)
+          <input id="bkFontUploadInput" type="file" accept=".woff2,.woff,.ttf,.otf" class="hidden">
+        </label>
+      </div>
+      <div class="muted">As fontes adicionadas ficam salvas dentro do arquivo .html do template (100% offline no OBS).</div>
+      <div id="bkFontsList" style="display:flex;flex-direction:column;gap:5px;"></div>
+    </div>
   </div>
 </div>
 
@@ -1011,6 +1172,7 @@
       accentColor: "#2563eb",
       enterAnim: "slide-left",
       exitAnim: "slide-left",
+      exitStaggerMode: "reverse",
       durationMs: 360,
       swapAnim: "fade-slide",
       subfields: [
@@ -1037,7 +1199,8 @@
       pill: false,
       pillBg: "#2563eb",
       pillUseAccent: true,
-      hideIfEmpty: true
+      hideIfEmpty: true,
+      staggerMs: 0
     }, overrides);
   }
 
@@ -1327,6 +1490,63 @@
       }
     },
     {
+      id: "scoreboard_live_pro",
+      title: "Placar + Cronômetro Ao Vivo",
+      desc: "Placar interativo (Time A x Time B), contadores +1/-1 e cronômetro regressivo/progressivo.",
+      build() {
+        return {
+          schemaVersion: 1,
+          manifest: {
+            id: "scoreboard_live_pro",
+            name: "Placar + Cronômetro Ao Vivo",
+            description: "Placar esportivo com contadores e cronômetro sincronizados ao vivo.",
+            version: "1.0.0",
+            author: "StreamMedia Studio",
+            defaultStartBehavior: "manual",
+            defaultAutoHideSec: 0,
+            defaultHideOnStop: false,
+            options: [
+              { key: "accentColor", label: "Cor da transmissão", type: "color", default: "#10b981" },
+              { key: "style", label: "Visual", type: "select", default: "broadcast", options: ["broadcast|Broadcast", "glass|Glass Blur", "solid|Sólido"] }
+            ]
+          },
+          slots: [
+            makeDefaultSlot({
+              key: "placar",
+              label: "Placar Ao Vivo",
+              displayFormat: "{time_a} {pts_a} x {pts_b} {time_b}",
+              anchor: "top-left", x: 64, y: 48, maxWidth: 920, minWidth: 420,
+              direction: "row", gap: 14, padX: 20, padY: 10,
+              bgColor: "#081412", bgColor2: "#102824", accentBar: "left", accentWidth: 6,
+              exitStaggerMode: "reverse",
+              subfields: [
+                { key: "time_a", label: "Time A", type: "text", placeholder: "BRA", default: "BRA", required: true },
+                { key: "pts_a", label: "Gols A", type: "counter", placeholder: "0", default: "0", required: false },
+                { key: "pts_b", label: "Gols B", type: "counter", placeholder: "0", default: "0", required: false },
+                { key: "time_b", label: "Time B", type: "text", placeholder: "ARG", default: "ARG", required: true },
+                { key: "cronometro", label: "Cronômetro", type: "timer", placeholder: "00:00", default: "0|0|up|0", required: false }
+              ],
+              elements: [
+                { id: uid("dot"), type: "pulse", size: 10, color: "#ef4444", useAccentColor: false, staggerMs: 0 },
+                makeTextEl({ bindSubfield: "time_a", fontSize: 22, fontWeight: "800", uppercase: true, letterSpacing: 1.0, staggerMs: 40 }),
+                makeTextEl({ bindSubfield: "pts_a", fontFamily: OFFLINE_FONT_STACKS[3].value, fontSize: 26, fontWeight: "800", pill: true, pillUseAccent: true, hideIfEmpty: false, staggerMs: 80 }),
+                makeTextEl({ bindSubfield: "", staticText: "×", fontSize: 18, fontWeight: "700", color: "#94a3b8", hideIfEmpty: false, staggerMs: 100 }),
+                makeTextEl({ bindSubfield: "pts_b", fontFamily: OFFLINE_FONT_STACKS[3].value, fontSize: 26, fontWeight: "800", pill: true, pillUseAccent: true, hideIfEmpty: false, staggerMs: 120 }),
+                makeTextEl({ bindSubfield: "time_b", fontSize: 22, fontWeight: "800", uppercase: true, letterSpacing: 1.0, staggerMs: 160 }),
+                { id: uid("div"), type: "divider", color: "rgba(255,255,255,0.22)", useAccentColor: false, staggerMs: 180 },
+                makeTextEl({ bindSubfield: "cronometro", fontFamily: OFFLINE_FONT_STACKS[3].value, fontSize: 22, fontWeight: "700", useAccentColor: true, hideIfEmpty: false, staggerMs: 220 })
+              ]
+            })
+          ],
+          sampleData: {
+            placar: [
+              { id: "p1", values: { time_a: "BRASIL", pts_a: "2", pts_b: "1", time_b: "CHILE", cronometro: "2715|0|up|0" } }
+            ]
+          }
+        };
+      }
+    },
+    {
       id: "blank_minimal",
       title: "Em Branco (Minimalista)",
       desc: "Um único slot limpo pronto para personalizar do zero.",
@@ -1417,6 +1637,12 @@
       reqSeq: 0,
       pending: new Map(),
       templates: [],
+      overlaySources: [],
+      instances: [],
+      previewTargetKey: "",
+      previewAutoSync: false,
+      previewActive: false,
+      previewDebounce: null,
       pendingOpenTemplateId: ""
     }
   };
@@ -1437,6 +1663,8 @@
         for (const sf of (sl.subfields || [])) {
           if (sf.type === "color") { valsA[sf.key] = sf.default || "#3b82f6"; valsB[sf.key] = "#10b981"; }
           else if (sf.type === "bool") { valsA[sf.key] = "true"; valsB[sf.key] = "false"; }
+          else if (sf.type === "counter") { valsA[sf.key] = sf.default || "0"; valsB[sf.key] = "1"; }
+          else if (sf.type === "timer") { valsA[sf.key] = sf.default || "0|0|up|0"; valsB[sf.key] = "60|0|down|0"; }
           else {
             valsA[sf.key] = sf.default || sf.placeholder?.replace(/^Ex:\s*/i, "") || (sf.label + " A");
             valsB[sf.key] = (sf.label || sf.key) + " (Troca B)";
@@ -1539,6 +1767,62 @@
   // ---------------------------------------------------------------------------
   // 5. HTML Generator (Visual Project -> Clean Self-Contained Offline HTML)
   // ---------------------------------------------------------------------------
+  function parseStudioTimerState(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return { baseSec: 0, running: false, direction: "up", startedEpochMs: 0 };
+    if (s.includes("|")) {
+      const parts = s.split("|");
+      return {
+        baseSec: Math.max(0, parseInt(parts[0], 10) || 0),
+        running: parts[1] === "1" || parts[1] === "true",
+        direction: String(parts[2] || "").toLowerCase() === "down" ? "down" : "up",
+        startedEpochMs: parseInt(parts[3], 10) || 0
+      };
+    }
+    const mmss = s.match(/^(\d+):(\d{1,2})$/);
+    if (mmss) {
+      return {
+        baseSec: Math.max(0, (parseInt(mmss[1], 10) || 0) * 60 + (parseInt(mmss[2], 10) || 0)),
+        running: false,
+        direction: "up",
+        startedEpochMs: 0
+      };
+    }
+    return { baseSec: Math.max(0, parseInt(s, 10) || 0), running: false, direction: "up", startedEpochMs: 0 };
+  }
+
+  function formatStudioTimerState(ts) {
+    const base = Math.max(0, Math.floor(ts.baseSec || 0));
+    const run = ts.running ? 1 : 0;
+    const dir = ts.direction === "down" ? "down" : "up";
+    const started = run && ts.startedEpochMs > 0 ? Math.floor(ts.startedEpochMs) : 0;
+    return `${base}|${run}|${dir}|${started}`;
+  }
+
+  function computeStudioTimerEffectiveSec(ts) {
+    if (!ts.running || ts.startedEpochMs <= 0) return Math.max(0, Math.floor(ts.baseSec || 0));
+    const elSec = Math.max(0, Math.floor((Date.now() - ts.startedEpochMs) / 1000));
+    return ts.direction === "down" ? Math.max(0, (ts.baseSec || 0) - elSec) : ((ts.baseSec || 0) + elSec);
+  }
+
+  function formatStudioTimerMMSS(ts) {
+    const total = Math.max(0, Math.floor(computeStudioTimerEffectiveSec(ts)));
+    const hh = Math.floor(total / 3600);
+    const mm = Math.floor((total % 3600) / 60);
+    const ss = total % 60;
+    return (hh > 0 ? String(hh) + ":" : "") + String(mm).padStart(2, "0") + ":" + String(ss).padStart(2, "0");
+  }
+
+  function buildBrandFontsCssBlock(fonts) {
+    if (!Array.isArray(fonts) || !fonts.length) return "";
+    const rules = fonts.filter(f => f && f.family && f.dataUri).map(f => {
+      const fam = String(f.family).replace(/["'\\]/g, "");
+      const fmt = String(f.format || "woff2");
+      return `@font-face {\n  font-family: "${fam}";\n  src: url("${f.dataUri}") format("${fmt}");\n  font-weight: 100 900;\n  font-display: swap;\n}`;
+    }).join("\n");
+    return `/* SM_BRAND_FONTS_START */\n${rules}\n/* SM_BRAND_FONTS_END */`;
+  }
+
   function animTransformFor(kind, dirSign = 1) {
     switch (kind) {
       case "slide-left": return `translate3d(${-48 * dirSign}px, 0, 0)`;
@@ -1609,11 +1893,16 @@
     let slotJsRender = "";
     let hasClock = false;
     let hasProgress = false;
+    let hasTimer = false;
+
+    const brandFontCss = buildBrandFontsCssBlock(proj.brandFonts || []);
 
     (proj.slots || []).forEach((sl, sIdx) => {
       const sk = sanitizeKey(sl.key, "slot_" + sIdx);
       const cls = `sm-slot-${sIdx}`;
       const dur = Math.max(80, Math.min(2000, Number(sl.durationMs) || 360));
+      const maxStagger = (sl.elements || []).reduce((acc, elItem) => Math.max(acc, Math.max(0, Number(elItem.staggerMs) || 0)), 0);
+      const reverseExit = (sl.exitStaggerMode || "reverse") === "reverse";
       const bg1 = hexToRgba(sl.bgColor || "#0b101b", sl.bgAlpha ?? 0.92);
       const bg2 = hexToRgba(sl.bgColor2 || sl.bgColor || "#162238", sl.bgAlpha ?? 0.92);
       const bgCss = sl.bgType === "solid"
@@ -1676,12 +1965,31 @@
     opacity: 0;
     transform: translate3d(0, 4px, 0);
   }
+  .${cls}-card .sm-stagger-el {
+    opacity: 0;
+    transform: ${animTransformFor(sl.enterAnim || "slide-left", 0.35)};
+    transition: opacity ${dur}ms cubic-bezier(0.22, 1, 0.36, 1), transform ${dur}ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: var(--sm-delay-out, 0ms);
+  }
+  .${cls}-card.visible .sm-stagger-el {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    transition-delay: var(--sm-delay-in, 0ms);
+  }
 `;
 
       let elsHtml = "";
       let elsJs = "";
       (sl.elements || []).forEach((elItem, eIdx) => {
         const eid = `el_${sIdx}_${eIdx}`;
+        const stagIn = Math.max(0, Math.round(Number(elItem.staggerMs) || 0));
+        const stagOut = (maxStagger > 0 && reverseExit) ? Math.max(0, maxStagger - stagIn) : 0;
+        const stagClass = stagIn > 0 ? "sm-stagger-el" : "";
+        const stagStyle = stagIn > 0 ? ` style="--sm-delay-in:${stagIn}ms;--sm-delay-out:${stagOut}ms;"` : "";
+        const boundSfMeta = (sl.subfields || []).find(sf => sf.key === elItem.bindSubfield);
+        const isTimerBind = Boolean(boundSfMeta && boundSfMeta.type === "timer");
+        if (isTimerBind) hasTimer = true;
+
         if (elItem.type === "text") {
           const col = elItem.useAccentColor ? "var(--accent)" : (elItem.color || "#f8fafc");
           const pillCss = elItem.pill
@@ -1703,16 +2011,27 @@
     ${pillCss}
   }
 `;
-          elsHtml += `      <div id="${eid}"></div>\n`;
+          elsHtml += `      <div id="${eid}"${stagClass ? ` class="${stagClass}"` : ""}${stagStyle}${isTimerBind ? ' data-sm-timer="1"' : ""}></div>\n`;
           if (elItem.bindSubfield) {
             const sfKey = JSON.stringify(elItem.bindSubfield);
-            elsJs += `
+            if (isTimerBind) {
+              elsJs += `
+        var v_${eid} = (vals && vals[${sfKey}] !== undefined && vals[${sfKey}] !== null) ? String(vals[${sfKey}]) : "";
+        var node_${eid} = document.getElementById("${eid}");
+        if (node_${eid}) {
+          node_${eid}.setAttribute("data-sm-timer-raw", v_${eid});
+          node_${eid}.textContent = formatSmTimerDisplay(v_${eid});
+          ${elItem.hideIfEmpty !== false ? `node_${eid}.style.display = v_${eid}.trim() ? "" : "none";` : ""}
+        }`;
+            } else {
+              elsJs += `
         var v_${eid} = (vals && vals[${sfKey}] !== undefined && vals[${sfKey}] !== null) ? String(vals[${sfKey}]) : "";
         var node_${eid} = document.getElementById("${eid}");
         if (node_${eid}) {
           node_${eid}.textContent = v_${eid};
           ${elItem.hideIfEmpty !== false ? `node_${eid}.style.display = v_${eid}.trim() ? "" : "none";` : ""}
         }`;
+            }
           } else {
             const st = JSON.stringify(elItem.staticText || "");
             elsJs += `
@@ -1733,7 +2052,7 @@
     display: block;
   }
 `;
-          elsHtml += `      <img id="${eid}" alt="">\n`;
+          elsHtml += `      <img id="${eid}"${stagClass ? ` class="${stagClass}"` : ""}${stagStyle} alt="">\n`;
           if (elItem.bindSubfield) {
             const sfKey = JSON.stringify(elItem.bindSubfield);
             elsJs += `
@@ -1764,7 +2083,7 @@
     flex-shrink: 0;
   }
 `;
-          elsHtml += `      <span id="${eid}"></span>\n`;
+          elsHtml += `      <span id="${eid}"${stagClass ? ` class="${stagClass}"` : ""}${stagStyle}></span>\n`;
         } else if (elItem.type === "clock") {
           hasClock = true;
           const col = elItem.useAccentColor ? "var(--accent)" : (elItem.color || "#cbd5e1");
@@ -1776,7 +2095,7 @@
     color: ${col};
   }
 `;
-          elsHtml += `      <span id="${eid}" class="sm-clock-el" data-sec="${elItem.showSeconds ? "1" : "0"}"></span>\n`;
+          elsHtml += `      <span id="${eid}" class="sm-clock-el${stagClass ? " " + stagClass : ""}"${stagStyle} data-sec="${elItem.showSeconds ? "1" : "0"}"></span>\n`;
         } else if (elItem.type === "divider") {
           const col = elItem.useAccentColor ? "var(--accent)" : (elItem.color || "rgba(255,255,255,0.22)");
           slotCss += `
@@ -1788,7 +2107,7 @@
     flex-shrink: 0;
   }
 `;
-          elsHtml += `      <div id="${eid}"></div>\n`;
+          elsHtml += `      <div id="${eid}"${stagClass ? ` class="${stagClass}"` : ""}${stagStyle}></div>\n`;
         } else if (elItem.type === "progress") {
           hasProgress = true;
           const h = Math.max(2, Number(elItem.height) || 4);
@@ -1802,7 +2121,7 @@
     width: 0%; height: 100%; background: ${col}; transition: width 180ms linear;
   }
 `;
-          elsHtml += `      <div id="${eid}-track"><div id="${eid}-fill" class="sm-progress-fill"></div></div>\n`;
+          elsHtml += `      <div id="${eid}-track"${stagClass ? ` class="${stagClass}"` : ""}${stagStyle}><div id="${eid}-fill" class="sm-progress-fill"></div></div>\n`;
         }
       });
 
@@ -1870,6 +2189,7 @@ ${safeJson(manifestObj)}
 ${safeJson(proj)}
 <\/script>
 <style>
+${brandFontCss}
   :root {
     --accent: ${defaultAccent};
   }
@@ -1951,6 +2271,37 @@ ${slotJsRender}
     handleTemplateEvent(ev && ev.detail);
   });
   window.__smApplyTemplateState = handleTemplateEvent;
+${hasTimer ? `
+  function formatSmTimerDisplay(raw) {
+    var s = String(raw || "").trim();
+    if (!s) return "00:00";
+    if (!s.includes("|")) {
+      if (/^\d+:\d{1,2}$/.test(s)) return s;
+      if (/^\d+$/.test(s)) s = s + "|0|up|0";
+      else return s;
+    }
+    var parts = s.split("|");
+    var baseSec = Math.max(0, parseInt(parts[0], 10) || 0);
+    var running = parts[1] === "1" || parts[1] === "true";
+    var dir = String(parts[2] || "").toLowerCase() === "down" ? "down" : "up";
+    var startedMs = parseInt(parts[3], 10) || 0;
+    var sec = baseSec;
+    if (running && startedMs > 0) {
+      var el = Math.max(0, Math.floor((Date.now() - startedMs) / 1000));
+      sec = dir === "down" ? Math.max(0, baseSec - el) : (baseSec + el);
+    }
+    var hh = Math.floor(sec / 3600);
+    var mm = Math.floor((sec % 3600) / 60);
+    var ss = sec % 60;
+    return (hh > 0 ? String(hh) + ":" : "") + String(mm).padStart(2, "0") + ":" + String(ss).padStart(2, "0");
+  }
+  function updateLiveTimers() {
+    document.querySelectorAll("[data-sm-timer='1']").forEach(function(el) {
+      var raw = el.getAttribute("data-sm-timer-raw") || "";
+      if (raw) el.textContent = formatSmTimerDisplay(raw);
+    });
+  }
+  setInterval(updateLiveTimers, 250);` : ""}
 ${hasProgress ? `
   window.addEventListener("streammedia:time", function(ev) {
     var d = ev && ev.detail;
@@ -2179,6 +2530,7 @@ ${hasClock ? `
       if (state.leftTab === "validator") {
         renderLeftPanel();
       }
+      scheduleObsLivePreviewSync();
     };
 
     if (immediate) {
@@ -2856,6 +3208,12 @@ ${hasClock ? `
         ["slide-down", "Slide Baixo"], ["fade", "Fade"], ["scale-pop", "Zoom Pop"], ["clip-wipe", "Wipe"]
       ], v => { pushUndo(); sl.enterAnim = v; markDirty(true); refreshPreview(true); })
     ]));
+    box.appendChild(el("div", { class: "grid-2" }, [
+      makeInputRow("Duração (ms)", String(sl.durationMs ?? 360), v => { pushUndo(); sl.durationMs = Math.max(80, Math.min(2000, Number(v) || 360)); markDirty(true); refreshPreview(true); }, "number"),
+      makeSelectRow("Stagger na saída", sl.exitStaggerMode || "reverse", [
+        ["reverse", "Reverso cascata"], ["none", "Saída simultânea"]
+      ], v => { pushUndo(); sl.exitStaggerMode = v; markDirty(true); refreshPreview(true); })
+    ]));
 
     // Subfields CRUD
     const sfHdr = el("div", { class: "section-title", style: "margin-top:4px;" }, [
@@ -2874,7 +3232,7 @@ ${hasClock ? `
           el("select", {
             style: "width:auto;flex:1;",
             onchange: (ev) => { pushUndo(); sf.type = ev.target.value; markDirty(true); refreshPreview(); renderSimulator(); }
-          }, ["text", "color", "image", "bool", "select"].map(t => el("option", { value: t, text: t, selected: (sf.type || "text") === t ? "selected" : null }))),
+          }, ["text", "counter", "timer", "color", "image", "bool", "select"].map(t => el("option", { value: t, text: t, selected: (sf.type || "text") === t ? "selected" : null }))),
           (sl.subfields.length > 1) ? el("button", {
             class: "btn-xs btn-danger", text: "Remover", onclick: () => { pushUndo(); sl.subfields.splice(sfIdx, 1); markDirty(true); renderInspector(); refreshPreview(); renderSimulator(); }
           }) : null
@@ -2911,7 +3269,10 @@ ${hasClock ? `
       if (!item.bindSubfield) {
         box.appendChild(makeInputRow("Texto Fixo", item.staticText || "", v => { pushUndo(); item.staticText = v; markDirty(true); refreshPreview(true); }));
       }
-      box.appendChild(makeSelectRow("Fonte (offline)", item.fontFamily || OFFLINE_FONT_STACKS[0].value, OFFLINE_FONT_STACKS.map(f => [f.value, f.label]), v => {
+      const fontOptions = OFFLINE_FONT_STACKS.map(f => [f.value, f.label]).concat(
+        (state.project.brandFonts || []).map(bf => [`"${bf.family}", sans-serif`, `Custom: ${bf.family}`])
+      );
+      box.appendChild(makeSelectRow("Fonte (offline)", item.fontFamily || OFFLINE_FONT_STACKS[0].value, fontOptions, v => {
         pushUndo(); item.fontFamily = v; markDirty(true); refreshPreview(true);
       }));
       box.appendChild(el("div", { class: "grid-3" }, [
@@ -2977,6 +3338,13 @@ ${hasClock ? `
         ]));
       }
     }
+
+    box.appendChild(makeInputRow("Atraso Stagger Entrada (ms)", String(item.staggerMs || 0), v => {
+      pushUndo();
+      item.staggerMs = Math.max(0, Math.min(2000, Math.round(Number(v) || 0)));
+      markDirty(true);
+      refreshPreview(true);
+    }, "number"));
 
     body.appendChild(box);
   }
@@ -3147,10 +3515,60 @@ ${hasClock ? `
       });
       card.appendChild(btns);
 
-      // Quick live value input for active entry's primary subfield
+      // Quick live value input & interactive counter/timer controls for active entry
       const curEntry = samples.find(e => e.id === st.activeEntryId) || samples[0];
-      const firstSf = (sl.subfields || [])[0];
-      if (curEntry && firstSf) {
+      const interactiveSfs = (sl.subfields || []).filter(sf => sf.type === "counter" || sf.type === "timer");
+      if (curEntry && interactiveSfs.length) {
+        const wBox = el("div", { class: "sim-widget-box" });
+        interactiveSfs.forEach(sf => {
+          if (sf.type === "counter") {
+            const val = parseInt(curEntry.values[sf.key] || "0", 10) || 0;
+            wBox.appendChild(el("div", { class: "sim-widget-row" }, [
+              el("span", { class: "muted", text: sf.label || sf.key, style: "flex:1;overflow:hidden;text-overflow:ellipsis;" }),
+              el("button", { class: "btn-xs", text: "-1", onclick: () => { curEntry.values[sf.key] = String(Math.max(0, val - 1)); st.visible = true; state.sim.active = true; dispatchSimulatorTemplate(true); renderSimulator(); } }),
+              el("span", { class: "sim-widget-val", text: String(val) }),
+              el("button", { class: "btn-xs btn-primary", text: "+1", onclick: () => { curEntry.values[sf.key] = String(val + 1); st.visible = true; state.sim.active = true; dispatchSimulatorTemplate(true); renderSimulator(); } })
+            ]));
+          } else if (sf.type === "timer") {
+            const ts = parseStudioTimerState(curEntry.values[sf.key] || sf.default || "0|0|up|0");
+            wBox.appendChild(el("div", { class: "sim-widget-row" }, [
+              el("span", { class: "muted", text: sf.label || sf.key, style: "flex:1;overflow:hidden;text-overflow:ellipsis;" }),
+              el("span", { class: "sim-widget-val sim-live-timer-val", "data-timer-raw": curEntry.values[sf.key] || sf.default || "0|0|up|0", text: formatStudioTimerMMSS(ts) }),
+              el("button", {
+                class: "btn-xs " + (ts.running ? "sim-btn-live" : "btn-primary"),
+                text: ts.running ? "⏸" : "▶",
+                onclick: () => {
+                  const now = Date.now();
+                  if (ts.running) {
+                    ts.baseSec = computeStudioTimerEffectiveSec(ts);
+                    ts.running = false;
+                    ts.startedEpochMs = 0;
+                  } else {
+                    ts.running = true;
+                    ts.startedEpochMs = now;
+                  }
+                  curEntry.values[sf.key] = formatStudioTimerState(ts);
+                  st.visible = true; state.sim.active = true;
+                  dispatchSimulatorTemplate(true); renderSimulator();
+                }
+              }),
+              el("button", {
+                class: "btn-xs",
+                text: "↺",
+                onclick: () => {
+                  ts.running = false; ts.startedEpochMs = 0; ts.baseSec = 0;
+                  curEntry.values[sf.key] = formatStudioTimerState(ts);
+                  dispatchSimulatorTemplate(true); renderSimulator();
+                }
+              })
+            ]));
+          }
+        });
+        card.appendChild(wBox);
+      }
+
+      const firstSf = (sl.subfields || []).find(sf => sf.type !== "counter" && sf.type !== "timer") || (sl.subfields || [])[0];
+      if (curEntry && firstSf && firstSf.type !== "counter" && firstSf.type !== "timer") {
         card.appendChild(el("input", {
           type: "text",
           value: curEntry.values[firstSf.key] || "",
@@ -3307,11 +3725,11 @@ ${hasClock ? `
     const firstSf = (sl.subfields && sl.subfields[0]) ? sl.subfields[0].key : "";
     let item;
     if (type === "text") item = makeTextEl({ bindSubfield: firstSf, fontSize: 22 });
-    else if (type === "image") item = { id: uid("img"), type: "image", bindSubfield: "", dataUri: "", width: 52, height: 52, radius: 6, objectFit: "contain" };
-    else if (type === "pulse") item = { id: uid("dot"), type: "pulse", size: 10, color: "#ef4444", useAccentColor: true };
-    else if (type === "clock") item = { id: uid("clk"), type: "clock", fontSize: 15, fontWeight: "700", color: "#cbd5e1", showSeconds: false };
-    else if (type === "progress") item = { id: uid("prg"), type: "progress", height: 4, color: "#3b82f6", useAccentColor: true };
-    else item = { id: uid("div"), type: "divider", color: "rgba(255,255,255,0.22)", useAccentColor: false };
+    else if (type === "image") item = { id: uid("img"), type: "image", bindSubfield: "", dataUri: "", width: 52, height: 52, radius: 6, objectFit: "contain", staggerMs: 0 };
+    else if (type === "pulse") item = { id: uid("dot"), type: "pulse", size: 10, color: "#ef4444", useAccentColor: true, staggerMs: 0 };
+    else if (type === "clock") item = { id: uid("clk"), type: "clock", fontSize: 15, fontWeight: "700", color: "#cbd5e1", showSeconds: false, staggerMs: 0 };
+    else if (type === "progress") item = { id: uid("prg"), type: "progress", height: 4, color: "#3b82f6", useAccentColor: true, staggerMs: 0 };
+    else item = { id: uid("div"), type: "divider", color: "rgba(255,255,255,0.22)", useAccentColor: false, staggerMs: 0 };
 
     sl.elements.push(item);
     state.selectedSlotIdx = sIdx;
@@ -3549,6 +3967,252 @@ ${hasClock ? `
     } catch {}
   }
 
+  async function fetchObsOverlayTargets() {
+    if (!state.obs.connected) {
+      state.obs.overlaySources = [];
+      state.obs.instances = [];
+      renderObsPreviewTargets();
+      return;
+    }
+    try {
+      const [ovResp, instResp] = await Promise.all([
+        callVendor("ListOverlaySources", { currentSceneOnly: false }).catch(() => null),
+        callVendor("ListInstances", {}).catch(() => null)
+      ]);
+      state.obs.overlaySources = (ovResp && ovResp.ok && Array.isArray(ovResp.sources)) ? ovResp.sources : [];
+      state.obs.instances = (instResp && instResp.ok && Array.isArray(instResp.instances)) ? instResp.instances : [];
+      renderObsPreviewTargets();
+    } catch {}
+  }
+
+  function renderObsPreviewTargets() {
+    const sel = document.getElementById("obsPreviewTargetSelect");
+    const status = document.getElementById("obsPreviewStatus");
+    const badge = document.getElementById("obsPreviewBadge");
+    if (!sel || !status) return;
+    const prevVal = state.obs.previewTargetKey || sel.value || "";
+    sel.innerHTML = "";
+
+    const opts = [];
+    for (const s of (state.obs.overlaySources || [])) {
+      opts.push({
+        key: "overlay:" + s.uuid,
+        label: `[Overlay] ${s.sourceName || s.uuid}${s.previewActive ? " (Preview)" : ""}`,
+        previewActive: Boolean(s.previewActive)
+      });
+    }
+    for (const inst of (state.obs.instances || [])) {
+      opts.push({
+        key: "instance:" + inst.uuid,
+        label: `[StreamMedia] ${inst.sourceName || inst.uuid}`,
+        previewActive: false
+      });
+    }
+
+    if (!state.obs.connected) {
+      sel.appendChild(el("option", { value: "", text: "(OBS desconectado)" }));
+      status.textContent = "Conecte ao OBS para testar na cena sem salvar.";
+      if (badge) badge.classList.add("hidden");
+      return;
+    }
+    if (!opts.length) {
+      sel.appendChild(el("option", { value: "", text: "(Nenhuma fonte StreamMedia no OBS)" }));
+      status.textContent = "Adicione uma fonte StreamMedia ou StreamMedia Overlay no OBS.";
+      if (badge) badge.classList.add("hidden");
+      return;
+    }
+    opts.forEach(o => {
+      sel.appendChild(el("option", { value: o.key, text: o.label, selected: o.key === prevVal ? "selected" : null }));
+    });
+    if (!opts.some(o => o.key === prevVal)) {
+      state.obs.previewTargetKey = opts[0].key;
+      sel.value = opts[0].key;
+    } else {
+      state.obs.previewTargetKey = prevVal;
+    }
+    const anyPrev = state.obs.previewActive || opts.some(o => o.previewActive);
+    if (badge) badge.classList.toggle("hidden", !anyPrev);
+    status.textContent = anyPrev ? "Preview ao vivo ativo no OBS (sem alterar disco)." : "Pronto para enviar preview não-destrutivo.";
+  }
+
+  function scheduleObsLivePreviewSync() {
+    if (!state.obs.connected || !state.obs.previewAutoSync || !state.obs.previewTargetKey) return;
+    clearTimeout(state.obs.previewDebounce);
+    state.obs.previewDebounce = setTimeout(() => {
+      sendObsLivePreview(true);
+    }, 350);
+  }
+
+  async function sendObsLivePreview(silent = false) {
+    if (!state.obs.connected) {
+      if (!silent) showToast("Conecte ao OBS primeiro.");
+      return;
+    }
+    const target = state.obs.previewTargetKey || document.getElementById("obsPreviewTargetSelect")?.value || "";
+    if (!target) {
+      if (!silent) showToast("Selecione uma fonte de destino.");
+      return;
+    }
+    const [kind, id] = target.split(":");
+    const req = { html: currentHtml(), payload: buildSimTemplatePayload() };
+    if (kind === "overlay") req.overlayUuid = id;
+    else req.uuid = id;
+    try {
+      const resp = await callVendor("PreviewOverlayTemplate", req);
+      if (resp && resp.ok) {
+        state.obs.previewActive = true;
+        renderObsPreviewTargets();
+        if (!silent) showToast("Preview enviado ao OBS (não-destrutivo)!");
+      } else if (!silent) {
+        showToast((resp && resp.error) || "Falha ao enviar preview.");
+      }
+    } catch (e) {
+      if (!silent) showToast(e.message || "Erro no Preview OBS.");
+    }
+  }
+
+  async function clearObsLivePreview() {
+    if (!state.obs.connected) return;
+    const target = state.obs.previewTargetKey || document.getElementById("obsPreviewTargetSelect")?.value || "";
+    if (!target) return;
+    const [kind, id] = target.split(":");
+    const req = {};
+    if (kind === "overlay") req.overlayUuid = id;
+    else req.uuid = id;
+    try {
+      await callVendor("ClearOverlayPreview", req);
+      state.obs.previewActive = false;
+      renderObsPreviewTargets();
+      showToast("Preview limpo: fonte restaurada para o template salvo.");
+    } catch (e) {
+      showToast(e.message || "Erro ao limpar preview.");
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 11b. Offline Brand Kit (Palettes, Base64 Logos & Base64 @font-face)
+  // ---------------------------------------------------------------------------
+  const BRAND_KIT_STORAGE_KEY = "sm_studio_brand_kits_v1";
+  let brandKitState = { kits: [], activeId: "" };
+
+  function loadBrandKitsFromStorage() {
+    try {
+      const raw = localStorage.getItem(BRAND_KIT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.kits) && parsed.kits.length) {
+          brandKitState = parsed;
+          return;
+        }
+      }
+    } catch {}
+    brandKitState = {
+      activeId: "kit_default",
+      kits: [{
+        id: "kit_default",
+        name: "Canal Principal",
+        palette: { accent: "#2563eb", bg1: "#0b101b", bg2: "#162238", text: "#f8fafc" },
+        logos: []
+      }]
+    };
+  }
+
+  function saveBrandKitsToStorage() {
+    try { localStorage.setItem(BRAND_KIT_STORAGE_KEY, JSON.stringify(brandKitState)); } catch {}
+  }
+
+  function currentBrandKit() {
+    if (!brandKitState.kits.length) loadBrandKitsFromStorage();
+    return brandKitState.kits.find(k => k.id === brandKitState.activeId) || brandKitState.kits[0];
+  }
+
+  function renderBrandKitModal() {
+    if (!brandKitState.kits.length) loadBrandKitsFromStorage();
+    const kit = currentBrandKit();
+    brandKitState.activeId = kit.id;
+
+    const sel = document.getElementById("brandKitSelect");
+    sel.innerHTML = "";
+    brandKitState.kits.forEach(k => {
+      sel.appendChild(el("option", { value: k.id, text: k.name || k.id, selected: k.id === kit.id ? "selected" : null }));
+    });
+    document.getElementById("brandKitDelBtn").disabled = brandKitState.kits.length <= 1;
+    document.getElementById("brandKitNameInput").value = kit.name || "";
+    document.getElementById("bkAccentInput").value = kit.palette?.accent || "#2563eb";
+    document.getElementById("bkBg1Input").value = kit.palette?.bg1 || "#0b101b";
+    document.getElementById("bkBg2Input").value = kit.palette?.bg2 || "#162238";
+    document.getElementById("bkTextInput").value = kit.palette?.text || "#f8fafc";
+
+    const logosGrid = document.getElementById("bkLogosGrid");
+    logosGrid.innerHTML = "";
+    if (!(kit.logos || []).length) {
+      logosGrid.appendChild(el("div", { class: "muted", text: "Nenhum logo salvo neste kit." }));
+    } else {
+      (kit.logos || []).forEach((lg, idx) => {
+        logosGrid.appendChild(el("div", { class: "brand-logo-thumb" }, [
+          el("img", { src: lg.dataUri, alt: lg.name || "Logo" }),
+          el("div", { class: "muted", text: (lg.name || "Logo").slice(0, 14) }),
+          el("div", { class: "topbar-group", style: "gap:4px;" }, [
+            el("button", {
+              class: "btn-xs btn-primary",
+              text: "+ Slot",
+              onclick: () => insertBrandLogoIntoSlot(lg.dataUri)
+            }),
+            el("button", {
+              class: "btn-xs btn-danger",
+              text: "×",
+              onclick: () => { kit.logos.splice(idx, 1); saveBrandKitsToStorage(); renderBrandKitModal(); }
+            })
+          ])
+        ]));
+      });
+    }
+
+    const fontsList = document.getElementById("bkFontsList");
+    fontsList.innerHTML = "";
+    const pFonts = (state.project && Array.isArray(state.project.brandFonts)) ? state.project.brandFonts : [];
+    if (!pFonts.length) {
+      fontsList.appendChild(el("div", { class: "muted", text: "Nenhuma fonte customizada embutida neste template ainda." }));
+    } else {
+      pFonts.forEach((bf, idx) => {
+        fontsList.appendChild(el("div", { class: "brand-font-row" }, [
+          el("span", { text: `${bf.family} (${(bf.format || "woff2").toUpperCase()})` }),
+          el("button", {
+            class: "btn-xs btn-danger",
+            text: "Remover",
+            onclick: () => {
+              pushUndo();
+              state.project.brandFonts.splice(idx, 1);
+              markDirty(true);
+              renderBrandKitModal();
+              renderAll();
+            }
+          })
+        ]));
+      });
+    }
+  }
+
+  function insertBrandLogoIntoSlot(dataUri) {
+    if (state.docMode !== "visual") {
+      showToast("Converta o template para Visual Editor para inserir logo como elemento.");
+      return;
+    }
+    const sIdx = state.selectedSlotIdx >= 0 ? state.selectedSlotIdx : 0;
+    const sl = state.project.slots[sIdx];
+    if (!sl) return;
+    pushUndo();
+    sl.elements.unshift({
+      id: uid("img"), type: "image", bindSubfield: "", dataUri, width: 56, height: 56, radius: 6, objectFit: "contain", staggerMs: 0
+    });
+    state.selectedSlotIdx = sIdx;
+    state.selectedElIdx = 0;
+    markDirty(true);
+    document.getElementById("brandKitModal").classList.add("hidden");
+    renderAll();
+    showToast("Logo inserido no slot selecionado!");
+  }
+
   async function loadTemplateFromObs(templateId) {
     if (!state.obs.connected) {
       showToast("Conecte ao OBS primeiro para abrir templates da biblioteca.");
@@ -3658,7 +4322,9 @@ ${hasClock ? `
       state.obs.ws = null;
     }
     state.obs.connected = false;
+    state.obs.previewActive = false;
     setWsUi("offline", "Offline");
+    renderObsPreviewTargets();
     renderLeftPanel();
   }
 
@@ -3697,6 +4363,7 @@ ${hasClock ? `
         setWsUi("connected", "OBS Conectado");
         document.getElementById("connectModal").classList.add("hidden");
         await fetchObsTemplates();
+        await fetchObsOverlayTargets();
         if (state.obs.pendingOpenTemplateId) {
           const tid = state.obs.pendingOpenTemplateId;
           state.obs.pendingOpenTemplateId = "";
@@ -3714,6 +4381,8 @@ ${hasClock ? `
         const ed = msg.d.eventData || {};
         if (ed.vendorName === "stream_media" && ed.eventType === "OverlayTemplatesChanged") {
           fetchObsTemplates();
+        } else if (ed.vendorName === "stream_media" && (ed.eventType === "OverlaySourcesChanged" || ed.eventType === "InstancesChanged")) {
+          fetchObsOverlayTargets();
         }
       }
     };
@@ -3732,6 +4401,7 @@ ${hasClock ? `
       if (state.obs.ws !== ws) return;
       state.obs.ws = null;
       state.obs.connected = false;
+      state.obs.previewActive = false;
       if (ev.code === 4009) {
         setWsUi("error", "Senha incorreta");
         errEl.textContent = "Falha de autenticação: senha incorreta.";
@@ -3740,6 +4410,7 @@ ${hasClock ? `
       } else {
         setWsUi("offline", "Offline");
       }
+      renderObsPreviewTargets();
       renderLeftPanel();
     };
   }
@@ -3919,6 +4590,179 @@ ${hasClock ? `
       else convertExternalToVisual();
     });
     document.getElementById("convertExternalBtn").addEventListener("click", convertExternalToVisual);
+
+    // Brand Kit modal bindings
+    document.getElementById("brandKitBtn").addEventListener("click", () => {
+      renderBrandKitModal();
+      document.getElementById("brandKitModal").classList.remove("hidden");
+    });
+    document.getElementById("closeBrandKitBtn").addEventListener("click", () => document.getElementById("brandKitModal").classList.add("hidden"));
+    document.getElementById("brandKitSelect").addEventListener("change", (ev) => {
+      brandKitState.activeId = ev.target.value;
+      saveBrandKitsToStorage();
+      renderBrandKitModal();
+    });
+    document.getElementById("brandKitNewBtn").addEventListener("click", () => {
+      const k = {
+        id: uid("kit"),
+        name: "Brand Kit " + (brandKitState.kits.length + 1),
+        palette: { accent: "#2563eb", bg1: "#0b101b", bg2: "#162238", text: "#f8fafc" },
+        logos: []
+      };
+      brandKitState.kits.push(k);
+      brandKitState.activeId = k.id;
+      saveBrandKitsToStorage();
+      renderBrandKitModal();
+    });
+    document.getElementById("brandKitDelBtn").addEventListener("click", () => {
+      if (brandKitState.kits.length <= 1) return;
+      brandKitState.kits = brandKitState.kits.filter(k => k.id !== brandKitState.activeId);
+      brandKitState.activeId = brandKitState.kits[0].id;
+      saveBrandKitsToStorage();
+      renderBrandKitModal();
+    });
+    document.getElementById("brandKitNameInput").addEventListener("input", (ev) => {
+      const kit = currentBrandKit();
+      kit.name = ev.target.value;
+      saveBrandKitsToStorage();
+    });
+    ["bkAccentInput", "bkBg1Input", "bkBg2Input", "bkTextInput"].forEach((id, idx) => {
+      const prop = ["accent", "bg1", "bg2", "text"][idx];
+      document.getElementById(id).addEventListener("input", (ev) => {
+        const kit = currentBrandKit();
+        if (!kit.palette) kit.palette = {};
+        kit.palette[prop] = ev.target.value;
+        saveBrandKitsToStorage();
+      });
+    });
+    document.getElementById("brandKitApplyPaletteBtn").addEventListener("click", () => {
+      const kit = currentBrandKit();
+      const p = kit.palette || {};
+      applyStudioTheme({
+        name: kit.name || "Brand Kit",
+        accent: p.accent || "#2563eb",
+        bg1: p.bg1 || "#0b101b",
+        bg2: p.bg2 || "#162238",
+        text: p.text || "#f8fafc",
+        sub: "#cbd5e1"
+      });
+      showToast("Paleta do Brand Kit aplicada!");
+    });
+    document.getElementById("bkLogoUploadInput").addEventListener("change", (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      if (file.size > 500 * 1024) showToast("Aviso: logo acima de 500 KB aumenta o tamanho do HTML.");
+      const rd = new FileReader();
+      rd.onload = () => {
+        const kit = currentBrandKit();
+        if (!kit.logos) kit.logos = [];
+        kit.logos.push({ name: file.name, dataUri: String(rd.result || "") });
+        saveBrandKitsToStorage();
+        renderBrandKitModal();
+      };
+      rd.readAsDataURL(file);
+      ev.target.value = "";
+    });
+    document.getElementById("bkFontUploadInput").addEventListener("change", (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      if (file.size > 1500 * 1024) showToast("Aviso: fonte acima de 1.5 MB aumenta bastante o template.");
+      const ext = (file.name.split(".").pop() || "woff2").toLowerCase();
+      const formatMap = { woff2: "woff2", woff: "woff", ttf: "truetype", otf: "opentype" };
+      const family = file.name.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9 _-]+/g, "").trim() || "BrandFont";
+      const rd = new FileReader();
+      rd.onload = () => {
+        if (state.docMode !== "visual") {
+          showToast("Converta para Visual Editor antes de embutir fontes @font-face.");
+          return;
+        }
+        pushUndo();
+        if (!Array.isArray(state.project.brandFonts)) state.project.brandFonts = [];
+        state.project.brandFonts = state.project.brandFonts.filter(f => f.family !== family);
+        state.project.brandFonts.push({ family, format: formatMap[ext] || "woff2", dataUri: String(rd.result || "") });
+        markDirty(true);
+        renderBrandKitModal();
+        renderAll();
+        showToast(`Fonte offline "${family}" embutida no template!`);
+      };
+      rd.readAsDataURL(file);
+      ev.target.value = "";
+    });
+    document.getElementById("brandKitExportBtn").addEventListener("click", () => {
+      const kit = currentBrandKit();
+      const blob = new Blob([JSON.stringify(kit, null, 2)], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = sanitizeTemplateId(kit.name || "brand_kit") + ".json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+    document.getElementById("brandKitImportBtn").addEventListener("click", () => document.getElementById("brandKitImportInput").click());
+    document.getElementById("brandKitImportInput").addEventListener("change", (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        try {
+          const kit = JSON.parse(String(rd.result || "{}"));
+          if (!kit || typeof kit !== "object") throw new Error("Formato inválido");
+          kit.id = uid("kit");
+          if (!kit.palette) kit.palette = { accent: "#2563eb", bg1: "#0b101b", bg2: "#162238", text: "#f8fafc" };
+          if (!Array.isArray(kit.logos)) kit.logos = [];
+          brandKitState.kits.push(kit);
+          brandKitState.activeId = kit.id;
+          saveBrandKitsToStorage();
+          renderBrandKitModal();
+          showToast("Brand Kit importado!");
+        } catch {
+          showToast("Arquivo JSON de Brand Kit inválido.");
+        }
+      };
+      rd.readAsText(file, "utf-8");
+      ev.target.value = "";
+    });
+
+    // Live Preview no OBS popover bindings
+    document.getElementById("obsPreviewBtn").addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const btn = document.getElementById("obsPreviewBtn");
+      const pop = document.getElementById("obsPreviewPopover");
+      pop.classList.toggle("hidden");
+      if (!pop.classList.contains("hidden")) {
+        const rect = btn.getBoundingClientRect();
+        const popW = pop.offsetWidth || 320;
+        const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
+        pop.style.left = Math.round(left) + "px";
+        pop.style.top = Math.round(rect.bottom + 6) + "px";
+        fetchObsOverlayTargets();
+      }
+    });
+    document.getElementById("obsPreviewPopover").addEventListener("click", (ev) => ev.stopPropagation());
+    document.addEventListener("click", () => {
+      const pop = document.getElementById("obsPreviewPopover");
+      if (pop) pop.classList.add("hidden");
+    });
+    document.getElementById("refreshObsTargetsBtn").addEventListener("click", fetchObsOverlayTargets);
+    document.getElementById("obsPreviewTargetSelect").addEventListener("change", (ev) => {
+      state.obs.previewTargetKey = ev.target.value;
+    });
+    document.getElementById("obsPreviewAutoSync").addEventListener("change", (ev) => {
+      state.obs.previewAutoSync = ev.target.checked;
+      if (ev.target.checked) sendObsLivePreview(true);
+    });
+    document.getElementById("obsPreviewSendBtn").addEventListener("click", () => sendObsLivePreview(false));
+    document.getElementById("obsPreviewClearBtn").addEventListener("click", clearObsLivePreview);
+
+    // 250ms ticker for live Simulator timer subfields
+    setInterval(() => {
+      document.querySelectorAll(".sim-live-timer-val").forEach(node => {
+        const raw = node.getAttribute("data-timer-raw") || "";
+        if (raw) node.textContent = formatStudioTimerMMSS(parseStudioTimerState(raw));
+      });
+    }, 250);
 
     window.addEventListener("keydown", (ev) => {
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {

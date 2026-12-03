@@ -8,7 +8,9 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <algorithm>
 #include <cassert>
 #include <cctype>
+#include <chrono>
 #include <cstring>
+#include <sstream>
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 #include <obs-module.h>
@@ -138,6 +140,9 @@ void write_playlist_to_obs_data(const std::vector<sm_playlist_item_t> &items, co
 		obs_data_set_int(obj, "trimInMs", it.trim_in_ms);
 		obs_data_set_int(obj, "trimOutMs", it.trim_out_ms);
 		obs_data_set_int(obj, "crossfadeMs", it.crossfade_ms);
+		obs_data_set_double(obj, "audioGainDb", it.audio_gain_db);
+		obs_data_set_int(obj, "audioNormMode", static_cast<int>(it.audio_norm_mode));
+		obs_data_set_int(obj, "audioFadeOutMs", it.audio_fade_out_ms);
 		obs_data_set_string(obj, "transitionType", sm_transition_type_to_string(it.transition_type));
 		obs_data_set_int(obj, "speedPercent", sm_clamp_speed_percent(it.speed_percent));
 		obs_data_set_int(obj, "stillDurationMs", std::max<int64_t>(0, it.still_duration_ms));
@@ -223,6 +228,36 @@ void write_overlay_status_to_obs_data(const sm_browser_status_t &st, obs_data_t 
 	obs_data_set_int(out, "fps", st.fps);
 	obs_data_set_bool(out, "audioEnabled", st.audio_enabled);
 	obs_data_set_int(out, "reloadCount", static_cast<long long>(st.reload_count));
+}
+
+void extract_key_values_from_obs_data(obs_data_t *vals, std::vector<std::pair<std::string, std::string>> *out)
+{
+	if (!vals || !out)
+		return;
+	for (obs_data_item_t *di = obs_data_first(vals); di != nullptr; obs_data_item_next(&di)) {
+		const char *k = obs_data_item_get_name(di);
+		if (!k || !k[0])
+			continue;
+		std::string v;
+		switch (obs_data_item_gettype(di)) {
+		case OBS_DATA_STRING:
+			if (const char *sv = obs_data_item_get_string(di))
+				v = sv;
+			break;
+		case OBS_DATA_BOOLEAN:
+			v = obs_data_item_get_bool(di) ? "true" : "false";
+			break;
+		case OBS_DATA_NUMBER:
+			if (obs_data_item_numtype(di) == OBS_DATA_NUM_INT)
+				v = std::to_string(obs_data_item_get_int(di));
+			else
+				v = std::to_string(obs_data_item_get_double(di));
+			break;
+		default:
+			break;
+		}
+		out->emplace_back(k, v);
+	}
 }
 
 void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, void *priv_data)
@@ -436,31 +471,7 @@ void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, 
 				req.bool_arg = obs_data_get_bool(request_data, "activate");
 			}
 			if (obs_data_t *vals = obs_data_get_obj(request_data, "values")) {
-				for (obs_data_item_t *di = obs_data_first(vals); di != nullptr;
-				     obs_data_item_next(&di)) {
-					const char *k = obs_data_item_get_name(di);
-					if (!k || !k[0])
-						continue;
-					std::string v;
-					switch (obs_data_item_gettype(di)) {
-					case OBS_DATA_STRING:
-						if (const char *sv = obs_data_item_get_string(di))
-							v = sv;
-						break;
-					case OBS_DATA_BOOLEAN:
-						v = obs_data_item_get_bool(di) ? "true" : "false";
-						break;
-					case OBS_DATA_NUMBER:
-						if (obs_data_item_numtype(di) == OBS_DATA_NUM_INT)
-							v = std::to_string(obs_data_item_get_int(di));
-						else
-							v = std::to_string(obs_data_item_get_double(di));
-						break;
-					default:
-						break;
-					}
-					req.key_values.emplace_back(k, v);
-				}
+				extract_key_values_from_obs_data(vals, &req.key_values);
 				obs_data_release(vals);
 			}
 		} else if (req.command == "DeleteTemplateEntry") {
@@ -506,6 +517,86 @@ void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, 
 				req.string_arg = tid;
 			req.has_bool_arg = obs_data_has_user_value(request_data, "deleteFile");
 			req.bool_arg = req.has_bool_arg ? obs_data_get_bool(request_data, "deleteFile") : true;
+		} else if (req.command == "ListOverlaySources") {
+			req.has_bool_arg = obs_data_has_user_value(request_data, "currentSceneOnly");
+			req.bool_arg = req.has_bool_arg ? obs_data_get_bool(request_data, "currentSceneOnly") : false;
+		} else if (req.command == "GetOverlaySourceState") {
+			if (const char *ou = obs_data_get_string(request_data, "overlayUuid"); ou && ou[0])
+				req.overlay_uuid = ou;
+			else if (const char *u = obs_data_get_string(request_data, "uuid"); u && u[0])
+				req.overlay_uuid = u;
+		} else if (req.command == "ActivateOverlayEntry" || req.command == "ClearOverlaySource" ||
+			   req.command == "UpsertOverlayEntry" || req.command == "DeleteOverlayEntry") {
+			if (const char *ou = obs_data_get_string(request_data, "overlayUuid"); ou && ou[0])
+				req.overlay_uuid = ou;
+			else if (const char *u = obs_data_get_string(request_data, "uuid"); u && u[0])
+				req.overlay_uuid = u;
+			if (const char *sk = obs_data_get_string(request_data, "slotKey"); sk && sk[0]) {
+				req.has_secondary_string_arg = true;
+				req.secondary_string_arg = sk;
+			}
+			if (const char *eid = obs_data_get_string(request_data, "entryId"); eid && eid[0]) {
+				req.has_tertiary_string_arg = true;
+				req.tertiary_string_arg = eid;
+			}
+			if (const char *lo = obs_data_get_string(request_data, "labelOverride"); lo && lo[0])
+				req.label_override = lo;
+			if (req.command == "ActivateOverlayEntry") {
+				req.has_bool_arg = obs_data_has_user_value(request_data, "respectLinks");
+				req.bool_arg = req.has_bool_arg ? obs_data_get_bool(request_data, "respectLinks") : true;
+				req.has_extra_bool = obs_data_has_user_value(request_data, "toggleOff");
+				req.extra_bool = req.has_extra_bool ? obs_data_get_bool(request_data, "toggleOff") : true;
+			} else if (req.command == "UpsertOverlayEntry") {
+				req.has_bool_arg = obs_data_has_user_value(request_data, "activate");
+				req.bool_arg = req.has_bool_arg && obs_data_get_bool(request_data, "activate");
+				if (obs_data_t *vals = obs_data_get_obj(request_data, "values")) {
+					extract_key_values_from_obs_data(vals, &req.key_values);
+					obs_data_release(vals);
+				}
+			}
+		} else if (req.command == "AdjustOverlayCounter" || req.command == "ControlOverlayTimer") {
+			if (const char *ou = obs_data_get_string(request_data, "overlayUuid"); ou && ou[0])
+				req.overlay_uuid = ou;
+			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
+				req.string_arg = id;
+			if (const char *sk = obs_data_get_string(request_data, "slotKey"); sk && sk[0]) {
+				req.has_secondary_string_arg = true;
+				req.secondary_string_arg = sk;
+			}
+			if (const char *eid = obs_data_get_string(request_data, "entryId"); eid && eid[0]) {
+				req.has_tertiary_string_arg = true;
+				req.tertiary_string_arg = eid;
+			}
+			if (const char *fk = obs_data_get_string(request_data, "fieldKey"); fk && fk[0])
+				req.field_key = fk;
+			if (obs_data_has_user_value(request_data, "delta"))
+				req.delta_arg = static_cast<int>(obs_data_get_int(request_data, "delta"));
+			if (const char *act = obs_data_get_string(request_data, "action"); act && act[0])
+				req.action_arg = act;
+			if (obs_data_has_user_value(request_data, "seconds"))
+				req.seconds_arg = static_cast<int>(obs_data_get_int(request_data, "seconds"));
+			if (const char *dir = obs_data_get_string(request_data, "direction"); dir && dir[0])
+				req.direction_arg = dir;
+		} else if (req.command == "PreviewOverlayTemplate" || req.command == "ClearOverlayPreview") {
+			if (const char *ou = obs_data_get_string(request_data, "overlayUuid"); ou && ou[0])
+				req.overlay_uuid = ou;
+			if (const char *html = obs_data_get_string(request_data, "html")) {
+				req.has_secondary_string_arg = true;
+				req.secondary_string_arg = html;
+			}
+			if (obs_data_t *pl = obs_data_get_obj(request_data, "payload")) {
+				if (const char *pj = obs_data_get_json(pl)) {
+					req.has_tertiary_string_arg = true;
+					req.tertiary_string_arg = pj;
+				}
+				obs_data_release(pl);
+			} else if (const char *pj = obs_data_get_string(request_data, "payloadJson"); pj && pj[0]) {
+				req.has_tertiary_string_arg = true;
+				req.tertiary_string_arg = pj;
+			} else if (const char *ej = obs_data_get_string(request_data, "eventJson"); ej && ej[0]) {
+				req.has_tertiary_string_arg = true;
+				req.tertiary_string_arg = ej;
+			}
 		}
 	}
 
@@ -594,10 +685,32 @@ void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, 
 	if (res.has_raw_json && !res.raw_json.empty()) {
 		obs_data_t *parsed = obs_data_create_from_json(res.raw_json.c_str());
 		if (parsed) {
-			obs_data_set_obj(response_data, "templateState", parsed);
+			obs_data_set_obj(response_data,
+					 res.command == "GetOverlaySourceState" ? "overlaySource" : "templateState",
+					 parsed);
 			obs_data_release(parsed);
 		}
 	}
+	if (res.has_overlay_sources_json && !res.overlay_sources_json.empty()) {
+		const std::string wrapped = "{\"sources\":" + res.overlay_sources_json + "}";
+		obs_data_t *parsed = obs_data_create_from_json(wrapped.c_str());
+		if (parsed) {
+			obs_data_array_t *arr = obs_data_get_array(parsed, "sources");
+			if (arr) {
+				obs_data_set_array(response_data, "sources", arr);
+				obs_data_array_release(arr);
+			}
+			obs_data_release(parsed);
+		}
+	}
+	if (res.has_counter_value)
+		obs_data_set_int(response_data, "value", res.counter_value);
+	if (res.has_timer_raw) {
+		obs_data_set_string(response_data, "timerRaw", res.timer_raw.c_str());
+		obs_data_set_string(response_data, "timerDisplay", res.timer_display.c_str());
+	}
+	if (res.command == "PreviewOverlayTemplate" || res.command == "ClearOverlayPreview")
+		obs_data_set_bool(response_data, "previewActive", res.preview_active);
 	if (res.has_full_state) {
 		obs_data_set_int(response_data, "canvasWidth", res.full_state.canvas_width);
 		obs_data_set_int(response_data, "canvasHeight", res.full_state.canvas_height);
@@ -710,6 +823,16 @@ const std::vector<std::string> &sm_websocket_router_t::supported_commands()
 		"UpsertTemplateEntry",
 		"DeleteTemplateEntry",
 		"ListInstances",
+		"ListOverlaySources",
+		"GetOverlaySourceState",
+		"ActivateOverlayEntry",
+		"ClearOverlaySource",
+		"UpsertOverlayEntry",
+		"DeleteOverlayEntry",
+		"AdjustOverlayCounter",
+		"ControlOverlayTimer",
+		"PreviewOverlayTemplate",
+		"ClearOverlayPreview",
 	};
 	return cmds;
 }
@@ -874,6 +997,143 @@ sm_ws_response_t sm_websocket_router_t::dispatch(const sm_ws_request_t &req)
 		res.template_deleted_file = deleted_file;
 		const size_t total = hooks.list_all ? hooks.list_all().size() : 0;
 		sm_websocket_emit_templates_changed(res.template_id, "deleted", total);
+		return res;
+	}
+
+	sm_ws_overlay_source_hooks_t ov_hooks;
+	{
+		std::lock_guard<std::mutex> olock(overlay_hooks_mutex_);
+		ov_hooks = overlay_hooks_;
+	}
+	const std::vector<sm_overlay_template_def_t> reg_cache =
+		hooks.list_all ? hooks.list_all() : std::vector<sm_overlay_template_def_t>{};
+
+	if (req.command == "ListOverlaySources") {
+		if (!ov_hooks.list_sources) {
+			res.error = "Fontes StreamMedia Overlay indisponíveis.";
+			return res;
+		}
+		const auto list = ov_hooks.list_sources(req.has_bool_arg && req.bool_arg);
+		std::ostringstream oss;
+		oss << "[";
+		for (size_t i = 0; i < list.size(); ++i) {
+			if (i > 0)
+				oss << ",";
+			oss << sm_overlay_snapshot_to_json(list[i], reg_cache);
+		}
+		oss << "]";
+		res.ok = true;
+		res.has_overlay_sources_json = true;
+		res.overlay_sources_json = oss.str();
+		return res;
+	}
+	if (req.command == "GetOverlaySourceState") {
+		if (!ov_hooks.get_snapshot) {
+			res.error = "Fonte StreamMedia Overlay indisponível.";
+			return res;
+		}
+		const std::string ou = !req.overlay_uuid.empty() ? req.overlay_uuid : req.uuid;
+		const auto snap = ov_hooks.get_snapshot(ou);
+		if (!snap.found) {
+			res.error = "Fonte StreamMedia Overlay não encontrada.";
+			return res;
+		}
+		res.ok = true;
+		res.uuid = snap.uuid;
+		res.source_name = snap.source_name;
+		res.has_raw_json = true;
+		res.raw_json = sm_overlay_snapshot_to_json(snap, reg_cache);
+		return res;
+	}
+	if (req.command == "ActivateOverlayEntry") {
+		const std::string ou = !req.overlay_uuid.empty() ? req.overlay_uuid : req.uuid;
+		const bool respect = req.has_bool_arg ? req.bool_arg : true;
+		const bool toggle = req.has_extra_bool ? req.extra_bool : true;
+		res.ok = ov_hooks.activate_entry &&
+			 ov_hooks.activate_entry(ou, req.secondary_string_arg, req.tertiary_string_arg, respect, toggle);
+		if (!res.ok)
+			res.error = "Fonte Overlay, slot ou entrada não encontrada.";
+		return res;
+	}
+	if (req.command == "ClearOverlaySource") {
+		const std::string ou = !req.overlay_uuid.empty() ? req.overlay_uuid : req.uuid;
+		res.ok = ov_hooks.clear_source && ov_hooks.clear_source(ou, req.secondary_string_arg);
+		if (!res.ok)
+			res.error = "Fonte StreamMedia Overlay não encontrada.";
+		return res;
+	}
+	if (req.command == "UpsertOverlayEntry") {
+		const std::string ou = !req.overlay_uuid.empty() ? req.overlay_uuid : req.uuid;
+		const bool act = req.has_bool_arg && req.bool_arg;
+		std::string eid;
+		res.ok = ov_hooks.upsert_entry &&
+			 ov_hooks.upsert_entry(ou, req.secondary_string_arg, req.tertiary_string_arg,
+					       req.label_override, req.key_values, act, &eid);
+		if (res.ok)
+			res.entry_id = eid;
+		else
+			res.error = "Falha ao atualizar entrada na fonte StreamMedia Overlay.";
+		return res;
+	}
+	if (req.command == "DeleteOverlayEntry") {
+		const std::string ou = !req.overlay_uuid.empty() ? req.overlay_uuid : req.uuid;
+		res.ok = ov_hooks.delete_entry &&
+			 ov_hooks.delete_entry(ou, req.secondary_string_arg, req.tertiary_string_arg);
+		if (!res.ok)
+			res.error = "Entrada ou fonte StreamMedia Overlay não encontrada.";
+		return res;
+	}
+	if (req.command == "AdjustOverlayCounter" && !req.overlay_uuid.empty()) {
+		int next_val = 0;
+		res.ok = ov_hooks.adjust_counter &&
+			 ov_hooks.adjust_counter(req.overlay_uuid, req.secondary_string_arg, req.tertiary_string_arg,
+						 req.field_key, req.delta_arg, &next_val);
+		if (res.ok) {
+			res.uuid = req.overlay_uuid;
+			res.has_counter_value = true;
+			res.counter_value = next_val;
+		} else {
+			res.error = "Não foi possível ajustar o contador na fonte Overlay.";
+		}
+		return res;
+	}
+	if (req.command == "ControlOverlayTimer" && !req.overlay_uuid.empty()) {
+		std::string next_raw;
+		res.ok = ov_hooks.control_timer &&
+			 ov_hooks.control_timer(req.overlay_uuid, req.secondary_string_arg, req.tertiary_string_arg,
+						req.field_key, req.action_arg, req.seconds_arg, req.direction_arg,
+						&next_raw);
+		if (res.ok) {
+			res.uuid = req.overlay_uuid;
+			res.has_timer_raw = true;
+			res.timer_raw = next_raw;
+			const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+						       std::chrono::system_clock::now().time_since_epoch())
+						       .count();
+			res.timer_display =
+				sm_timer_format_mmss(sm_timer_effective_seconds(sm_timer_state_parse(next_raw), now_ms));
+		} else {
+			res.error = "Não foi possível controlar o cronômetro na fonte Overlay.";
+		}
+		return res;
+	}
+	if (req.command == "PreviewOverlayTemplate" && !req.overlay_uuid.empty()) {
+		std::string err;
+		res.ok = ov_hooks.preview_html &&
+			 ov_hooks.preview_html(req.overlay_uuid, req.secondary_string_arg, req.tertiary_string_arg,
+					       &err);
+		res.uuid = req.overlay_uuid;
+		res.preview_active = res.ok;
+		if (!res.ok)
+			res.error = err.empty() ? "Falha ao enviar Live Preview para a fonte Overlay." : err;
+		return res;
+	}
+	if (req.command == "ClearOverlayPreview" && !req.overlay_uuid.empty()) {
+		res.ok = ov_hooks.clear_preview && ov_hooks.clear_preview(req.overlay_uuid);
+		res.uuid = req.overlay_uuid;
+		res.preview_active = false;
+		if (!res.ok)
+			res.error = "Fonte Overlay não encontrada.";
 		return res;
 	}
 
@@ -1069,6 +1329,42 @@ sm_ws_response_t sm_websocket_router_t::dispatch(const sm_ws_request_t &req)
 							  req.tertiary_string_arg);
 		if (!res.ok)
 			res.error = "Registro de GC não encontrado.";
+	} else if (req.command == "AdjustOverlayCounter") {
+		int next_val = 0;
+		res.ok = target->ws_adjust_overlay_counter(req.string_arg, req.secondary_string_arg,
+							   req.tertiary_string_arg, req.field_key, req.delta_arg,
+							   &next_val);
+		if (res.ok) {
+			res.has_counter_value = true;
+			res.counter_value = next_val;
+		} else {
+			res.error = "Contador não encontrado no GC desta fonte.";
+		}
+	} else if (req.command == "ControlOverlayTimer") {
+		std::string next_raw;
+		res.ok = target->ws_control_overlay_timer(req.string_arg, req.secondary_string_arg,
+							  req.tertiary_string_arg, req.field_key, req.action_arg,
+							  req.seconds_arg, req.direction_arg, &next_raw);
+		if (res.ok) {
+			res.has_timer_raw = true;
+			res.timer_raw = next_raw;
+			const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+						       std::chrono::system_clock::now().time_since_epoch())
+						       .count();
+			res.timer_display =
+				sm_timer_format_mmss(sm_timer_effective_seconds(sm_timer_state_parse(next_raw), now_ms));
+		} else {
+			res.error = "Cronômetro não encontrado no GC desta fonte.";
+		}
+	} else if (req.command == "PreviewOverlayTemplate") {
+		std::string err;
+		res.ok = target->ws_preview_overlay_html(req.secondary_string_arg, req.tertiary_string_arg, &err);
+		res.preview_active = res.ok;
+		if (!res.ok)
+			res.error = err.empty() ? "Falha ao aplicar Live Preview na fonte StreamMedia." : err;
+	} else if (req.command == "ClearOverlayPreview") {
+		res.ok = target->ws_clear_overlay_preview();
+		res.preview_active = false;
 	} else {
 		res.ok = false;
 		res.error = "Comando WebSocket desconhecido: " + req.command;
@@ -1114,6 +1410,12 @@ void sm_websocket_router_t::set_template_store_hooks(sm_ws_template_store_hooks_
 {
 	std::lock_guard<std::mutex> lock(template_hooks_mutex_);
 	template_hooks_ = std::move(hooks);
+}
+
+void sm_websocket_router_t::set_overlay_source_hooks(sm_ws_overlay_source_hooks_t hooks)
+{
+	std::lock_guard<std::mutex> lock(overlay_hooks_mutex_);
+	overlay_hooks_ = std::move(hooks);
 }
 
 bool sm_websocket_api_register()
@@ -1256,6 +1558,19 @@ void sm_websocket_emit_templates_changed(const std::string &template_id, const s
 	evt.source_name = std::to_string(total_count);
 	evt.state = action;
 	evt.message = template_id;
+	evt.bool_value = true;
+	sm_websocket_router_t::instance().emit_event(evt);
+}
+
+void sm_websocket_emit_overlay_sources_changed(const std::string &overlay_uuid, const std::string &source_name,
+					       const std::string &action)
+{
+	sm_ws_event_t evt;
+	evt.event_name = "OverlaySourcesChanged";
+	evt.uuid = overlay_uuid;
+	evt.source_name = source_name;
+	evt.state = action;
+	evt.message = overlay_uuid;
 	evt.bool_value = true;
 	sm_websocket_router_t::instance().emit_event(evt);
 }

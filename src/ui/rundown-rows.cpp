@@ -888,6 +888,15 @@ void sm_playlist_row_widget_t::update_expanded_details(const sm_playlist_item_t 
 					parts << QString("%1 %2%")
 							 .arg(QString::fromUtf8(obs_module_text("DockExpandVolLabel")))
 							 .arg(vol);
+				if (std::fabs(item.audio_gain_db) >= 0.05) {
+					parts << QString("%1%2 dB")
+							 .arg(item.audio_gain_db > 0.0 ? "+" : "",
+							      QString::number(item.audio_gain_db, 'f', 1));
+				}
+				if (item.audio_norm_mode == sm_audio_norm_mode_t::SM_AUDIO_NORM_FORCE_ON)
+					parts << QString("LUFS ON");
+				else if (item.audio_norm_mode == sm_audio_norm_mode_t::SM_AUDIO_NORM_FORCE_OFF)
+					parts << QString("LUFS OFF");
 			}
 		}
 		const QString timing_txt = parts.join(QString::fromUtf8(" · "));

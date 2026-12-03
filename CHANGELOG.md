@@ -6,6 +6,35 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ---
 
+## [1.7.0] — 2026-12-03
+
+### Adicionado & Melhorado
+- **Áudio Broadcast Configurável (Global + Por Vídeo)**:
+  - Novo motor ITU-R BS.1770-4 (`src/audio/audio-loudness.{h,cpp}`) com medição offline assíncrona via Windows Media Foundation (`IMFSourceReader`, amostragem multi-janela em vídeos >10 min) persistida no cache em disco v3 (`lufs_x100`), além de nivelador lock-free em tempo real (`sm_realtime_lufs_leveler_t`) para formatos não decodificados offline (`.mkv`, `.webm`, `.flv`).
+  - Ajuste manual de ganho por item (`-24..+12 dB`), alvo de normalização configurável (`-23..-14 LUFS`), teto de ganho automático e herança em 2 níveis (aba *Áudio Broadcast* em Configurações Globais + controles no Editor de Vídeo e badges na Dock).
+  - **Fade-out suave** configurável (`0..2000 ms`) no comando manual **Stop** (com corte imediato no 2º clique) e rampa automática ao aproximar do **Trim Out**, além de separação de ganho entre slot ativo e `fading_slot_` durante crossfades em `sm_audio_mixer_t`.
+- **Template Studio v2 — Broadcast Pro (`data/studio/index.html`)**:
+  - **Stagger em cascata**: atraso por elemento (`staggerMs`) e modo de saída (`reverse` / `none`) compilados para variáveis CSS `--sm-delay-in` / `--sm-delay-out`.
+  - **Brand Kit Offline**: paletas reutilizáveis (`localStorage` + JSON import/export), logos Data URI inseridos em 1 clique e fontes `.woff2/.ttf/.otf` convertidas em `@font-face` Base64 dentro do próprio `.html`.
+  - **Live Preview no OBS**: envio não-destrutivo do template em edição direto para fontes `StreamMedia` ou `StreamMedia Overlay` sem salvar em disco (`_live_preview_*.html`), com opção de auto-sync.
+  - Novo preset **Placar + Cronômetro Ao Vivo** (`scoreboard_live_pro`) e simulador interativo com controles `+1/-1` e `▶/⏸/↺`.
+- **Overlays Interativos, Web Remote & WebSocket 5.x (`55` comandos)**:
+  - Novos subcampos `"counter"` e `"timer"` (`base_sec|running|direction|started_epoch_ms`) no template nativo `corner-bug-scoreboard.html`, com barra ao vivo na Dock `StreamMedia Overlays` e nova aba **Overlays & Placar** (`250 ms` tick) no Painel Web Remoto (`data/remote/index.html`).
+  - 10 novos comandos WebSocket (`ListOverlaySources`, `GetOverlaySourceState`, `ActivateOverlayEntry`, `ClearOverlaySource`, `UpsertOverlayEntry`, `DeleteOverlayEntry`, `AdjustOverlayCounter`, `ControlOverlayTimer`, `PreviewOverlayTemplate`, `ClearOverlayPreview`) e evento `OverlaySourcesChanged`.
+- **Abas da Dock — Criação Rápida, Botões Maiores & Ergonomia Broadcast**:
+  - Barra de abas sempre acessível nos modos **Automático** e **Abas** (mostrando a aba `Auto` + pílula `+ Nova Aba`, alternando para o Modo Abas ao criar/fixar).
+  - Botões maiores (`32 px` de altura, área `36 px`, fonte `12 px`, ponto tally `10 px`, `+` de `32×32 px`, topo `28×28 px`) e setas discretas `‹ ›` quando há overflow lateral.
+  - Fluxo híbrido no `+`: **`Nova Aba de Playlist (nesta fonte)...`** (cria bloco isolado com nome, cor e reprodução sequencial e fixa como aba), **`Fixar fonte atual`**, **`Fixar todas as fontes existentes`** e **`+ Criar nova fonte StreamMedia...`**.
+  - Interações diretas no chip: fechar no `×` ou clique do meio, duplo clique para renomear, drag-and-drop para reordenar (`sm_dock_tabs_reorder`), faixa esquerda de cor e contador sutil de itens `(N)`.
+- **Instalador Windows (`installer/stream-media-plugin.iss`)**:
+  - Adicionado checkbox opcional na conclusão *"Abrir o OBS Studio"* / *"Launch OBS Studio"*, **desmarcado por padrão**.
+
+### Corrigido & Simplificado
+- **Fonte `StreamMedia Overlay` (`src/overlay/overlay-source.cpp`)**: removidas as opções redundantes de HTML local / Browser Source (`url`, `local_file`, `is_local_file`, `overlay_mode`), dedicando a fonte exclusivamente aos Templates de Overlay.
+- **Dock `StreamMedia Overlays` (`src/ui/overlay-dock-widget.cpp`)**: barra superior reorganizada em 2 linhas (`28 px` de altura, largura mínima via `QFontMetrics`) para evitar cortes nos rótulos em painéis estreitos.
+
+---
+
 ## [1.6.0] — 2026-12-02
 
 ### Adicionado & Melhorado

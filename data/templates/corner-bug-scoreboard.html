@@ -35,9 +35,10 @@
       "clearable": true,
       "subfields": [
         { "key": "timeA", "label": "Time / Lado A", "type": "text", "placeholder": "Ex: BRA", "default": "", "required": true },
-        { "key": "ptsA", "label": "Pontos A", "type": "text", "placeholder": "0", "default": "0", "required": false },
+        { "key": "ptsA", "label": "Pontos A", "type": "counter", "placeholder": "0", "default": "0", "required": false },
         { "key": "timeB", "label": "Time / Lado B", "type": "text", "placeholder": "Ex: ARG", "default": "", "required": true },
-        { "key": "ptsB", "label": "Pontos B", "type": "text", "placeholder": "0", "default": "0", "required": false },
+        { "key": "ptsB", "label": "Pontos B", "type": "counter", "placeholder": "0", "default": "0", "required": false },
+        { "key": "cronometro", "label": "Cronômetro", "type": "timer", "placeholder": "00:00", "default": "0|0|up|0", "required": false },
         { "key": "periodo", "label": "Período / Info", "type": "text", "placeholder": "1º TEMPO", "default": "", "required": false }
       ]
     }
@@ -106,6 +107,12 @@
     font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
     color: #cbd5e1; padding-left: 8px; border-left: 1px solid rgba(255, 255, 255, 0.16);
   }
+  .score-timer {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    background: rgba(255, 255, 255, 0.10); border-radius: 4px;
+    padding: 2px 7px; font-size: 13px; font-weight: 700; color: #e2e8f0;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
 </style>
 </head>
 <body>
@@ -122,6 +129,7 @@
         <span style="opacity:.6">×</span>
         <span id="ptsB" class="score-pts">0</span>
         <span id="teamB"></span>
+        <span id="scoreTimer" class="score-timer hidden">00:00</span>
         <span id="periodText" class="score-period hidden"></span>
       </div>
     </div>
@@ -138,8 +146,56 @@
   const ptsA = document.getElementById("ptsA");
   const teamB = document.getElementById("teamB");
   const ptsB = document.getElementById("ptsB");
+  const scoreTimer = document.getElementById("scoreTimer");
   const periodText = document.getElementById("periodText");
   let lastRevision = -1;
+  let timerSpec = "";
+
+  function parseTimerState(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return null;
+    if (s.includes("|")) {
+      const p = s.split("|");
+      return {
+        base: Math.max(0, parseInt(p[0], 10) || 0),
+        running: p[1] === "1" || p[1] === "true",
+        down: String(p[2] || "").toLowerCase() === "down",
+        started: Math.max(0, parseInt(p[3], 10) || 0)
+      };
+    }
+    if (/^\d+:\d{2}$/.test(s)) {
+      const [m, sec] = s.split(":").map(Number);
+      return { base: m * 60 + sec, running: false, down: false, started: 0 };
+    }
+    return null;
+  }
+
+  function formatMMSS(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`
+                 : `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+
+  function refreshScoreTimer() {
+    const st = parseTimerState(timerSpec);
+    if (!st || (!st.running && st.base === 0 && !String(timerSpec).includes("|") && timerSpec === "")) {
+      scoreTimer.classList.add("hidden");
+      return;
+    }
+    const show = st.running || st.base > 0;
+    scoreTimer.classList.toggle("hidden", !show);
+    if (!show) return;
+    let sec = st.base;
+    if (st.running && st.started > 0) {
+      const el = Math.max(0, Math.floor((Date.now() - st.started) / 1000));
+      sec = st.down ? Math.max(0, st.base - el) : (st.base + el);
+    }
+    scoreTimer.textContent = formatMMSS(sec);
+  }
+  setInterval(refreshScoreTimer, 250);
 
   function updateClock() {
     const d = new Date();
@@ -200,6 +256,8 @@
       const per = String(pv.periodo || "").trim();
       periodText.textContent = per;
       periodText.classList.toggle("hidden", !per);
+      timerSpec = String(pv.cronometro || "").trim();
+      refreshScoreTimer();
       scorePill.classList.add("visible");
     } else {
       scorePill.classList.remove("visible");

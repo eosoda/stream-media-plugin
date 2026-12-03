@@ -469,6 +469,54 @@ public:
 		return false;
 	}
 
+	bool ws_adjust_overlay_counter(const std::string &item_id, const std::string &slot_key,
+				       const std::string &entry_id, const std::string &field_key, int delta,
+				       int *out_new_value) override
+	{
+		const std::string tid = item_id.empty() ? active_item_id_ : item_id;
+		for (auto &it : playlist_) {
+			if (it.id != tid)
+				continue;
+			return sm_template_adjust_counter(&it.overlay_template_data, slot_key, entry_id, field_key,
+							    delta, 0, 9999, out_new_value);
+		}
+		return false;
+	}
+
+	bool ws_control_overlay_timer(const std::string &item_id, const std::string &slot_key,
+				      const std::string &entry_id, const std::string &field_key,
+				      const std::string &action, int seconds_arg, const std::string &direction_arg,
+				      std::string *out_new_raw) override
+	{
+		const std::string tid = item_id.empty() ? active_item_id_ : item_id;
+		for (auto &it : playlist_) {
+			if (it.id != tid)
+				continue;
+			return sm_template_control_timer(&it.overlay_template_data, slot_key, entry_id, field_key,
+							   action, 1000000, seconds_arg, direction_arg, out_new_raw);
+		}
+		return false;
+	}
+
+	bool ws_preview_overlay_html(const std::string &html_content, const std::string &event_payload_json,
+				     std::string *out_error) override
+	{
+		if (html_content.empty()) {
+			if (out_error)
+				*out_error = "empty html";
+			return false;
+		}
+		(void)event_payload_json;
+		preview_active_ = true;
+		return true;
+	}
+
+	bool ws_clear_overlay_preview() override
+	{
+		preview_active_ = false;
+		return true;
+	}
+
 private:
 	std::string uuid_;
 	std::string obs_uuid_;
@@ -485,6 +533,7 @@ private:
 	bool sequential_playback_ = false;
 	bool playlist_loop_ = false;
 	int program_transitions_ = 0;
+	bool preview_active_ = false;
 };
 
 } // namespace
@@ -492,7 +541,7 @@ private:
 int main()
 {
 	auto &router = sm_websocket_router_t::instance();
-	SM_CHECK(sm_websocket_router_t::supported_commands().size() == 45);
+	SM_CHECK(sm_websocket_router_t::supported_commands().size() == 55);
 
 	std::vector<sm_ws_event_t> emitted;
 	router.set_event_sink([&](const sm_ws_event_t &evt) { emitted.push_back(evt); });
@@ -1050,6 +1099,185 @@ int main()
 		SM_CHECK(emitted.back().event_name == "OverlayTemplatesChanged" && emitted.back().state == "deleted");
 
 		router.set_template_store_hooks({});
+	}
+
+	// Standalone Overlay Sources, Interactive Widgets (Counter/Timer), and Live Preview (10 new commands)
+	{
+		sm_template_data_t ov_data;
+		sm_template_slot_data_t ov_slot;
+		ov_slot.slot_key = "placar";
+		sm_template_entry_t ov_entry;
+		ov_entry.id = "match_1";
+		ov_entry.values = {{"timeA", "BRA"}, {"ptsA", "0"}, {"cronometro", "0|0|up|0"}};
+		ov_slot.entries.push_back(ov_entry);
+		ov_slot.active_entry_id = "match_1";
+		ov_slot.visible = true;
+		ov_data.slot_list.push_back(ov_slot);
+		bool ov_preview = false;
+
+		sm_ws_overlay_source_hooks_t ov_hooks;
+		ov_hooks.list_sources = [&](bool) {
+			sm_overlay_source_snapshot_t snap;
+			snap.found = true;
+			snap.uuid = "ov-uuid-1";
+			snap.source_name = "PlacarCena";
+			snap.has_visible_slot = ov_data.slot_list[0].visible;
+			snap.template_data = ov_data;
+			snap.preview_active = ov_preview;
+			return std::vector<sm_overlay_source_snapshot_t>{snap};
+		};
+		ov_hooks.get_snapshot = [&](const std::string &uuid) {
+			sm_overlay_source_snapshot_t snap;
+			if (uuid != "ov-uuid-1")
+				return snap;
+			snap.found = true;
+			snap.uuid = uuid;
+			snap.source_name = "PlacarCena";
+			snap.template_data = ov_data;
+			snap.preview_active = ov_preview;
+			return snap;
+		};
+		ov_hooks.activate_entry = [&](const std::string &uuid, const std::string &sk, const std::string &eid,
+					      bool respect, bool toggle) {
+			return uuid == "ov-uuid-1" &&
+			       sm_template_activate_entry(&ov_data, sk, eid, respect, toggle);
+		};
+		ov_hooks.clear_source = [&](const std::string &uuid, const std::string &sk) {
+			return uuid == "ov-uuid-1" && sm_template_clear_slots(&ov_data, sk);
+		};
+		ov_hooks.upsert_entry = [&](const std::string &uuid, const std::string &sk, const std::string &eid,
+					    const std::string &lbl,
+					    const std::vector<std::pair<std::string, std::string>> &vals, bool act,
+					    std::string *out_id) {
+			if (uuid != "ov-uuid-1" || sk != "placar")
+				return false;
+			(void)lbl;
+			(void)vals;
+			(void)act;
+			if (out_id)
+				*out_id = eid.empty() ? "new_e" : eid;
+			return true;
+		};
+		ov_hooks.delete_entry = [&](const std::string &uuid, const std::string &sk, const std::string &eid) {
+			return uuid == "ov-uuid-1" && sk == "placar" && !eid.empty();
+		};
+		ov_hooks.adjust_counter = [&](const std::string &uuid, const std::string &sk, const std::string &eid,
+					      const std::string &fk, int delta, int *out_val) {
+			return uuid == "ov-uuid-1" &&
+			       sm_template_adjust_counter(&ov_data, sk, eid, fk, delta, 0, 9999, out_val);
+		};
+		ov_hooks.control_timer = [&](const std::string &uuid, const std::string &sk, const std::string &eid,
+					     const std::string &fk, const std::string &act, int sec,
+					     const std::string &dir, std::string *out_raw) {
+			return uuid == "ov-uuid-1" &&
+			       sm_template_control_timer(&ov_data, sk, eid, fk, act, 1000000, sec, dir, out_raw);
+		};
+		ov_hooks.preview_html = [&](const std::string &uuid, const std::string &html, const std::string &,
+					    std::string *) {
+			if (uuid != "ov-uuid-1" || html.empty())
+				return false;
+			ov_preview = true;
+			return true;
+		};
+		ov_hooks.clear_preview = [&](const std::string &uuid) {
+			if (uuid != "ov-uuid-1")
+				return false;
+			ov_preview = false;
+			return true;
+		};
+		router.set_overlay_source_hooks(std::move(ov_hooks));
+
+		SM_CHECK(router.dispatch({"ListOverlaySources"}).has_overlay_sources_json);
+		{
+			sm_ws_request_t r;
+			r.command = "GetOverlaySourceState";
+			r.overlay_uuid = "ov-uuid-1";
+			const auto res = router.dispatch(r);
+			SM_CHECK(res.ok && res.has_raw_json && res.raw_json.find("PlacarCena") != std::string::npos);
+		}
+		{
+			sm_ws_request_t r;
+			r.command = "AdjustOverlayCounter";
+			r.overlay_uuid = "ov-uuid-1";
+			r.secondary_string_arg = "placar";
+			r.tertiary_string_arg = "match_1";
+			r.field_key = "ptsA";
+			r.delta_arg = 2;
+			const auto res = router.dispatch(r);
+			SM_CHECK(res.ok && res.has_counter_value && res.counter_value == 2);
+		}
+		{
+			sm_ws_request_t r;
+			r.command = "ControlOverlayTimer";
+			r.overlay_uuid = "ov-uuid-1";
+			r.secondary_string_arg = "placar";
+			r.tertiary_string_arg = "match_1";
+			r.field_key = "cronometro";
+			r.action_arg = "set";
+			r.seconds_arg = 45;
+			const auto res = router.dispatch(r);
+			SM_CHECK(res.ok && res.has_timer_raw && res.timer_display == "00:45");
+		}
+		{
+			sm_ws_request_t r;
+			r.command = "PreviewOverlayTemplate";
+			r.overlay_uuid = "ov-uuid-1";
+			r.has_secondary_string_arg = true;
+			r.secondary_string_arg = "<html>preview</html>";
+			const auto res = router.dispatch(r);
+			SM_CHECK(res.ok && res.preview_active && ov_preview);
+		}
+		{
+			sm_ws_request_t r;
+			r.command = "ClearOverlayPreview";
+			r.overlay_uuid = "ov-uuid-1";
+			const auto res = router.dispatch(r);
+			SM_CHECK(res.ok && !res.preview_active && !ov_preview);
+		}
+		{
+			sm_ws_request_t r;
+			r.command = "ClearOverlaySource";
+			r.overlay_uuid = "ov-uuid-1";
+			SM_CHECK(router.dispatch(r).ok);
+		}
+		{
+			sm_ws_request_t r;
+			r.command = "ActivateOverlayEntry";
+			r.overlay_uuid = "ov-uuid-1";
+			r.secondary_string_arg = "placar";
+			r.tertiary_string_arg = "match_1";
+			SM_CHECK(router.dispatch(r).ok);
+		}
+		{
+			sm_ws_request_t r;
+			r.command = "UpsertOverlayEntry";
+			r.overlay_uuid = "ov-uuid-1";
+			r.secondary_string_arg = "placar";
+			r.tertiary_string_arg = "match_1";
+			SM_CHECK(router.dispatch(r).ok);
+		}
+		{
+			sm_ws_request_t r;
+			r.command = "DeleteOverlayEntry";
+			r.overlay_uuid = "ov-uuid-1";
+			r.secondary_string_arg = "placar";
+			r.tertiary_string_arg = "match_1";
+			SM_CHECK(router.dispatch(r).ok);
+		}
+
+		// Also verify PreviewOverlayTemplate / ClearOverlayPreview directly on StreamMedia source inst_a
+		{
+			router.register_instance(inst_a.uuid(), &inst_a);
+			sm_ws_request_t r;
+			r.command = "PreviewOverlayTemplate";
+			r.has_secondary_string_arg = true;
+			r.secondary_string_arg = "<html>sm_prev</html>";
+			SM_CHECK(send(r).ok);
+			SM_CHECK(send({"ClearOverlayPreview"}).ok);
+			router.unregister_instance(inst_a.uuid());
+		}
+
+		router.set_overlay_source_hooks({});
 	}
 
 	router.set_event_sink(nullptr);

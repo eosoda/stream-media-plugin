@@ -51,7 +51,7 @@ else()
   endif()
 
   if(WIN32)
-    target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE shell32 ole32 propsys gdi32)
+    target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE shell32 ole32 propsys gdi32 mfplat mfreadwrite mfuuid)
   endif()
 
   target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_20)
@@ -82,6 +82,8 @@ else()
       src/compositor/compositor.h
       src/audio/audio-manager.cpp
       src/audio/audio-manager.h
+      src/audio/audio-loudness.cpp
+      src/audio/audio-loudness.h
       src/audio/audio-mixer.cpp
       src/audio/audio-mixer.h
       src/canvas/canvas-manager.cpp
@@ -142,8 +144,12 @@ if(SM_BUILD_TESTS OR SM_STANDALONE_TESTS)
     src/browser/browser-layer.h
     src/overlay/overlay-template.cpp
     src/overlay/overlay-template.h
+    src/overlay/overlay-source.cpp
+    src/overlay/overlay-source.h
     src/audio/audio-manager.cpp
     src/audio/audio-manager.h
+    src/audio/audio-loudness.cpp
+    src/audio/audio-loudness.h
     src/audio/audio-mixer.cpp
     src/audio/audio-mixer.h
     src/automation/stream-automation.cpp

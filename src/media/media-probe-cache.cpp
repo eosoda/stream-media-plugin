@@ -5,6 +5,7 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #include "media/media-probe-cache.h"
 
+#include "audio/audio-loudness.h"
 #include "settings/settings.h"
 #include "video/video-engine.h"
 
@@ -13,6 +14,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
@@ -36,6 +38,10 @@ Copyright (C) 2026 StreamMedia Contributors
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <mfapi.h>
+#include <mferror.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
 #include <objbase.h>
 #include <propkey.h>
 #include <propsys.h>
@@ -48,7 +54,7 @@ namespace {
 
 constexpr size_t kDiskCacheMaxEntries = 500;
 constexpr uint32_t kDiskCachePruneInterval = 16;
-constexpr int kProbeDiskCacheVersion = 2;
+constexpr int kProbeDiskCacheVersion = 3;
 
 struct sm_probe_job_t {
 	std::string cache_key;
@@ -178,6 +184,151 @@ QImage hbitmap_to_qimage(HBITMAP hbmp)
 	return scale_thumbnail_192x108(img);
 }
 
+void probe_audio_lufs_mf(const std::wstring &wpath, int64_t duration_ms, int32_t &out_lufs_x100, bool &out_lufs_valid,
+			 bool &out_lufs_attempted)
+{
+	out_lufs_attempted = true;
+	out_lufs_valid = false;
+	out_lufs_x100 = 0;
+
+	if (wpath.empty())
+		return;
+
+	IMFSourceReader *reader = nullptr;
+	if (FAILED(MFCreateSourceReaderFromURL(wpath.c_str(), nullptr, &reader)) || !reader)
+		return;
+
+	auto cleanup_reader = [&]() {
+		if (reader) {
+			reader->Release();
+			reader = nullptr;
+		}
+	};
+
+	reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
+	if (FAILED(reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), TRUE))) {
+		cleanup_reader();
+		return;
+	}
+
+	IMFMediaType *partial_type = nullptr;
+	if (FAILED(MFCreateMediaType(&partial_type)) || !partial_type) {
+		cleanup_reader();
+		return;
+	}
+	partial_type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+	partial_type->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_Float);
+	const HRESULT hr_type = reader->SetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM),
+							    nullptr, partial_type);
+	partial_type->Release();
+	if (FAILED(hr_type)) {
+		cleanup_reader();
+		return;
+	}
+
+	uint32_t sample_rate = 48000;
+	uint32_t channels = 2;
+	auto read_actual_audio_format = [&]() {
+		IMFMediaType *actual = nullptr;
+		if (SUCCEEDED(reader->GetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM),
+							    &actual)) &&
+		    actual) {
+			UINT32 sr = 0;
+			UINT32 ch = 0;
+			if (SUCCEEDED(actual->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &sr)) && sr >= 8000)
+				sample_rate = sr;
+			if (SUCCEEDED(actual->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &ch)) && ch >= 1)
+				channels = std::min<uint32_t>(ch, static_cast<uint32_t>(SM_LOUDNESS_MAX_CHANNELS));
+			actual->Release();
+		}
+	};
+	read_actual_audio_format();
+
+	sm_lufs_integrator_t integrator;
+	integrator.reset(sample_rate, channels);
+
+	auto decode_window = [&](int64_t seek_ms, int64_t max_window_ms) {
+		if (seek_ms > 0) {
+			PROPVARIANT pos;
+			PropVariantInit(&pos);
+			pos.vt = VT_I8;
+			pos.hVal.QuadPart = seek_ms * 10000LL;
+			const HRESULT shr = reader->SetCurrentPosition(GUID_NULL, pos);
+			PropVariantClear(&pos);
+			if (FAILED(shr))
+				return;
+		}
+		integrator.start_new_segment();
+
+		const uint64_t max_frames =
+			(max_window_ms > 0) ? (static_cast<uint64_t>(sample_rate) * static_cast<uint64_t>(max_window_ms) / 1000ULL)
+					    : (static_cast<uint64_t>(sample_rate) * 900ULL); // safety cap 15 min
+		uint64_t window_frames = 0;
+
+		while (window_frames < max_frames) {
+			DWORD stream_idx = 0;
+			DWORD flags = 0;
+			LONGLONG ts = 0;
+			IMFSample *sample = nullptr;
+			const HRESULT rhr = reader->ReadSample(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM),
+							       0, &stream_idx, &flags, &ts, &sample);
+			if (FAILED(rhr))
+				break;
+			if ((flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) != 0) {
+				const uint32_t prev_sr = sample_rate;
+				const uint32_t prev_ch = channels;
+				read_actual_audio_format();
+				if (sample_rate != prev_sr || channels != prev_ch)
+					integrator.reset(sample_rate, channels);
+			}
+			if (sample) {
+				IMFMediaBuffer *buf = nullptr;
+				if (SUCCEEDED(sample->ConvertToContiguousBuffer(&buf)) && buf) {
+					BYTE *ptr = nullptr;
+					DWORD cur_len = 0;
+					if (SUCCEEDED(buf->Lock(&ptr, nullptr, &cur_len)) && ptr && cur_len > 0) {
+						const size_t bytes_per_frame =
+							static_cast<size_t>(channels) * sizeof(float);
+						if (bytes_per_frame > 0) {
+							const size_t frames = static_cast<size_t>(cur_len) / bytes_per_frame;
+							if (frames > 0) {
+								integrator.process_interleaved(
+									reinterpret_cast<const float *>(ptr), frames);
+								window_frames += frames;
+							}
+						}
+						buf->Unlock();
+					}
+					buf->Release();
+				}
+				sample->Release();
+			}
+			if ((flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0)
+				break;
+		}
+	};
+
+	if (duration_ms > 600000) {
+		// Distributed multi-window sampling for >10 minute clips so probe queue stays snappy
+		static constexpr int kWindows = 6;
+		const int64_t span = std::max<int64_t>(1, duration_ms - 16000);
+		for (int i = 0; i < kWindows; ++i) {
+			const int64_t pos_ms = (span * i) / (kWindows - 1);
+			decode_window(pos_ms, 15000);
+		}
+	} else {
+		decode_window(0, 0);
+	}
+
+	cleanup_reader();
+
+	const double lufs = integrator.finalize_lufs();
+	if (lufs > SM_LUFS_INVALID + 1.0 && std::isfinite(lufs)) {
+		out_lufs_valid = true;
+		out_lufs_x100 = static_cast<int32_t>(std::llround(lufs * 100.0));
+	}
+}
+
 #endif
 
 sm_media_probe_result_t probe_media_file(const std::string &file_path, int64_t trim_in_ms, bool need_thumbnail,
@@ -212,6 +363,9 @@ sm_media_probe_result_t probe_media_file(const std::string &file_path, int64_t t
 			out.video_width = cached_meta.video_width;
 			out.video_height = cached_meta.video_height;
 			out.fps_x100 = cached_meta.fps_x100;
+			out.lufs_valid = cached_meta.lufs_valid;
+			out.lufs_attempted = cached_meta.lufs_attempted;
+			out.lufs_x100 = cached_meta.lufs_x100;
 			if (!need_thumbnail) {
 				return out;
 			}
@@ -323,6 +477,9 @@ sm_media_probe_result_t probe_media_file(const std::string &file_path, int64_t t
 					factory->Release();
 				}
 			}
+
+			probe_audio_lufs_mf(wpath, out.duration_ms, out.lufs_x100, out.lufs_valid,
+					    out.lufs_attempted);
 		}
 #endif
 	}
@@ -336,6 +493,9 @@ sm_media_probe_result_t probe_media_file(const std::string &file_path, int64_t t
 		meta.video_width = out.video_width;
 		meta.video_height = out.video_height;
 		meta.fps_x100 = out.fps_x100;
+		meta.lufs_valid = out.lufs_valid;
+		meta.lufs_attempted = out.lufs_attempted;
+		meta.lufs_x100 = out.lufs_x100;
 		meta.cache_ver = kProbeDiskCacheVersion;
 		meta.last_access_sec = current_unix_seconds();
 		if (sm_probe_disk_cache_write_meta(disk_cache_dir, hash_key, meta)) {
@@ -407,6 +567,12 @@ bool sm_probe_disk_cache_read_meta(const std::string &cache_dir_utf8, const std:
 				parsed.video_height = static_cast<uint32_t>(std::stoul(v));
 			} else if (k == "fps_x100") {
 				parsed.fps_x100 = static_cast<uint32_t>(std::stoul(v));
+			} else if (k == "lufs_valid") {
+				parsed.lufs_valid = (std::stoi(v) != 0);
+			} else if (k == "lufs_attempted") {
+				parsed.lufs_attempted = (std::stoi(v) != 0);
+			} else if (k == "lufs_x100") {
+				parsed.lufs_x100 = static_cast<int32_t>(std::stoi(v));
 			} else if (k == "cache_ver") {
 				parsed.cache_ver = std::stoi(v);
 			} else if (k == "accessed") {
@@ -443,6 +609,9 @@ bool sm_probe_disk_cache_write_meta(const std::string &cache_dir_utf8, const std
 	    << "width=" << meta.video_width << "\n"
 	    << "height=" << meta.video_height << "\n"
 	    << "fps_x100=" << meta.fps_x100 << "\n"
+	    << "lufs_valid=" << (meta.lufs_valid ? 1 : 0) << "\n"
+	    << "lufs_attempted=" << (meta.lufs_attempted ? 1 : 0) << "\n"
+	    << "lufs_x100=" << meta.lufs_x100 << "\n"
 	    << "cache_ver=" << meta.cache_ver << "\n"
 	    << "accessed=" << meta.last_access_sec << "\n";
 	return ofs.good();
@@ -525,6 +694,12 @@ struct sm_media_probe_cache_t::impl_t {
 	std::unordered_map<std::string, sm_media_probe_result_t> cache;
 	std::unordered_map<std::string, int64_t> duration_by_path;
 	std::unordered_map<std::string, sm_probe_state_t> state_by_path;
+	struct lufs_cache_entry_t {
+		bool valid = false;
+		bool attempted = false;
+		int32_t x100 = 0;
+	};
+	std::unordered_map<std::string, lufs_cache_entry_t> lufs_by_path;
 	std::unordered_set<std::string> queued_keys;
 	std::deque<sm_probe_job_t> queue;
 	std::string disk_cache_dir;
@@ -547,6 +722,7 @@ struct sm_media_probe_cache_t::impl_t {
 	{
 #if defined(_WIN32) && defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
 		const HRESULT com_hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+		const HRESULT mf_hr = MFStartup(MF_VERSION, MFSTARTUP_LITE);
 #endif
 		for (;;) {
 			sm_probe_job_t job;
@@ -594,18 +770,26 @@ struct sm_media_probe_cache_t::impl_t {
 							   prev.duration_ms != result.duration_ms ||
 							   prev.video_width != result.video_width ||
 							   prev.video_height != result.video_height ||
-							   prev.fps_x100 != result.fps_x100 || thumb_changed);
+							   prev.fps_x100 != result.fps_x100 ||
+							   prev.lufs_valid != result.lufs_valid ||
+							   prev.lufs_attempted != result.lufs_attempted ||
+							   prev.lufs_x100 != result.lufs_x100 || thumb_changed);
 					}
 					cache[job.cache_key] = std::move(result);
 					state_by_path[norm_path] = cache[job.cache_key].state;
 					if (cache[job.cache_key].duration_ms > 0)
 						duration_by_path[norm_path] = cache[job.cache_key].duration_ms;
+					lufs_by_path[norm_path] = {cache[job.cache_key].lufs_valid,
+								   cache[job.cache_key].lufs_attempted,
+								   cache[job.cache_key].lufs_x100};
 					if (changed)
 						revision.fetch_add(1, std::memory_order_relaxed);
 				}
 			}
 		}
 #if defined(_WIN32) && defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
+		if (SUCCEEDED(mf_hr))
+			MFShutdown();
 		if (SUCCEEDED(com_hr))
 			CoUninitialize();
 #endif
@@ -695,6 +879,28 @@ sm_probe_state_t sm_media_probe_cache_t::cached_state(const std::string &file_pa
 	return (it != impl_->state_by_path.end()) ? it->second : sm_probe_state_t::Pending;
 }
 
+bool sm_media_probe_cache_t::cached_lufs(const std::string &file_path, double *out_lufs, bool *out_attempted) const
+{
+	if (out_lufs)
+		*out_lufs = 0.0;
+	if (out_attempted)
+		*out_attempted = false;
+	if (!impl_ || file_path.empty())
+		return false;
+	const std::string norm = sm_playlist_normalize_path_key(file_path);
+	std::lock_guard<std::mutex> lock(impl_->mutex);
+	const auto it = impl_->lufs_by_path.find(norm);
+	if (it == impl_->lufs_by_path.end())
+		return false;
+	if (out_attempted)
+		*out_attempted = it->second.attempted;
+	if (!it->second.valid)
+		return false;
+	if (out_lufs)
+		*out_lufs = static_cast<double>(it->second.x100) / 100.0;
+	return true;
+}
+
 uint64_t sm_media_probe_cache_t::revision() const
 {
 	return impl_ ? impl_->revision.load(std::memory_order_relaxed) : 0;
@@ -711,6 +917,7 @@ void sm_media_probe_cache_t::invalidate_all()
 		impl_->cache.clear();
 		impl_->duration_by_path.clear();
 		impl_->state_by_path.clear();
+		impl_->lufs_by_path.clear();
 		impl_->queued_keys.clear();
 		impl_->queue.clear();
 		cache_dir_copy = impl_->disk_cache_dir;

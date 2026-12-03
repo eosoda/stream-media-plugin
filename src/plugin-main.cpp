@@ -125,6 +125,46 @@ sm::sm_ws_template_store_hooks_t make_template_store_hooks()
 	return hooks;
 }
 
+sm::sm_ws_overlay_source_hooks_t make_overlay_source_hooks()
+{
+	sm::sm_ws_overlay_source_hooks_t hooks;
+	hooks.list_sources = [](bool current_scene_only) { return sm::sm_overlay_list_sources(current_scene_only); };
+	hooks.get_snapshot = [](const std::string &uuid) { return sm::sm_overlay_get_snapshot(uuid); };
+	hooks.activate_entry = [](const std::string &uuid, const std::string &slot_key, const std::string &entry_id,
+				  bool respect_links, bool allow_toggle_off) {
+		return sm::sm_overlay_click_entry(uuid, slot_key, entry_id, respect_links, allow_toggle_off);
+	};
+	hooks.clear_source = [](const std::string &uuid, const std::string &optional_slot_key) {
+		return sm::sm_overlay_clear(uuid, optional_slot_key);
+	};
+	hooks.upsert_entry = [](const std::string &uuid, const std::string &slot_key, const std::string &entry_id,
+				const std::string &label_override,
+				const std::vector<std::pair<std::string, std::string>> &values, bool activate_now,
+				std::string *out_entry_id) {
+		return sm::sm_overlay_upsert_entry(uuid, slot_key, entry_id, label_override, values, activate_now,
+						   out_entry_id);
+	};
+	hooks.delete_entry = [](const std::string &uuid, const std::string &slot_key, const std::string &entry_id) {
+		return sm::sm_overlay_delete_entry(uuid, slot_key, entry_id);
+	};
+	hooks.adjust_counter = [](const std::string &uuid, const std::string &slot_key, const std::string &entry_id,
+				  const std::string &field_key, int delta, int *out_new_value) {
+		return sm::sm_overlay_adjust_counter(uuid, slot_key, entry_id, field_key, delta, out_new_value);
+	};
+	hooks.control_timer = [](const std::string &uuid, const std::string &slot_key, const std::string &entry_id,
+				 const std::string &field_key, const std::string &action, int seconds_arg,
+				 const std::string &direction_arg, std::string *out_new_raw) {
+		return sm::sm_overlay_control_timer(uuid, slot_key, entry_id, field_key, action, seconds_arg,
+						    direction_arg, out_new_raw);
+	};
+	hooks.preview_html = [](const std::string &uuid, const std::string &html_content,
+				const std::string &event_payload_json, std::string *out_error) {
+		return sm::sm_overlay_preview_html(uuid, html_content, event_payload_json, out_error);
+	};
+	hooks.clear_preview = [](const std::string &uuid) { return sm::sm_overlay_clear_preview(uuid); };
+	return hooks;
+}
+
 enum sm_hotkey_action_t : intptr_t {
 	SM_HK_PLAY_PAUSE = -1,
 	SM_HK_STOP = -2,
@@ -370,6 +410,7 @@ bool obs_module_load(void)
 	sm::sm_refresh_drop_ui_callback_set(&sm_refresh_drop_ui);
 	sm::sm_overlay_refresh_ui_callback_set(&sm_refresh_drop_ui);
 	sm::sm_websocket_router_t::instance().set_template_store_hooks(make_template_store_hooks());
+	sm::sm_websocket_router_t::instance().set_overlay_source_hooks(make_overlay_source_hooks());
 
 	obs_frontend_add_event_callback(sm_frontend_event_cb, nullptr);
 
@@ -393,6 +434,8 @@ void obs_module_unload(void)
 	g_unload_started = true;
 
 	sm_unregister_hotkeys();
+	sm::sm_overlay_cleanup_all_previews();
+	sm::sm_websocket_router_t::instance().set_overlay_source_hooks({});
 	sm::sm_websocket_router_t::instance().set_template_store_hooks({});
 	sm::sm_websocket_api_unregister();
 	sm::sm_refresh_drop_ui_callback_set(nullptr);

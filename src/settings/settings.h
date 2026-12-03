@@ -119,6 +119,12 @@ enum class sm_dock_mode_t : int {
 	SM_DOCK_MODE_TABS = 2,
 };
 
+enum class sm_audio_norm_mode_t : int {
+	SM_AUDIO_NORM_INHERIT = 0,
+	SM_AUDIO_NORM_FORCE_ON = 1,
+	SM_AUDIO_NORM_FORCE_OFF = 2,
+};
+
 struct sm_video_settings_t {
 	std::string file_path;
 	sm_item_type_t item_type = sm_item_type_t::SM_ITEM_VIDEO;
@@ -135,6 +141,9 @@ struct sm_video_settings_t {
 	int64_t trim_out_ms = 0;
 	int crossfade_ms = 0;
 	sm_audio_monitoring_t audio_monitoring = sm_audio_monitoring_t::SM_AUDIO_MONITOR_OFF;
+	double audio_gain_db = 0.0;
+	sm_audio_norm_mode_t audio_norm_mode = sm_audio_norm_mode_t::SM_AUDIO_NORM_INHERIT;
+	int audio_fade_out_ms = -1; // -1 = inherit global, 0..2000 ms
 };
 
 struct sm_browser_settings_t {
@@ -207,6 +216,11 @@ struct sm_playlist_item_t {
 	std::string block_end_target_scene;
 	std::string block_end_target_id;
 	bool block_sequential = true;
+
+	// v1.7.0 Broadcast Audio per-item controls
+	double audio_gain_db = 0.0;
+	sm_audio_norm_mode_t audio_norm_mode = sm_audio_norm_mode_t::SM_AUDIO_NORM_INHERIT;
+	int audio_fade_out_ms = -1; // -1 = inherit global, 0..2000 ms
 };
 
 struct sm_source_settings_t {
@@ -245,6 +259,7 @@ struct sm_dock_tab_t {
 	std::string scene_name;
 	std::string source_uuid;
 	std::string block_id; // Optional: filter & target a specific SM_ITEM_HEADER block
+	sm_item_color_t color_tag = sm_item_color_t::SM_COLOR_NONE;
 };
 
 struct sm_block_template_t {
@@ -309,6 +324,10 @@ struct sm_global_config_t {
 	bool audio_anti_pop_enabled = true;
 	int audio_anti_pop_ms = 120;
 	bool audio_forward_browser = true;
+	bool audio_normalize_enabled = false;
+	double audio_target_lufs = -16.0;
+	double audio_max_gain_db = 12.0;
+	int audio_fade_out_ms = 250;
 	int cue_preview_volume = 100;
 	sm_dock_appearance_t dock_appearance;
 	std::string dock_scene_name;
@@ -365,6 +384,12 @@ sm_source_role_t sm_source_role_from_int(int value);
 sm_block_end_action_t sm_block_end_action_from_int(int value);
 const char *sm_block_end_action_to_string(sm_block_end_action_t action);
 sm_dock_mode_t sm_dock_mode_from_int(int value);
+bool sm_dock_tabs_reorder(std::vector<sm_dock_tab_t> *tabs, const std::string &dragged_id, const std::string &target_id,
+			  bool insert_after);
+sm_audio_norm_mode_t sm_audio_norm_mode_from_int(int value);
+void sm_resolve_item_audio_policy(const sm_playlist_item_t &item, const sm_global_config_t &gcfg, double *out_gain_db,
+				  bool *out_norm_enabled, double *out_target_lufs, double *out_max_gain_db,
+				  int *out_fade_out_ms);
 
 struct sm_block_range_t {
 	int header_index = -1; // -1 if item is above the first SM_ITEM_HEADER

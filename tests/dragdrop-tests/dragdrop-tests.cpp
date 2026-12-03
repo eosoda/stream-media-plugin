@@ -821,6 +821,63 @@ int main()
 		SM_CHECK(!sm_expanded_card_has_any_details(none_expanded));
 	}
 
+	// 27. Dock tabs color_tag serialization & standalone drag-and-drop reorder
+	{
+		sm_global_config_t tab_cfg = sm_global_config_get();
+		tab_cfg.dock_tabs.clear();
+
+		sm_dock_tab_t t1;
+		t1.id = "tab-1";
+		t1.title = "Comerciais";
+		t1.scene_name = "Cena 1";
+		t1.source_uuid = "src-1";
+		t1.block_id = "blk-1";
+		t1.color_tag = sm_item_color_t::SM_COLOR_BLUE;
+
+		sm_dock_tab_t t2;
+		t2.id = "tab-2";
+		t2.title = "Vinhetas";
+		t2.scene_name = "Cena 1";
+		t2.source_uuid = "src-1";
+		t2.block_id = "blk-2";
+		t2.color_tag = sm_item_color_t::SM_COLOR_GREEN;
+
+		sm_dock_tab_t t3;
+		t3.id = "tab-3";
+		t3.title = "Jornal";
+		t3.scene_name = "Cena 2";
+		t3.source_uuid = "src-2";
+		t3.color_tag = sm_item_color_t::SM_COLOR_AMBER;
+
+		tab_cfg.dock_tabs = {t1, t2, t3};
+		const std::string json = sm_global_config_serialize_json(tab_cfg);
+		sm_global_config_t roundtrip;
+		SM_CHECK(sm_global_config_deserialize_json(json, &roundtrip));
+		SM_CHECK(roundtrip.dock_tabs.size() == 3);
+		SM_CHECK(roundtrip.dock_tabs[0].color_tag == sm_item_color_t::SM_COLOR_BLUE);
+		SM_CHECK(roundtrip.dock_tabs[1].color_tag == sm_item_color_t::SM_COLOR_GREEN);
+		SM_CHECK(roundtrip.dock_tabs[2].color_tag == sm_item_color_t::SM_COLOR_AMBER);
+
+		// Backward compatibility: omitted color_tag defaults to SM_COLOR_NONE
+		const std::string legacy_tabs_json =
+			"{\"dock_tabs\":[{\"id\":\"t-old\",\"title\":\"Antiga\",\"scene_name\":\"Cena\","
+			"\"source_uuid\":\"u1\",\"block_id\":\"\"}]}";
+		sm_global_config_t legacy_tabs;
+		SM_CHECK(sm_global_config_deserialize_json(legacy_tabs_json, &legacy_tabs));
+		SM_CHECK(legacy_tabs.dock_tabs.size() == 1);
+		SM_CHECK(legacy_tabs.dock_tabs[0].color_tag == sm_item_color_t::SM_COLOR_NONE);
+
+		// Reorder behavior: move right after target, move left before target, no-ops
+		std::vector<sm_dock_tab_t> order = {t1, t2, t3};
+		SM_CHECK(!sm_dock_tabs_reorder(&order, "tab-1", "tab-1", false));
+		SM_CHECK(!sm_dock_tabs_reorder(&order, "tab-1", "missing", false));
+		SM_CHECK(!sm_dock_tabs_reorder(&order, "tab-1", "tab-2", false)); // already right before tab-2
+		SM_CHECK(sm_dock_tabs_reorder(&order, "tab-1", "tab-3", true));
+		SM_CHECK(order[0].id == "tab-2" && order[1].id == "tab-3" && order[2].id == "tab-1");
+		SM_CHECK(sm_dock_tabs_reorder(&order, "tab-1", "tab-2", false));
+		SM_CHECK(order[0].id == "tab-1" && order[1].id == "tab-2" && order[2].id == "tab-3");
+	}
+
 	std::error_code ec;
 	std::filesystem::remove(cfg_path, ec);
 

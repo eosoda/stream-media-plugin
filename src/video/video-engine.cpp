@@ -4,6 +4,7 @@ Copyright (C) 2026 StreamMedia Contributors
 */
 
 #include "video/video-engine.h"
+#include "audio/audio-loudness.h"
 #include "audio/audio-mixer.h"
 
 #include <algorithm>
@@ -565,6 +566,11 @@ void sm_video_engine_t::commit_pending_slot_locked()
 	active_is_image_atomic_.store(slot_is_image_[active_slot_], std::memory_order_relaxed);
 	pending_slot_ = -1;
 	pending_wait_ms_ = 0.0;
+	cancel_stop_fade_locked();
+	if (audio_mixer_) {
+		audio_mixer_->set_trim_fade_gain(1.0f);
+		audio_mixer_->reset_realtime_lufs();
+	}
 
 	const int64_t seek_target = pending_start_seek_ms_ >= 0 ? pending_start_seek_ms_ : settings_.trim_in_ms;
 	if (!slot_is_image_[active_slot_] && seek_target > 0 && slots_[active_slot_]) {
@@ -580,6 +586,8 @@ void sm_video_engine_t::commit_pending_slot_locked()
 	}
 
 	if (pending_crossfade_ms_ > 0 && slot_source_locked(old_slot)) {
+		if (audio_mixer_)
+			audio_mixer_->snapshot_active_to_fading_gain();
 		fading_slot_ = old_slot;
 		fading_slot_atomic_.store(old_slot, std::memory_order_release);
 		transition_duration_ms_ = pending_crossfade_ms_;
@@ -947,8 +955,41 @@ bool sm_video_engine_t::is_owner_showing() const
 void sm_video_engine_t::tick(float seconds)
 {
 	bool trigger_natural_end = false;
+	state_change_dispatch_t stop_sc;
 	{
 		std::lock_guard<std::recursive_mutex> lock(mutex_);
+
+		// 0. Advance active manual Stop fade-out and stop backend cleanly once silent
+		if (stop_fade_active_) {
+			stop_fade_elapsed_ms_ += static_cast<double>(seconds) * 1000.0;
+			const bool mixer_done = audio_mixer_ && audio_mixer_->is_stop_fade_out_finished();
+			if (stop_fade_elapsed_ms_ >= static_cast<double>(stop_fade_duration_ms_) || mixer_done) {
+				cancel_stop_fade_locked();
+				trim_ended_ = false;
+				trim_initial_seek_done_ = false;
+				still_elapsed_ms_ = 0.0;
+				position_ms_ = slot_is_image_[active_slot_] ? 0 : settings_.trim_in_ms;
+				fading_slot_ = -1;
+				fading_slot_atomic_.store(-1, std::memory_order_release);
+				pending_slot_ = -1;
+				preloaded_slot_ = -1;
+				preloaded_is_image_ = false;
+				preloaded_file_path_.clear();
+				transition_alpha_ = 1.0f;
+				transition_alpha_atomic_.store(1.0f, std::memory_order_release);
+				if (audio_mixer_) {
+					audio_mixer_->set_trim_fade_gain(1.0f);
+					audio_mixer_->reset_rings();
+				}
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+				for (obs_source_t *c : slots_) {
+					if (c)
+						obs_source_media_stop(c);
+				}
+#endif
+				stop_sc = prepare_state_change_locked(sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
+			}
+		}
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 		// 1. Promote pending double-buffer slot once its first frame is decoded (video or still image)
@@ -1023,16 +1064,35 @@ void sm_video_engine_t::tick(float seconds)
 #endif
 			if (cur_state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING) {
 				const bool allow_loop = settings_.loop && owner_active_;
+				const int fade_ms = effective_fade_out_ms_locked();
+				if (audio_mixer_ && !stop_fade_active_) {
+					if (settings_.trim_out_ms > 0 && !allow_loop && fade_ms > 0 &&
+					    pos_ms < settings_.trim_out_ms) {
+						const int64_t rem_ms = settings_.trim_out_ms - pos_ms;
+						const float tg = (rem_ms <= fade_ms)
+									 ? std::clamp(static_cast<float>(rem_ms) /
+											      static_cast<float>(fade_ms),
+										      0.0f, 1.0f)
+									 : 1.0f;
+						audio_mixer_->set_trim_fade_gain(tg);
+					} else {
+						audio_mixer_->set_trim_fade_gain(1.0f);
+					}
+				}
 				const sm_trim_eval_t trim = sm_video_evaluate_trim(
 					pos_ms, dur_ms, settings_.trim_in_ms, settings_.trim_out_ms, allow_loop);
 				if (trim.should_seek_to_in || trim.should_loop_to_in) {
 					position_ms_ = trim.effective_start_ms;
+					if (audio_mixer_)
+						audio_mixer_->set_trim_fade_gain(1.0f);
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 					if (active_src)
 						obs_source_media_set_time(active_src, trim.effective_start_ms);
 #endif
 				} else if (trim.should_end_at_out && !natural_end_fired_) {
 					trim_ended_ = true;
+					if (audio_mixer_)
+						audio_mixer_->set_trim_fade_gain(1.0f);
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 					if (active_src) {
 						if (settings_.end_behavior == sm_end_behavior_t::SM_END_CLEAR_SCREEN)
@@ -1047,6 +1107,7 @@ void sm_video_engine_t::tick(float seconds)
 		}
 	}
 
+	dispatch_state_change(stop_sc);
 	if (trigger_natural_end)
 		handle_media_ended_event();
 }
@@ -1078,6 +1139,11 @@ void sm_video_engine_t::apply_settings(const sm_video_settings_t &settings)
 			next_is_image ? sm_item_type_t::SM_ITEM_IMAGE : sm_item_type_t::SM_ITEM_VIDEO;
 
 		if (file_changed) {
+			cancel_stop_fade_locked();
+			if (audio_mixer_) {
+				audio_mixer_->set_trim_fade_gain(1.0f);
+				audio_mixer_->reset_realtime_lufs();
+			}
 			manual_stop_pending_ = false;
 			restart_pending_ = false;
 			natural_end_fired_ = false;
@@ -1359,6 +1425,9 @@ bool sm_video_engine_t::play()
 				err_msg = last_error_;
 				ok = false;
 			} else {
+				cancel_stop_fade_locked();
+				if (audio_mixer_)
+					audio_mixer_->set_trim_fade_gain(1.0f);
 				manual_stop_pending_ = false;
 				restart_pending_ = false;
 				natural_end_fired_ = false;
@@ -1471,6 +1540,36 @@ bool sm_video_engine_t::stop()
 		std::lock_guard<std::recursive_mutex> lock(mutex_);
 		if (settings_.file_path.empty())
 			return false;
+
+		const int fade_ms = effective_fade_out_ms_locked();
+		bool is_playing = (state_ == sm_playback_state_t::SM_MEDIA_STATE_PLAYING ||
+				   state_ == sm_playback_state_t::SM_MEDIA_STATE_OPENING);
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+		if (!slot_is_image_[active_slot_] && slots_[active_slot_]) {
+			const sm_playback_state_t q = query_obs_state_locked();
+			if (q == sm_playback_state_t::SM_MEDIA_STATE_PLAYING)
+				is_playing = true;
+		}
+#endif
+		// Graceful audio fade-out on first Stop press while actively playing a video
+		if (!stop_fade_active_ && fade_ms > 0 && audio_mixer_ && !slot_is_image_[active_slot_] && is_playing) {
+			manual_stop_pending_ = true;
+			stop_fade_active_ = true;
+			stop_fade_elapsed_ms_ = 0.0;
+			stop_fade_duration_ms_ = fade_ms;
+			uint32_t sample_rate = 48000;
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+			if (const struct audio_output_info *oai = audio_output_get_info(obs_get_audio()))
+				sample_rate = (oai->samples_per_sec > 0) ? oai->samples_per_sec : 48000;
+#endif
+			const uint32_t fade_frames = static_cast<uint32_t>(
+				(static_cast<uint64_t>(fade_ms) * sample_rate) / 1000ULL);
+			audio_mixer_->begin_stop_fade_out(std::max<uint32_t>(1, fade_frames));
+			return true;
+		}
+
+		// Immediate hard stop (second Stop click, fade disabled, image, or already paused)
+		cancel_stop_fade_locked();
 		manual_stop_pending_ = true;
 		restart_pending_ = false;
 		trim_ended_ = false;
@@ -1478,11 +1577,17 @@ bool sm_video_engine_t::stop()
 		still_elapsed_ms_ = 0.0;
 		position_ms_ = slot_is_image_[active_slot_] ? 0 : settings_.trim_in_ms;
 		fading_slot_ = -1;
+		fading_slot_atomic_.store(-1, std::memory_order_release);
 		pending_slot_ = -1;
 		preloaded_slot_ = -1;
 		preloaded_is_image_ = false;
 		preloaded_file_path_.clear();
 		transition_alpha_ = 1.0f;
+		transition_alpha_atomic_.store(1.0f, std::memory_order_release);
+		if (audio_mixer_) {
+			audio_mixer_->set_trim_fade_gain(1.0f);
+			audio_mixer_->reset_rings();
+		}
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 		for (obs_source_t *c : slots_) {
 			if (c)
@@ -1517,6 +1622,11 @@ bool sm_video_engine_t::restart()
 		} else {
 			const bool is_img = (settings_.item_type == sm_item_type_t::SM_ITEM_IMAGE ||
 					     sm_is_supported_image_extension(settings_.file_path));
+			cancel_stop_fade_locked();
+			if (audio_mixer_) {
+				audio_mixer_->set_trim_fade_gain(1.0f);
+				audio_mixer_->reset_realtime_lufs();
+			}
 			manual_stop_pending_ = false;
 			restart_pending_ = true;
 			natural_end_fired_ = false;
@@ -1685,6 +1795,28 @@ void sm_video_engine_t::set_speed_percent(int speed_percent)
 		obs_data_release(s);
 	}
 #endif
+}
+
+void sm_video_engine_t::set_audio_fade_out_ms(int fade_out_ms)
+{
+	std::lock_guard<std::recursive_mutex> lock(mutex_);
+	settings_.audio_fade_out_ms = (fade_out_ms < 0) ? -1 : sm_clamp_fade_out_ms(fade_out_ms);
+}
+
+int sm_video_engine_t::effective_fade_out_ms_locked() const
+{
+	if (settings_.audio_fade_out_ms >= 0)
+		return sm_clamp_fade_out_ms(settings_.audio_fade_out_ms);
+	return sm_clamp_fade_out_ms(sm_global_config_get().audio_fade_out_ms);
+}
+
+void sm_video_engine_t::cancel_stop_fade_locked()
+{
+	stop_fade_active_ = false;
+	stop_fade_elapsed_ms_ = 0.0;
+	stop_fade_duration_ms_ = 0;
+	if (audio_mixer_)
+		audio_mixer_->cancel_stop_fade_out();
 }
 
 float sm_video_engine_t::transition_alpha() const
