@@ -492,7 +492,7 @@ private:
 int main()
 {
 	auto &router = sm_websocket_router_t::instance();
-	SM_CHECK(sm_websocket_router_t::supported_commands().size() == 41);
+	SM_CHECK(sm_websocket_router_t::supported_commands().size() == 45);
 
 	std::vector<sm_ws_event_t> emitted;
 	router.set_event_sink([&](const sm_ws_event_t &evt) { emitted.push_back(evt); });
@@ -928,6 +928,130 @@ int main()
 
 	router.unregister_instance(inst_a.uuid());
 	router.unregister_instance(inst_b.uuid());
+
+	// Global Template Store WebSocket commands work even with 0 registered StreamMedia instances
+	{
+		std::vector<sm_overlay_template_def_t> mock_store;
+		sm_overlay_template_def_t builtin_def;
+		builtin_def.id = "builtin_test";
+		builtin_def.name = "Builtin Test";
+		builtin_def.is_builtin = true;
+		mock_store.push_back(builtin_def);
+
+		sm_ws_template_store_hooks_t hooks;
+		hooks.list_all = [&]() { return mock_store; };
+		hooks.read_source = [&](const std::string &id, std::string *out_html,
+					sm_overlay_template_def_t *out_def, std::string *out_err) {
+			for (const auto &t : mock_store) {
+				if (t.id == id) {
+					*out_html = "<html>" + id + "</html>";
+					if (out_def)
+						*out_def = t;
+					return true;
+				}
+			}
+			if (out_err)
+				*out_err = "Not found";
+			return false;
+		};
+		hooks.save_custom = [&](const std::string &target_id, const std::string &html, bool overwrite,
+					int *out_reloaded) {
+			(void)overwrite;
+			sm_template_save_result_t r;
+			if (html.empty()) {
+				r.error = "Empty HTML";
+				return r;
+			}
+			r.ok = true;
+			r.created = true;
+			r.cloned_from_builtin = (target_id == "builtin_test");
+			r.def.id = r.cloned_from_builtin ? "custom_builtin_test" : (target_id.empty() ? "custom_new" : target_id);
+			r.def.name = "Saved";
+			mock_store.push_back(r.def);
+			if (out_reloaded)
+				*out_reloaded = 2;
+			return r;
+		};
+		hooks.duplicate_custom = [&](const std::string &src_id, const std::string &new_id,
+					     const std::string &new_name) {
+			sm_template_save_result_t r;
+			if (src_id != "builtin_test") {
+				r.error = "Missing source";
+				return r;
+			}
+			r.ok = true;
+			r.created = true;
+			r.cloned_from_builtin = true;
+			r.def.id = new_id.empty() ? "custom_dup" : new_id;
+			r.def.name = new_name.empty() ? "Dup" : new_name;
+			mock_store.push_back(r.def);
+			return r;
+		};
+		hooks.delete_custom = [&](const std::string &id, bool delete_file, bool *out_deleted_file,
+					  std::string *out_err) {
+			(void)delete_file;
+			for (auto it = mock_store.begin(); it != mock_store.end(); ++it) {
+				if (it->id == id) {
+					if (it->is_builtin) {
+						if (out_err)
+							*out_err = "Protected";
+						return false;
+					}
+					mock_store.erase(it);
+					if (out_deleted_file)
+						*out_deleted_file = true;
+					return true;
+				}
+			}
+			return false;
+		};
+		router.set_template_store_hooks(std::move(hooks));
+
+		sm_ws_request_t list_tpl;
+		list_tpl.command = "GetOverlayTemplates";
+		const auto lr = router.dispatch(list_tpl);
+		SM_CHECK(lr.ok && lr.has_overlay_templates && lr.overlay_templates.size() == 1);
+
+		sm_ws_request_t get_src;
+		get_src.command = "GetOverlayTemplateSource";
+		get_src.string_arg = "builtin_test";
+		const auto gr = router.dispatch(get_src);
+		SM_CHECK(gr.ok && gr.template_is_builtin && gr.template_html == "<html>builtin_test</html>");
+
+		sm_ws_request_t save_req;
+		save_req.command = "SaveOverlayTemplate";
+		save_req.string_arg = "builtin_test";
+		save_req.has_secondary_string_arg = true;
+		save_req.secondary_string_arg = "<html>edited</html>";
+		const auto sr = router.dispatch(save_req);
+		SM_CHECK(sr.ok && sr.template_cloned_from_builtin && sr.template_id == "custom_builtin_test");
+		SM_CHECK(sr.reloaded_sources == 2);
+		SM_CHECK(emitted.back().event_name == "OverlayTemplatesChanged" && emitted.back().state == "saved");
+
+		sm_ws_request_t dup_req;
+		dup_req.command = "DuplicateOverlayTemplate";
+		dup_req.string_arg = "builtin_test";
+		dup_req.has_secondary_string_arg = true;
+		dup_req.secondary_string_arg = "custom_clone_2";
+		const auto dr = router.dispatch(dup_req);
+		SM_CHECK(dr.ok && dr.template_id == "custom_clone_2" && dr.has_template_html);
+		SM_CHECK(emitted.back().event_name == "OverlayTemplatesChanged" && emitted.back().state == "duplicated");
+
+		sm_ws_request_t del_builtin;
+		del_builtin.command = "DeleteOverlayTemplate";
+		del_builtin.string_arg = "builtin_test";
+		SM_CHECK(!router.dispatch(del_builtin).ok);
+
+		sm_ws_request_t del_custom;
+		del_custom.command = "DeleteOverlayTemplate";
+		del_custom.string_arg = "custom_clone_2";
+		const auto del_res = router.dispatch(del_custom);
+		SM_CHECK(del_res.ok && del_res.template_deleted_file);
+		SM_CHECK(emitted.back().event_name == "OverlayTemplatesChanged" && emitted.back().state == "deleted");
+
+		router.set_template_store_hooks({});
+	}
+
 	router.set_event_sink(nullptr);
 
 	std::cout << "[PASS] websocket-tests\n";

@@ -49,6 +49,7 @@ private:
 	QPushButton *scope_all_btn_ = nullptr;
 	QPushButton *new_overlay_btn_ = nullptr;
 	QPushButton *templates_btn_ = nullptr;
+	QPushButton *studio_btn_ = nullptr;
 	QScrollArea *scroll_area_ = nullptr;
 	QWidget *cards_host_ = nullptr;
 	QVBoxLayout *cards_layout_ = nullptr;

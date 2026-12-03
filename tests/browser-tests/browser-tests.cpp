@@ -7,6 +7,7 @@ StreamMedia Engine - Browser Layer Unit Tests
 #include "settings/settings.h"
 
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -461,6 +462,126 @@ int main()
 		SM_CHECK(sm_template_collect_pairs(tdata, "slot_a", "slot_b").empty());
 		SM_CHECK(tdata.slot_list[0].entries[0].links.empty());
 		SM_CHECK(tdata.slot_list[1].entries[0].links.empty());
+	}
+
+	// 12. Sandboxed Template File Store (ID sanitize, path traversal guard, save/clone/delete)
+	{
+		SM_CHECK(sm_template_sanitize_id("Meu Template-01!") == "meu_template_01");
+		SM_CHECK(sm_template_sanitize_id("../etc/passwd") == "etc_passwd");
+		SM_CHECK(sm_template_sanitize_id("con") == "tpl_con");
+
+		const std::filesystem::path tmp_root =
+			std::filesystem::temp_directory_path() / "sm_template_store_unit_test";
+		std::error_code ec;
+		std::filesystem::remove_all(tmp_root, ec);
+
+		const std::filesystem::path builtins_dir = tmp_root / "builtins";
+		const std::filesystem::path user_dir = tmp_root / "user_templates";
+		const std::filesystem::path outside_dir = tmp_root / "outside";
+		std::filesystem::create_directories(builtins_dir, ec);
+		std::filesystem::create_directories(user_dir, ec);
+		std::filesystem::create_directories(outside_dir, ec);
+
+		const std::string b_dir_u8 = builtins_dir.u8string().empty()
+						     ? std::string()
+						     : std::string(reinterpret_cast<const char *>(
+									   builtins_dir.u8string().data()),
+								   builtins_dir.u8string().size());
+		const std::string u_dir_u8 =
+			std::string(reinterpret_cast<const char *>(user_dir.u8string().data()),
+				    user_dir.u8string().size());
+		const std::string outside_file_u8 =
+			std::string(reinterpret_cast<const char *>((outside_dir / "ext.html").u8string().data()),
+				    (outside_dir / "ext.html").u8string().size());
+		const std::string inside_file_u8 =
+			std::string(reinterpret_cast<const char *>((user_dir / "safe.html").u8string().data()),
+				    (user_dir / "safe.html").u8string().size());
+		const std::string traversal_u8 = u_dir_u8 + "/../outside/ext.html";
+
+		SM_CHECK(sm_template_is_path_inside_dir(inside_file_u8, u_dir_u8));
+		SM_CHECK(!sm_template_is_path_inside_dir(outside_file_u8, u_dir_u8));
+		SM_CHECK(!sm_template_is_path_inside_dir(traversal_u8, u_dir_u8));
+		SM_CHECK(!sm_template_is_path_inside_dir(u_dir_u8, u_dir_u8));
+
+		const std::string builtin_html = R"HTML(<!DOCTYPE html>
+<html><head>
+<script type="application/json" id="sm-template-manifest">
+{
+  "id": "builtin_sample_gc",
+  "name": "Builtin Sample",
+  "slots": [
+    { "key": "entrevistado", "label": "Pessoa", "subfields": [{ "key": "nome", "label": "Nome", "type": "text" }] }
+  ]
+}
+</script>
+</head><body></body></html>)HTML";
+
+		const std::filesystem::path builtin_fp = builtins_dir / "builtin_sample_gc.html";
+		{
+			std::ofstream out(builtin_fp, std::ios::binary);
+			out << builtin_html;
+		}
+		{
+			std::ofstream out(outside_dir / "ext.html", std::ios::binary);
+			out << builtin_html;
+		}
+
+		const auto builtins = sm_template_discover_builtins(b_dir_u8);
+		SM_CHECK(builtins.size() == 1 && builtins[0].id == "builtin_sample_gc");
+
+		// Saving with built-in ID must auto-clone to a custom ID in user_dir without touching builtins_dir
+		std::vector<sm_overlay_template_def_t> user_tpls;
+		const auto save_clone = sm_template_save_custom_html(u_dir_u8, b_dir_u8, builtins, &user_tpls,
+								     "builtin_sample_gc", builtin_html, true);
+		SM_CHECK(save_clone.ok && save_clone.created && save_clone.cloned_from_builtin);
+		SM_CHECK(save_clone.def.id != "builtin_sample_gc");
+		SM_CHECK(!save_clone.def.is_builtin);
+		SM_CHECK(sm_template_is_path_inside_dir(save_clone.def.html_path, u_dir_u8));
+		SM_CHECK(!sm_template_is_path_inside_dir(save_clone.def.html_path, b_dir_u8));
+
+		// Updating the saved custom template updates it in-place
+		std::string edited_html;
+		SM_CHECK(sm_template_rewrite_manifest_identity(builtin_html, save_clone.def.id, "Edited Name",
+							       &edited_html));
+		const auto save_upd = sm_template_save_custom_html(u_dir_u8, b_dir_u8, builtins, &user_tpls,
+								   save_clone.def.id, edited_html, true);
+		SM_CHECK(save_upd.ok && !save_upd.created && save_upd.def.name == "Edited Name");
+		SM_CHECK(user_tpls.size() == 1);
+
+		// Oversized HTML (> 5 MiB) and invalid manifest must be rejected
+		const std::string huge_html(SM_TEMPLATE_MAX_HTML_BYTES + 64, 'a');
+		SM_CHECK(!sm_template_save_custom_html(u_dir_u8, b_dir_u8, builtins, &user_tpls, "too_big", huge_html)
+				  .ok);
+		SM_CHECK(!sm_template_save_custom_html(u_dir_u8, b_dir_u8, builtins, &user_tpls, "bad", "<html></html>")
+				  .ok);
+
+		// Duplicate built-in preserves slot/subfield keys while assigning new ID & name
+		const auto dup_res = sm_template_duplicate_to_custom(u_dir_u8, b_dir_u8, builtins, &user_tpls,
+								     "builtin_sample_gc", "", "Meu Clone");
+		SM_CHECK(dup_res.ok && dup_res.created && dup_res.cloned_from_builtin);
+		SM_CHECK(dup_res.def.name == "Meu Clone");
+		SM_CHECK(dup_res.def.slot_list.size() == 1 && dup_res.def.slot_list[0].key == "entrevistado");
+
+		std::string read_back;
+		SM_CHECK(sm_template_read_source_html(sm_template_merge_registry(builtins, user_tpls), dup_res.def.id,
+						      &read_back));
+		SM_CHECK(read_back.find("Meu Clone") != std::string::npos);
+
+		// Deleting managed custom template deletes its managed file; deleting external keeps disk file
+		bool deleted_file = false;
+		SM_CHECK(sm_template_delete_custom(u_dir_u8, &user_tpls, dup_res.def.id, true, &deleted_file));
+		SM_CHECK(deleted_file);
+
+		sm_overlay_template_def_t ext_def = builtins[0];
+		ext_def.id = "external_linked";
+		ext_def.is_builtin = false;
+		ext_def.html_path = outside_file_u8;
+		user_tpls.push_back(ext_def);
+		SM_CHECK(sm_template_delete_custom(u_dir_u8, &user_tpls, "external_linked", true, &deleted_file));
+		SM_CHECK(!deleted_file);
+		SM_CHECK(std::filesystem::exists(outside_dir / "ext.html", ec));
+
+		std::filesystem::remove_all(tmp_root, ec);
 	}
 
 	std::cout << "[PASS] browser-tests\n";

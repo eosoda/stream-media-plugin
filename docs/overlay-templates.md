@@ -354,6 +354,7 @@ Antes de entregar um template novo ou clonado ao usuário, valide todos os itens
 - [ ] **Independência de slots:** testar exibir apenas Slot 1, apenas Slot 2, ambos juntos, trocar texto de Slot 1 com Slot 2 aberto, e ocultar todos (`active: false`).
 - [ ] **Texto seguro:** nenhum uso de `innerHTML` com campos dinâmicos (usar sempre `textContent`).
 - [ ] **Transparência no OBS:** `body` é transparente por padrão; classe de fundo de preview só é aplicada quando `!window.obsstudio || ?preview=1`.
-- [ ] **Como cadastrar no plugin:**
+- [ ] **Como cadastrar ou editar no plugin:**
+  - *Template Studio (Web):* abra pelo menu `⋯ → Ferramentas → Abrir Template Studio (Web)...`, pela `Overlay Dock` (`Studio`) ou no *Gerenciador de Templates* (`Criar no Studio...` / `Editar no Studio...`) para criar visualmente em `1920 × 1080`, editar HTML/CSS/Manifesto, validar o contrato e salvar com hot-reload direto no OBS (templates visuais incluem o bloco auxiliar `<script type="application/json" id="sm-template-studio">` para reabertura fiel).
   - *Template do usuário:* abrir na Dock `⋯ → Templates de Overlay (GC)... → + Cadastrar HTML...` e selecionar o `.html` (se editar o manifesto depois, clique em *Recarregar manifesto*).
   - *Template nativo no repositório:* salvar em `data/templates/<nome>.html` — o plugin descobre automaticamente no carregamento sem recompilar C++.

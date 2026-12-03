@@ -26,7 +26,7 @@ Frontend / Global Singletons
  ├── Drop Handler & Dock (sm_drop_dock_widget_t) ── Dock Compact Pro (Auto/Fixo/Abas + Blocos + Watch Folder BG)
  ├── Media Probe Cache (sm_media_probe_cache_t)── Worker assíncrono Windows Shell + cache disco (<= 500)
  ├── OBS Hotkeys (plugin-main.cpp)            ── 17 atalhos nativos (obs_hotkey_register_frontend)
- └── WebSocket API (sm_websocket_router_t)    ── Vendor obs-websocket 5.x "stream_media" (41 cmds) <-> Web Remote
+ └── WebSocket API (sm_websocket_router_t)    ── Vendor obs-websocket 5.x "stream_media" (45 cmds) <-> Web Remote & Studio
 ```
 
 ---

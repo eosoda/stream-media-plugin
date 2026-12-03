@@ -95,6 +95,11 @@ private:
 	std::vector<option_ui_t> option_uis_;
 };
 
+// Opens the offline-first StreamMedia Template Studio web app in the user's default browser.
+// Optionally pre-loads an existing templateId (?template=...) or opens the New Preset picker (?mode=new).
+bool sm_open_template_studio(QWidget *parent = nullptr, const std::string &template_id = "",
+			     bool create_new = false);
+
 // Global Overlay Template Manager dialog: register HTML templates (auto-reading sm-template-manifest),
 // clone built-ins/customs, edit/override slot schemas, reload manifests, and open browser previews.
 class sm_overlay_templates_dialog_t : public QDialog {
@@ -126,6 +131,8 @@ private:
 	QPushButton *reload_manifest_btn_ = nullptr;
 	QPushButton *preview_btn_ = nullptr;
 	QPushButton *remove_btn_ = nullptr;
+	QPushButton *create_studio_btn_ = nullptr;
+	QPushButton *edit_studio_btn_ = nullptr;
 
 	QLabel *badge_lbl_ = nullptr;
 	QLineEdit *name_edit_ = nullptr;

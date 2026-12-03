@@ -202,4 +202,39 @@ std::string sm_template_export_csv(const sm_overlay_template_def_t &tpl_def, con
 int sm_template_import_csv(const sm_overlay_template_def_t &tpl_def, const std::string &csv_text,
 			   sm_template_data_t *in_out_data, bool auto_link_rows = false);
 
+// Sandboxed Template File Store (standalone-testable)
+inline constexpr size_t SM_TEMPLATE_MAX_HTML_BYTES = 5u * 1024u * 1024u;
+
+struct sm_template_save_result_t {
+	bool ok = false;
+	std::string error;
+	sm_overlay_template_def_t def;
+	bool created = false;
+	bool cloned_from_builtin = false;
+};
+
+std::string sm_template_sanitize_id(const std::string &raw_id);
+bool sm_template_is_path_inside_dir(const std::string &file_path_utf8, const std::string &dir_utf8);
+bool sm_template_rewrite_manifest_identity(const std::string &html, const std::string &new_id,
+					   const std::string &new_name, std::string *out_html,
+					   std::string *out_error = nullptr);
+bool sm_template_read_source_html(const std::vector<sm_overlay_template_def_t> &registry,
+				  const std::string &template_id, std::string *out_html,
+				  sm_overlay_template_def_t *out_def = nullptr, std::string *out_error = nullptr);
+sm_template_save_result_t sm_template_save_custom_html(const std::string &user_templates_dir_utf8,
+						       const std::string &builtins_dir_utf8,
+						       const std::vector<sm_overlay_template_def_t> &builtins,
+						       std::vector<sm_overlay_template_def_t> *in_out_user_templates,
+						       const std::string &target_id, const std::string &html_content,
+						       bool overwrite_existing = true);
+sm_template_save_result_t sm_template_duplicate_to_custom(
+	const std::string &user_templates_dir_utf8, const std::string &builtins_dir_utf8,
+	const std::vector<sm_overlay_template_def_t> &builtins,
+	std::vector<sm_overlay_template_def_t> *in_out_user_templates, const std::string &source_template_id,
+	const std::string &requested_new_id = "", const std::string &requested_new_name = "");
+bool sm_template_delete_custom(const std::string &user_templates_dir_utf8,
+			       std::vector<sm_overlay_template_def_t> *in_out_user_templates,
+			       const std::string &template_id, bool delete_managed_file = true,
+			       bool *out_deleted_file = nullptr, std::string *out_error = nullptr);
+
 } // namespace sm

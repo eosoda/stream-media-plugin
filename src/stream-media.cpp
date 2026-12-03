@@ -28,6 +28,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 #include <obs-frontend-api.h>
 #include <obs-module.h>
+#include <util/platform.h>
 #endif
 
 namespace sm {
@@ -108,6 +109,19 @@ enum obs_monitoring_type to_obs_monitoring_type(sm_audio_monitoring_t mode)
 	case sm_audio_monitoring_t::SM_AUDIO_MONITOR_OFF:
 	default:
 		return OBS_MONITORING_TYPE_NONE;
+	}
+}
+
+sm_audio_monitoring_t from_obs_monitoring_type(enum obs_monitoring_type type)
+{
+	switch (type) {
+	case OBS_MONITORING_TYPE_MONITOR_ONLY:
+		return sm_audio_monitoring_t::SM_AUDIO_MONITOR_ONLY;
+	case OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT:
+		return sm_audio_monitoring_t::SM_AUDIO_MONITOR_AND_OUTPUT;
+	case OBS_MONITORING_TYPE_NONE:
+	default:
+		return sm_audio_monitoring_t::SM_AUDIO_MONITOR_OFF;
 	}
 }
 
@@ -265,6 +279,13 @@ public:
 				obs_source_set_audio_mixers(owner_, 0x3Fu);
 			obs_data_set_bool(settings, "audio_mixers_initialized", true);
 		}
+		const sm_audio_monitoring_t obs_mon = from_obs_monitoring_type(obs_source_get_monitoring_type(owner_));
+		{
+			std::lock_guard<std::mutex> lock(state_mutex_);
+			settings_.video.audio_monitoring = obs_mon;
+		}
+		video_.set_audio_monitoring(obs_mon);
+		audio_.set_monitoring_mode(obs_mon);
 	}
 
 	void update(obs_data_t *settings)
@@ -646,7 +667,11 @@ public:
 		const float linear = std::max(audio_.consume_peak_level(), video_.consume_captured_peak_level());
 		return sm_audio_linear_to_vu_meter(linear);
 	}
-	sm_audio_monitoring_t audio_monitoring() const { return audio_.monitoring_mode(); }
+	sm_audio_monitoring_t audio_monitoring() const
+	{
+		return owner_ ? from_obs_monitoring_type(obs_source_get_monitoring_type(owner_))
+			      : audio_.monitoring_mode();
+	}
 	bool is_muted() const { return owner_ ? obs_source_muted(owner_) : false; }
 
 	bool set_muted(bool muted)
@@ -2395,6 +2420,49 @@ public:
 		return true;
 	}
 
+	bool reload_if_using_template(const std::string &template_id)
+	{
+		if (template_id.empty())
+			return false;
+		const auto reg = sm_get_all_overlay_templates();
+		bool uses_template = false;
+		bool should_reload_browser = false;
+		sm_browser_settings_t bs_copy;
+		{
+			std::lock_guard<std::mutex> lock(state_mutex_);
+			if (base_browser_settings_.template_id == template_id ||
+			    settings_.browser.template_id == template_id) {
+				uses_template = true;
+			} else {
+				for (const auto &it : settings_.playlist) {
+					if (it.overlay_template_id == template_id) {
+						uses_template = true;
+						break;
+					}
+				}
+			}
+			if (!uses_template)
+				return false;
+
+			if (overlay_reset_on_stop_ || settings_.active_item_id.empty()) {
+				settings_.browser = base_browser_settings_;
+				materialize_browser_for_template(&settings_.browser, reg);
+			} else {
+				settings_.browser = active_item_browser_settings_locked(reg);
+			}
+			bs_copy = settings_.browser;
+			should_reload_browser =
+				(bs_copy.overlay_mode == sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE &&
+				 bs_copy.template_id == template_id);
+		}
+		if (should_reload_browser) {
+			apply_browser_runtime_settings(bs_copy);
+			browser_.reload();
+			dispatch_template_event(true);
+		}
+		return true;
+	}
+
 	bool click_template_entry(const std::string &item_id, const std::string &slot_key, const std::string &entry_id,
 				  bool respect_links, bool allow_toggle_off)
 	{
@@ -2978,6 +3046,7 @@ private:
 		sm_video_settings_t vs;
 		sm_browser_settings_t bs;
 		bool same_file = false;
+		const sm_audio_monitoring_t live_mon = audio_monitoring();
 		{
 			std::lock_guard<std::mutex> lock(state_mutex_);
 			same_file = (settings_.video.file_path == item.file_path);
@@ -2986,8 +3055,10 @@ private:
 			settings_.video.still_duration_ms = std::max<int64_t>(0, item.still_duration_ms);
 			settings_.video.speed_percent = sm_clamp_speed_percent(item.speed_percent);
 			settings_.video.transition_type = item.transition_type;
-			// Main playback volume is controlled natively in OBS's Audio Mixer (unity gain here)
+			// Main playback volume and audio monitoring are controlled natively in OBS's Audio Mixer
+			// and Advanced Audio Properties (unity gain on internal children; never clobber owner_ monitoring).
 			settings_.video.volume_percent = 100.0;
+			settings_.video.audio_monitoring = live_mon;
 			settings_.video.loop = item.loop;
 			settings_.video.scale_mode = item.scale_mode;
 			settings_.video.end_behavior = item.end_behavior;
@@ -3055,8 +3126,6 @@ private:
 
 		audio_.set_video_volume_percent(vs.volume_percent);
 		audio_.set_monitoring_mode(vs.audio_monitoring);
-		if (owner_)
-			obs_source_set_monitoring_type(owner_, to_obs_monitoring_type(vs.audio_monitoring));
 		audio_.set_browser_audio_enabled(bs.audio_enabled);
 		audio_.sync_sources(video_.child_source(), video_.fading_child_source(), browser_.child_source());
 
@@ -3309,8 +3378,12 @@ private:
 	void apply_all_settings(const sm_source_settings_t &next, bool sync_global_drop)
 	{
 		sm_source_settings_t normalized = next;
-		// Main playback volume is controlled natively in OBS's Audio Mixer (unity gain here)
+		// Main playback volume and audio monitoring are controlled natively in OBS's Audio Mixer
+		// and Advanced Audio Properties (unity gain on internal children; never clobber owner_ monitoring).
 		normalized.video.volume_percent = 100.0;
+		if (owner_)
+			normalized.video.audio_monitoring =
+				from_obs_monitoring_type(obs_source_get_monitoring_type(owner_));
 		materialize_browser_for_template(&normalized.browser, sm_get_all_overlay_templates());
 
 		bool file_changed = false;
@@ -3340,8 +3413,6 @@ private:
 
 		audio_.set_video_volume_percent(normalized.video.volume_percent);
 		audio_.set_monitoring_mode(normalized.video.audio_monitoring);
-		if (owner_)
-			obs_source_set_monitoring_type(owner_, to_obs_monitoring_type(normalized.video.audio_monitoring));
 		audio_.set_browser_audio_enabled(normalized.browser.audio_enabled);
 		audio_.sync_sources(video_.child_source(), video_.fading_child_source(), browser_.child_source());
 
@@ -3581,11 +3652,13 @@ private:
 		obs_data_t *data = obs_source_get_settings(owner_);
 		if (!data)
 			return;
+		const sm_audio_monitoring_t live_mon = audio_monitoring();
 		std::string emit_uuid;
 		size_t item_count = 0;
 		{
 			std::lock_guard<std::mutex> lock(state_mutex_);
 			sm_source_settings_t to_save = settings_;
+			to_save.video.audio_monitoring = live_mon;
 			to_save.browser = base_browser_settings_;
 			if (!to_save.playlist.empty()) {
 				to_save.video.autoplay = false;
@@ -4971,6 +5044,58 @@ std::vector<sm_overlay_template_def_t> sm_get_all_overlay_templates()
 #else
 	const auto cfg = sm_global_config_get();
 	return cfg.overlay_templates;
+#endif
+}
+
+std::string sm_get_builtin_templates_dir_utf8()
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	return resolve_templates_dir_utf8();
+#else
+	return {};
+#endif
+}
+
+std::string sm_get_user_templates_dir_utf8()
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	char *dir = obs_module_config_path("templates");
+	if (!dir)
+		return {};
+	os_mkdirs(dir);
+	std::string out(dir);
+	bfree(dir);
+	return out;
+#else
+	return {};
+#endif
+}
+
+int sm_reload_sources_using_template(const std::string &template_id)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	if (template_id.empty())
+		return 0;
+	std::vector<std::string> uuids;
+	{
+		std::lock_guard<std::mutex> lock(g_instance_map_mutex);
+		uuids.reserve(g_instance_map.size());
+		for (const auto &kv : g_instance_map)
+			uuids.push_back(kv.first);
+	}
+	int reloaded = 0;
+	for (const std::string &uuid : uuids) {
+		if (sm_instance_lease_t inst = acquire_instance_lease_by_uuid(uuid)) {
+			if (inst->reload_if_using_template(template_id))
+				++reloaded;
+		}
+	}
+	if (reloaded > 0)
+		schedule_dock_refresh();
+	return reloaded;
+#else
+	(void)template_id;
+	return 0;
 #endif
 }
 

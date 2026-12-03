@@ -217,6 +217,9 @@ bool sm_target_set_overlay_visible(const sm_dock_target_t &target, bool visible)
 bool sm_target_toggle_overlay_visible(const sm_dock_target_t &target);
 bool sm_target_reload_overlay(const sm_dock_target_t &target);
 std::vector<sm_overlay_template_def_t> sm_get_all_overlay_templates();
+std::string sm_get_builtin_templates_dir_utf8();
+std::string sm_get_user_templates_dir_utf8();
+int sm_reload_sources_using_template(const std::string &template_id);
 bool sm_target_set_source_overlay_template(const sm_dock_target_t &target, sm_overlay_mode_t mode,
 					   const std::string &template_id);
 bool sm_target_click_template_entry(const sm_dock_target_t &target, const std::string &item_id,

@@ -1,0 +1,3990 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StreamMedia — Template Studio</title>
+<style>
+  :root {
+    --bg: #14171f;
+    --surface: #1b202b;
+    --surface-2: #232a38;
+    --surface-3: #2b3446;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --text: #eef2f7;
+    --muted: #93a0b4;
+    --blue: #3b82f6;
+    --blue-hover: #2563eb;
+    --pgm: #d94336;
+    --prv: #2f9e5a;
+    --amber: #e5a93c;
+    --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 13px;
+    line-height: 1.35;
+    overflow: hidden;
+  }
+  .studio-shell {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+  }
+  .topbar {
+    min-height: 46px;
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 10px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+  .topbar button { padding: 5px 8px; }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 800;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #64748b;
+  }
+  .status-dot.connected { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+  .status-dot.error { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+  .mode-badge {
+    padding: 3px 8px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(59, 130, 246, 0.16);
+    border: 1px solid rgba(59, 130, 246, 0.45);
+    color: #bfdbfe;
+    white-space: nowrap;
+    max-width: 165px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mode-badge.builtin {
+    background: rgba(229, 169, 60, 0.16);
+    border-color: rgba(229, 169, 60, 0.45);
+    color: #fde68a;
+  }
+  .mode-badge.external {
+    background: rgba(168, 85, 247, 0.16);
+    border-color: rgba(168, 85, 247, 0.45);
+    color: #e9d5ff;
+  }
+  .segmented {
+    display: inline-flex;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .segmented button {
+    border: none;
+    background: transparent;
+    padding: 4px 10px;
+    font-size: 12px;
+    border-radius: 5px;
+    color: var(--muted);
+  }
+  .segmented button.active {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+  button {
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: background-color 120ms ease, border-color 120ms ease;
+    white-space: nowrap;
+  }
+  button:hover:not(:disabled) { background: var(--surface-3); border-color: var(--border-strong); }
+  button:disabled { opacity: 0.42; cursor: not-allowed; }
+  .btn-primary { background: var(--blue); border-color: transparent; color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--blue-hover); }
+  .btn-success { background: var(--prv); border-color: transparent; color: #fff; }
+  .btn-success:hover:not(:disabled) { background: #26864c; }
+  .btn-danger { background: rgba(217, 67, 54, 0.16); border-color: rgba(217, 67, 54, 0.45); color: #fecaca; }
+  .btn-danger:hover:not(:disabled) { background: rgba(217, 67, 54, 0.3); }
+  .btn-ghost { background: transparent; }
+  .btn-xs { padding: 3px 7px; font-size: 11px; }
+  .btn-active { background: rgba(59, 130, 246, 0.25); border-color: rgba(96, 165, 250, 0.6); color: #dbeafe; }
+
+  input[type="text"], input[type="number"], input[type="password"], select, textarea {
+    width: 100%;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 12px;
+    outline: none;
+    font-family: inherit;
+  }
+  input[type="color"] {
+    width: 34px;
+    height: 28px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--bg);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--blue); }
+
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+  .panel-left {
+    width: 292px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .panel-right {
+    width: 332px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .center-col {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: #0d1016;
+  }
+  .tab-bar {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    background: rgba(0, 0, 0, 0.14);
+    flex-shrink: 0;
+  }
+  .tab-bar button {
+    flex: 1;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 8px 4px;
+    font-size: 11px;
+    font-weight: 700;
+    border-bottom: 2px solid transparent;
+  }
+  .tab-bar button.active {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.03);
+    border-bottom-color: var(--blue);
+  }
+  .scroll-pane {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .section-box {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .section-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+  .field-row { display: flex; flex-direction: column; gap: 3px; }
+  .field-row label { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .inline-color { display: flex; align-items: center; gap: 6px; }
+  .check-line { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; user-select: none; }
+  .check-line input { width: auto; accent-color: var(--blue); }
+
+  .lib-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: 7px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .lib-item:hover { border-color: var(--border-strong); background: #181d28; }
+  .lib-item.selected { border-color: var(--blue); background: rgba(59, 130, 246, 0.14); }
+  .lib-item-main { min-width: 0; flex: 1; }
+  .lib-item-name { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lib-item-sub { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tag {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 9px;
+    font-weight: 800;
+    text-transform: uppercase;
+    background: var(--surface-3);
+    color: var(--muted);
+  }
+  .tag.builtin { background: rgba(229, 169, 60, 0.2); color: #fde68a; }
+  .tag.custom { background: rgba(59, 130, 246, 0.2); color: #bfdbfe; }
+  .tag.ok { background: rgba(47, 158, 90, 0.22); color: #86efac; }
+  .tag.warn { background: rgba(229, 169, 60, 0.22); color: #fde68a; }
+  .tag.err { background: rgba(217, 67, 54, 0.22); color: #fca5a5; }
+
+  .tree-slot {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    overflow: hidden;
+  }
+  .tree-slot.selected { border-color: var(--blue); }
+  .tree-slot-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 8px;
+    background: rgba(255, 255, 255, 0.03);
+    cursor: pointer;
+  }
+  .tree-el {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 8px 5px 18px;
+    border-top: 1px solid rgba(255, 255, 255, 0.04);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .tree-el:hover { background: rgba(255, 255, 255, 0.04); }
+  .tree-el.selected { background: rgba(59, 130, 246, 0.18); color: #dbeafe; }
+
+  .stage-toolbar {
+    height: 38px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 10px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .stage-area {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    overflow: hidden;
+  }
+  .stage-viewport {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: auto;
+    padding: 16px;
+    position: relative;
+  }
+  .stage-scaler {
+    position: relative;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+    border: 1px solid var(--border-strong);
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .stage-canvas-1920 {
+    width: 1920px;
+    height: 1080px;
+    transform-origin: top left;
+    position: relative;
+  }
+  .bg-checker {
+    background-color: #1c222d;
+    background-image:
+      linear-gradient(45deg, #252d3b 25%, transparent 25%),
+      linear-gradient(-45deg, #252d3b 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #252d3b 75%),
+      linear-gradient(-45deg, transparent 75%, #252d3b 75%);
+    background-size: 32px 32px;
+    background-position: 0 0, 0 16px, 16px -16px, -16px 0;
+  }
+  .bg-broadcast {
+    background:
+      radial-gradient(circle at 25% 30%, rgba(59, 130, 246, 0.35), transparent 55%),
+      radial-gradient(circle at 80% 70%, rgba(16, 185, 129, 0.25), transparent 55%),
+      linear-gradient(135deg, #1b2838 0%, #0f172a 50%, #1e1b2e 100%);
+  }
+  .bg-chroma { background: #00b140; }
+  .bg-dark { background: #090b10; }
+  .stage-frame {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+    border: none;
+    background: transparent;
+    pointer-events: none;
+  }
+  .safe-guides {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 5;
+  }
+  .safe-box-5 {
+    position: absolute;
+    left: 96px; right: 96px; top: 54px; bottom: 54px;
+    border: 1px dashed rgba(250, 204, 21, 0.45);
+  }
+  .safe-box-10 {
+    position: absolute;
+    left: 192px; right: 192px; top: 108px; bottom: 108px;
+    border: 1px dashed rgba(56, 189, 248, 0.45);
+  }
+  .safe-center-v {
+    position: absolute; left: 960px; top: 0; bottom: 0; width: 1px;
+    background: rgba(255, 255, 255, 0.14);
+  }
+  .safe-center-h {
+    position: absolute; top: 540px; left: 0; right: 0; height: 1px;
+    background: rgba(255, 255, 255, 0.14);
+  }
+  .snap-line-v, .snap-line-h {
+    position: absolute;
+    background: #38bdf8;
+    z-index: 20;
+    pointer-events: none;
+    display: none;
+  }
+  .snap-line-v { top: 0; bottom: 0; width: 2px; }
+  .snap-line-h { left: 0; right: 0; height: 2px; }
+
+  .interaction-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 15;
+  }
+  .slot-handle {
+    position: absolute;
+    border: 2px dashed rgba(255, 255, 255, 0.25);
+    border-radius: 6px;
+    cursor: move;
+    transition: border-color 100ms ease;
+  }
+  .slot-handle:hover { border-color: rgba(96, 165, 250, 0.8); }
+  .slot-handle.selected {
+    border: 2px solid #3b82f6;
+    background: rgba(59, 130, 246, 0.06);
+  }
+  .slot-handle-tag {
+    position: absolute;
+    top: -26px;
+    left: 0;
+    background: #3b82f6;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 4px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .slot-resize-grip {
+    position: absolute;
+    top: 50%;
+    right: -8px;
+    width: 14px;
+    height: 36px;
+    margin-top: -18px;
+    background: #3b82f6;
+    border: 2px solid #fff;
+    border-radius: 4px;
+    cursor: ew-resize;
+  }
+
+  .code-pane, .manifest-pane {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: #10141d;
+  }
+  .code-editor {
+    flex: 1;
+    width: 100%;
+    border: none;
+    border-radius: 0;
+    padding: 12px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    resize: none;
+    background: #0e121a;
+    color: #e2e8f0;
+    tab-size: 2;
+  }
+  .code-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+  }
+  .split-code { width: 46%; border-right: 1px solid var(--border); }
+
+  .sim-dock {
+    height: 186px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+  }
+  .sim-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 10px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(0, 0, 0, 0.14);
+    gap: 10px;
+  }
+  .sim-body {
+    flex: 1;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: auto;
+    padding: 8px 10px;
+    display: flex;
+    gap: 10px;
+    align-items: stretch;
+  }
+  .sim-slot-card {
+    min-width: 245px;
+    max-width: 290px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sim-entry-row {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+  }
+  .sim-btn-live {
+    background: rgba(47, 158, 90, 0.22);
+    border-color: rgba(47, 158, 90, 0.6);
+    color: #bbf7d0;
+  }
+
+  .external-banner {
+    padding: 7px 12px;
+    background: rgba(168, 85, 247, 0.14);
+    border-bottom: 1px solid rgba(168, 85, 247, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .builtin-banner {
+    padding: 7px 12px;
+    background: rgba(229, 169, 60, 0.14);
+    border-bottom: 1px solid rgba(229, 169, 60, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+  }
+
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.66);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    padding: 16px;
+  }
+  .modal-card {
+    width: 100%;
+    max-width: 560px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: 88vh;
+    overflow-y: auto;
+  }
+  .preset-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+  }
+  .preset-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    text-align: left;
+  }
+  .preset-card:hover { border-color: var(--blue); background: rgba(59, 130, 246, 0.1); }
+  .toast {
+    position: fixed;
+    bottom: 200px;
+    left: 50%;
+    transform: translateX(-50%) translateY(10px);
+    background: #0f172a;
+    color: #f8fafc;
+    border: 1px solid rgba(59, 130, 246, 0.55);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 12px;
+    font-weight: 700;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms ease, transform 160ms ease;
+    z-index: 200;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="studio-shell">
+  <!-- Topbar -->
+  <header class="topbar">
+    <div class="topbar-group">
+      <div class="brand">
+        <span>StreamMedia Template Studio</span>
+      </div>
+      <div id="wsStatusPill" class="status-pill" title="Configurar conexão obs-websocket">
+        <span id="wsDot" class="status-dot"></span>
+        <span id="wsText">Offline</span>
+      </div>
+      <span id="docModeBadge" class="mode-badge">Visual (Novo)</span>
+      <span id="dirtyBadge" class="muted hidden" style="white-space:nowrap;">● Editado</span>
+    </div>
+
+    <div class="topbar-group">
+      <div class="segmented" id="viewModeSwitch">
+        <button type="button" data-view="visual" class="active">Visual</button>
+        <button type="button" data-view="manifest">Manifesto</button>
+        <button type="button" data-view="code">Código</button>
+        <button type="button" data-view="split">Dividido</button>
+      </div>
+    </div>
+
+    <div class="topbar-group">
+      <button id="undoBtn" type="button" class="btn-ghost" title="Desfazer (Ctrl+Z)" disabled>↶</button>
+      <button id="redoBtn" type="button" class="btn-ghost" title="Refazer (Ctrl+Y)" disabled>↷</button>
+      <button id="newPresetBtn" type="button">+ Novo / Presets</button>
+      <button id="openFileBtn" type="button">Abrir .html</button>
+      <input id="openFileInput" type="file" accept=".html,.htm" class="hidden">
+      <button id="exportHtmlBtn" type="button">Exportar .html</button>
+      <button id="saveObsBtn" type="button" class="btn-success" title="Salvar no OBS e recarregar fontes (Ctrl+S)">Salvar no OBS</button>
+    </div>
+  </header>
+
+  <div id="builtinBanner" class="builtin-banner hidden">
+    <span><strong>Template nativo (somente leitura):</strong> alterações serão salvas como um novo clone customizado preservando as chaves dos campos.</span>
+    <button id="cloneBuiltinNowBtn" type="button" class="btn-xs btn-primary">Clonar para Customizado agora</button>
+  </div>
+
+  <div id="externalBanner" class="external-banner hidden">
+    <span><strong>Modo HTML Externo:</strong> edite o Manifesto, as Variáveis CSS (:root) ou o Código HTML diretamente.</span>
+    <button id="convertExternalBtn" type="button" class="btn-xs btn-primary">Converter para Editor Visual (Preset)</button>
+  </div>
+
+  <!-- Main 3-column Workspace -->
+  <div class="workspace">
+    <!-- Left Sidebar -->
+    <aside class="panel-left">
+      <div class="tab-bar" id="leftTabs">
+        <button type="button" data-tab="library" class="active">Biblioteca</button>
+        <button type="button" data-tab="layers">Camadas</button>
+        <button type="button" data-tab="options">Opções</button>
+        <button type="button" data-tab="validator">Validador</button>
+      </div>
+      <div id="leftBody" class="scroll-pane"></div>
+    </aside>
+
+    <!-- Center Stage -->
+    <main class="center-col">
+      <div class="stage-toolbar">
+        <div class="topbar-group">
+          <span class="muted">Zoom:</span>
+          <select id="zoomSelect" style="width:auto;">
+            <option value="fit">Ajustar</option>
+            <option value="0.5">50%</option>
+            <option value="0.75">75%</option>
+            <option value="1">100%</option>
+          </select>
+          <span class="muted">Fundo:</span>
+          <select id="bgSelect" style="width:auto;">
+            <option value="checker">Transparente</option>
+            <option value="broadcast">Broadcast</option>
+            <option value="chroma">Chroma Verde</option>
+            <option value="dark">Escuro</option>
+          </select>
+        </div>
+        <div class="topbar-group">
+          <button id="safeAreaBtn" type="button" class="btn-xs btn-active">Safe Area</button>
+          <button id="snapBtn" type="button" class="btn-xs btn-active">Snap 8px</button>
+          <button id="interactModeBtn" type="button" class="btn-xs btn-active">Editar Layout</button>
+        </div>
+      </div>
+
+      <div class="stage-area">
+        <!-- Code / Split Left -->
+        <div id="codePane" class="code-pane hidden">
+          <div class="code-bar">
+            <span id="codeStats">0 bytes</span>
+            <div class="topbar-group">
+              <button id="applyCodeBtn" type="button" class="btn-xs btn-primary">Aplicar no Preview</button>
+            </div>
+          </div>
+          <textarea id="codeEditor" class="code-editor" spellcheck="false"></textarea>
+        </div>
+
+        <!-- Manifest Form View -->
+        <div id="manifestPane" class="manifest-pane scroll-pane hidden"></div>
+
+        <!-- Visual 1920x1080 Viewport -->
+        <div id="stageViewport" class="stage-viewport">
+          <div id="stageScaler" class="stage-scaler">
+            <div id="stageCanvas" class="stage-canvas-1920 bg-checker">
+              <iframe id="previewFrame" class="stage-frame" title="Preview 1920x1080"></iframe>
+              <div id="safeGuides" class="safe-guides">
+                <div class="safe-box-5"></div>
+                <div class="safe-box-10"></div>
+                <div class="safe-center-v"></div>
+                <div class="safe-center-h"></div>
+                <div id="snapLineV" class="snap-line-v"></div>
+                <div id="snapLineH" class="snap-line-h"></div>
+              </div>
+              <div id="interactionLayer" class="interaction-layer"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Inspector -->
+    <aside class="panel-right">
+      <div class="tab-bar">
+        <button type="button" class="active" style="cursor:default;">Inspetor</button>
+      </div>
+      <div id="inspectorBody" class="scroll-pane"></div>
+    </aside>
+  </div>
+
+  <!-- Bottom Simulator Dock -->
+  <section class="sim-dock">
+    <div class="sim-header">
+      <div class="topbar-group">
+        <div class="segmented" id="simTabs">
+          <button type="button" data-sim="slots" class="active">Simulador Slots &amp; Opções</button>
+          <button type="button" data-sim="video">Eventos de Vídeo (state/time/cue)</button>
+        </div>
+        <button id="simLinksBtn" type="button" class="btn-xs btn-active">🔗 Vínculos: ON</button>
+        <button id="simInPgmBtn" type="button" class="btn-xs btn-active">PGM: ON</button>
+        <button id="simHideAllBtn" type="button" class="btn-xs btn-danger">Ocultar Tudo (active:false)</button>
+        <button id="simShowAllBtn" type="button" class="btn-xs btn-success">Exibir Tudo</button>
+      </div>
+      <div class="topbar-group">
+        <span id="simRevLabel" class="muted">rev: 1</span>
+      </div>
+    </div>
+    <div id="simBody" class="sim-body"></div>
+  </section>
+</div>
+
+<!-- Connect OBS Modal -->
+<div id="connectModal" class="modal-backdrop hidden">
+  <div class="modal-card" style="max-width:440px;">
+    <div class="section-title">
+      <span>Conectar ao OBS WebSocket 5.x</span>
+      <button id="closeConnectBtn" type="button" class="btn-xs">Fechar</button>
+    </div>
+    <div class="field-row">
+      <label for="wsHostInput">Host / IP</label>
+      <input id="wsHostInput" type="text" value="localhost">
+    </div>
+    <div class="field-row">
+      <label for="wsPortInput">Porta</label>
+      <input id="wsPortInput" type="number" value="4455" min="1" max="65535">
+    </div>
+    <div class="field-row">
+      <label for="wsPassInput">Senha (opcional)</label>
+      <input id="wsPassInput" type="password" placeholder="Deixe vazio se sem senha">
+    </div>
+    <div id="wsConnectError" class="muted hidden" style="color:#fca5a5;"></div>
+    <div class="topbar-group" style="justify-content:flex-end;">
+      <button id="wsDisconnectBtn" type="button" class="btn-danger hidden">Desconectar</button>
+      <button id="wsConnectBtn" type="button" class="btn-primary">Conectar</button>
+    </div>
+  </div>
+</div>
+
+<!-- New Preset Modal -->
+<div id="presetModal" class="modal-backdrop hidden">
+  <div class="modal-card">
+    <div class="section-title">
+      <span>Criar Novo Template a partir de Preset</span>
+      <button id="closePresetBtn" type="button" class="btn-xs">Fechar</button>
+    </div>
+    <div id="presetGrid" class="preset-grid"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------------------------------------------------------------------------
+  // 1. Pure-JS SHA-256 fallback (for file:// or non-HTTPS obs-websocket 5.x auth)
+  // ---------------------------------------------------------------------------
+  const SHA256_K = new Uint32Array([
+    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+  ]);
+
+  function sha256FallbackBytes(str) {
+    const utf8 = new TextEncoder().encode(str);
+    const bitLen = utf8.length * 8;
+    const padLen = ((utf8.length + 9 + 63) >> 6) << 6;
+    const msg = new Uint8Array(padLen);
+    msg.set(utf8);
+    msg[utf8.length] = 0x80;
+    const dv = new DataView(msg.buffer);
+    dv.setUint32(padLen - 8, Math.floor(bitLen / 0x100000000), false);
+    dv.setUint32(padLen - 4, bitLen >>> 0, false);
+    let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+    const w = new Uint32Array(64);
+    for (let off = 0; off < padLen; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const s0 = ((w[i-15]>>>7)|(w[i-15]<<25)) ^ ((w[i-15]>>>18)|(w[i-15]<<14)) ^ (w[i-15]>>>3);
+        const s1 = ((w[i-2]>>>17)|(w[i-2]<<15)) ^ ((w[i-2]>>>19)|(w[i-2]<<13)) ^ (w[i-2]>>>10);
+        w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+      }
+      let a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = ((e>>>6)|(e<<26)) ^ ((e>>>11)|(e<<21)) ^ ((e>>>25)|(e<<7));
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+        const S0 = ((a>>>2)|(a<<30)) ^ ((a>>>13)|(a<<19)) ^ ((a>>>22)|(a<<10));
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h=g; g=f; f=e; e=(d+t1)>>>0; d=c; c=b; b=a; a=(t1+t2)>>>0;
+      }
+      h0=(h0+a)>>>0; h1=(h1+b)>>>0; h2=(h2+c)>>>0; h3=(h3+d)>>>0;
+      h4=(h4+e)>>>0; h5=(h5+f)>>>0; h6=(h6+g)>>>0; h7=(h7+h)>>>0;
+    }
+    const out = new Uint8Array(32);
+    const odv = new DataView(out.buffer);
+    [h0,h1,h2,h3,h4,h5,h6,h7].forEach((v, i) => odv.setUint32(i * 4, v, false));
+    return out;
+  }
+
+  async function sha256Base64(text) {
+    let bytes;
+    if (window.crypto && window.crypto.subtle) {
+      const buf = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      bytes = new Uint8Array(buf);
+    } else {
+      bytes = sha256FallbackBytes(text);
+    }
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. Utilities & Theme Presets
+  // ---------------------------------------------------------------------------
+  const OFFLINE_FONT_STACKS = [
+    { label: "Broadcast Sans (Segoe UI / Inter)", value: "\"Segoe UI\", \"Inter\", system-ui, sans-serif" },
+    { label: "Impact / Condense (Arial Narrow)", value: "\"Bahnschrift\", \"Arial Narrow\", \"Segoe UI\", sans-serif" },
+    { label: "Editorial Serif (Georgia)", value: "Georgia, \"Times New Roman\", serif" },
+    { label: "Monospace Placar (Cascadia / Consolas)", value: "\"Cascadia Mono\", \"Consolas\", ui-monospace, monospace" }
+  ];
+
+  const STUDIO_THEMES = [
+    { name: "Broadcast Azul", accent: "#2563eb", bg1: "#0b101b", bg2: "#162038", text: "#f8fafc", sub: "#cbd5e1" },
+    { name: "Jornalismo Vermelho", accent: "#dc2626", bg1: "#111318", bg2: "#261217", text: "#ffffff", sub: "#fca5a5" },
+    { name: "Esporte Neon", accent: "#10b981", bg1: "#081412", bg2: "#102824", text: "#ecfdf5", sub: "#a7f3d0" },
+    { name: "Evento Dourado", accent: "#d97706", bg1: "#14100a", bg2: "#241b0e", text: "#fffbeb", sub: "#fde68a" },
+    { name: "Glass Minimal", accent: "#38bdf8", bg1: "#0f172a", bg2: "#1e293b", text: "#f8fafc", sub: "#cbd5e1" }
+  ];
+
+  function uid(prefix = "el") {
+    return prefix + "_" + Math.random().toString(36).slice(2, 8);
+  }
+
+  function sanitizeKey(raw, fallback = "campo") {
+    let s = String(raw || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+    if (!s) s = fallback;
+    if (/^[0-9]/.test(s)) s = "k_" + s;
+    return s.slice(0, 48);
+  }
+
+  function sanitizeTemplateId(raw) {
+    let s = String(raw || "").toLowerCase().replace(/[^a-z0-9_.-]+/g, "_").replace(/[.-]+/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
+    if (!s) s = "custom_template";
+    return s.slice(0, 64);
+  }
+
+  function deepClone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function hexToRgba(hex, alpha) {
+    const clean = String(hex || "#0b101b").replace("#", "");
+    const full = clean.length === 3 ? clean.split("").map(c => c + c).join("") : clean.padEnd(6, "0").slice(0, 6);
+    const n = parseInt(full, 16);
+    if (Number.isNaN(n)) return `rgba(11,16,27,${alpha})`;
+    const r = (n >> 16) & 255;
+    const g = (n >> 8) & 255;
+    const b = n & 255;
+    return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, Number(alpha) || 0))})`;
+  }
+
+  function el(tag, attrs = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") node.className = v;
+      else if (k === "text") node.textContent = v;
+      else if (k === "style" && typeof v === "string") node.style.cssText = v;
+      else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2).toLowerCase(), v);
+      else if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+    }
+    for (const c of children) {
+      if (c !== null && c !== undefined) node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+    }
+    return node;
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = String(msg);
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), 3200);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. Visual Presets (Broadcast Ready)
+  // ---------------------------------------------------------------------------
+  function makeDefaultSlot(overrides = {}) {
+    return Object.assign({
+      key: "slot_1",
+      label: "Campo 1",
+      displayFormat: "{texto}",
+      allowMultiple: true,
+      clearable: true,
+      anchor: "bottom-left",
+      x: 72,
+      y: 64,
+      maxWidth: 860,
+      minWidth: 260,
+      direction: "column",
+      gap: 4,
+      padX: 22,
+      padY: 14,
+      bgType: "gradient",
+      bgColor: "#0b101b",
+      bgColor2: "#162238",
+      bgAlpha: 0.92,
+      blurPx: 10,
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.16)",
+      radius: 10,
+      shadow: true,
+      accentBar: "left",
+      accentWidth: 6,
+      useThemeAccent: true,
+      accentColor: "#2563eb",
+      enterAnim: "slide-left",
+      exitAnim: "slide-left",
+      durationMs: 360,
+      swapAnim: "fade-slide",
+      subfields: [
+        { key: "texto", label: "Texto", type: "text", placeholder: "Digite aqui...", default: "", required: true }
+      ],
+      elements: []
+    }, overrides);
+  }
+
+  function makeTextEl(overrides = {}) {
+    return Object.assign({
+      id: uid("txt"),
+      type: "text",
+      bindSubfield: "texto",
+      staticText: "Texto fixo",
+      fontFamily: OFFLINE_FONT_STACKS[0].value,
+      fontSize: 28,
+      fontWeight: "700",
+      color: "#f8fafc",
+      useAccentColor: false,
+      uppercase: false,
+      letterSpacing: 0,
+      lineHeight: 1.2,
+      pill: false,
+      pillBg: "#2563eb",
+      pillUseAccent: true,
+      hideIfEmpty: true
+    }, overrides);
+  }
+
+  const PRESETS = [
+    {
+      id: "news_gc_2slots",
+      title: "GC Jornalismo — 2 Slots",
+      desc: "Entrevistado (Nome + Profissão) e Título da Matéria (Chapéu + Título), compatível com o GC Notícias nativo.",
+      build() {
+        return {
+          schemaVersion: 1,
+          manifest: {
+            id: "custom_news_gc",
+            name: "GC Jornalismo — Personalizado",
+            description: "Lower third jornalístico com dois slots independentes.",
+            version: "1.0.0",
+            author: "StreamMedia Studio",
+            defaultStartBehavior: "manual",
+            defaultAutoHideSec: 0,
+            defaultHideOnStop: true,
+            options: [
+              { key: "accentColor", label: "Cor de destaque", type: "color", default: "#2563eb" },
+              { key: "style", label: "Estilo visual", type: "select", default: "broadcast", options: [
+                { value: "broadcast", label: "Broadcast (Sólido)" },
+                { value: "glass", label: "Glass (Translúcido)" }
+              ]}
+            ]
+          },
+          slots: [
+            makeDefaultSlot({
+              key: "entrevistado",
+              label: "Entrevistado",
+              displayFormat: "{nome} — {profissao}",
+              anchor: "bottom-left", x: 72, y: 158, maxWidth: 740,
+              subfields: [
+                { key: "nome", label: "Nome", type: "text", placeholder: "Ex: José Silva", default: "", required: true },
+                { key: "profissao", label: "Profissão / Cargo", type: "text", placeholder: "Ex: Engenheiro", default: "", required: false }
+              ],
+              elements: [
+                makeTextEl({ bindSubfield: "nome", fontSize: 30, fontWeight: "800", color: "#ffffff" }),
+                makeTextEl({ bindSubfield: "profissao", fontSize: 19, fontWeight: "600", color: "#cbd5e1" })
+              ]
+            }),
+            makeDefaultSlot({
+              key: "materia",
+              label: "Título da Matéria",
+              displayFormat: "{titulo}",
+              anchor: "bottom-left", x: 72, y: 64, maxWidth: 960,
+              bgColor: "#111827", bgColor2: "#1e293b",
+              subfields: [
+                { key: "chapeu", label: "Chapéu / Editorial", type: "text", placeholder: "Ex: AO VIVO", default: "", required: false },
+                { key: "titulo", label: "Título da Matéria", type: "text", placeholder: "Ex: Obras avançam na avenida", default: "", required: true }
+              ],
+              elements: [
+                makeTextEl({ bindSubfield: "chapeu", fontSize: 13, fontWeight: "800", uppercase: true, letterSpacing: 1.2, pill: true, pillUseAccent: true, color: "#ffffff" }),
+                makeTextEl({ bindSubfield: "titulo", fontSize: 25, fontWeight: "700", color: "#f8fafc" })
+              ]
+            })
+          ],
+          sampleData: {
+            entrevistado: [
+              { id: "e1", values: { nome: "José Silva", profissao: "Engenheiro Civil" } },
+              { id: "e2", values: { nome: "Dra. Marina Costa", profissao: "Secretária de Saúde" } }
+            ],
+            materia: [
+              { id: "m1", values: { chapeu: "REPORTAGEM ESPECIAL", titulo: "Nova linha de metrô entra em fase de testes" } },
+              { id: "m2", values: { chapeu: "AO VIVO", titulo: "Coletiva de imprensa no centro da cidade" } }
+            ]
+          }
+        };
+      }
+    },
+    {
+      id: "speaker_credit",
+      title: "Crédito — Palestrante / Música",
+      desc: "Cartão elegante com foto/avatar opcional, nome, cargo e tema ou música.",
+      build() {
+        return {
+          schemaVersion: 1,
+          manifest: {
+            id: "custom_speaker_credit",
+            name: "Crédito — Palestrante / Música",
+            description: "Cartão moderno para palestrante ou crédito musical.",
+            version: "1.0.0",
+            author: "StreamMedia Studio",
+            defaultStartBehavior: "manual",
+            defaultAutoHideSec: 8,
+            defaultHideOnStop: true,
+            options: [
+              { key: "accentColor", label: "Cor de destaque", type: "color", default: "#8b5cf6" }
+            ]
+          },
+          slots: [
+            makeDefaultSlot({
+              key: "palestrante",
+              label: "Palestrante / Convidado",
+              displayFormat: "{nome} — {cargo}",
+              anchor: "bottom-left", x: 72, y: 64, maxWidth: 680,
+              bgColor: "#141224", bgColor2: "#221b3d", radius: 12,
+              subfields: [
+                { key: "nome", label: "Nome", type: "text", placeholder: "Ex: Ana Costa", default: "", required: true },
+                { key: "cargo", label: "Cargo / @Rede", type: "text", placeholder: "Ex: @anacosta", default: "", required: false },
+                { key: "tema", label: "Tema / Música", type: "text", placeholder: "Ex: Futuro da Transmissão", default: "", required: false }
+              ],
+              elements: [
+                makeTextEl({ bindSubfield: "tema", fontSize: 13, fontWeight: "800", uppercase: true, letterSpacing: 1, useAccentColor: true }),
+                makeTextEl({ bindSubfield: "nome", fontSize: 30, fontWeight: "800", color: "#ffffff" }),
+                makeTextEl({ bindSubfield: "cargo", fontSize: 18, fontWeight: "500", color: "#cbd5e1" })
+              ]
+            })
+          ],
+          sampleData: {
+            palestrante: [
+              { id: "p1", values: { tema: "PAINEL PRINCIPAL", nome: "Dra. Ana Costa", cargo: "Diretora de Engenharia · @anacosta" } },
+              { id: "p2", values: { tema: "TRILHA SONORA", nome: "Horizonte Urbano", cargo: "Studio Session — Ao Vivo" } }
+            ]
+          }
+        };
+      }
+    },
+    {
+      id: "corner_bug_score",
+      title: "Bug de Canto & Placar",
+      desc: "Selo AO VIVO + relógio local no topo e placar esportivo independente.",
+      build() {
+        return {
+          schemaVersion: 1,
+          manifest: {
+            id: "custom_corner_bug",
+            name: "Bug de Canto — AO VIVO & Placar",
+            description: "Selo de canto com relógio e placar esportivo.",
+            version: "1.0.0",
+            author: "StreamMedia Studio",
+            defaultStartBehavior: "manual",
+            defaultAutoHideSec: 0,
+            defaultHideOnStop: false,
+            options: [
+              { key: "accentColor", label: "Cor de destaque", type: "color", default: "#ef4444" }
+            ]
+          },
+          slots: [
+            makeDefaultSlot({
+              key: "status",
+              label: "Selo AO VIVO",
+              displayFormat: "{etiqueta} · {local}",
+              anchor: "top-left", x: 72, y: 54, maxWidth: 460, minWidth: 180,
+              direction: "row", gap: 10, padX: 14, padY: 9, accentBar: "none", radius: 8,
+              subfields: [
+                { key: "etiqueta", label: "Etiqueta", type: "text", placeholder: "AO VIVO", default: "AO VIVO", required: true },
+                { key: "local", label: "Local", type: "text", placeholder: "SÃO PAULO", default: "", required: false }
+              ],
+              elements: [
+                { id: uid("dot"), type: "pulse", size: 11, color: "#ef4444", useAccentColor: true },
+                makeTextEl({ bindSubfield: "etiqueta", fontSize: 16, fontWeight: "800", uppercase: true, letterSpacing: 1 }),
+                makeTextEl({ bindSubfield: "local", fontSize: 15, fontWeight: "600", color: "#cbd5e1" }),
+                { id: uid("clk"), type: "clock", fontSize: 15, fontWeight: "700", color: "#94a3b8", showSeconds: false }
+              ]
+            }),
+            makeDefaultSlot({
+              key: "placar",
+              label: "Placar",
+              displayFormat: "{timeA} {ptsA} x {ptsB} {timeB}",
+              anchor: "top-right", x: 72, y: 54, maxWidth: 540, minWidth: 240,
+              direction: "row", gap: 12, padX: 16, padY: 10, accentBar: "top", accentWidth: 4, radius: 8,
+              subfields: [
+                { key: "timeA", label: "Time A", type: "text", placeholder: "BRA", default: "", required: true },
+                { key: "ptsA", label: "Pontos A", type: "text", placeholder: "0", default: "0", required: false },
+                { key: "ptsB", label: "Pontos B", type: "text", placeholder: "0", default: "0", required: false },
+                { key: "timeB", label: "Time B", type: "text", placeholder: "ARG", default: "", required: true }
+              ],
+              elements: [
+                makeTextEl({ bindSubfield: "timeA", fontSize: 22, fontWeight: "800", uppercase: true }),
+                makeTextEl({ bindSubfield: "ptsA", fontSize: 24, fontWeight: "800", pill: true, pillUseAccent: true, fontFamily: OFFLINE_FONT_STACKS[3].value }),
+                makeTextEl({ bindSubfield: "", staticText: "×", fontSize: 20, fontWeight: "700", color: "#94a3b8", hideIfEmpty: false }),
+                makeTextEl({ bindSubfield: "ptsB", fontSize: 24, fontWeight: "800", pill: true, pillUseAccent: true, fontFamily: OFFLINE_FONT_STACKS[3].value }),
+                makeTextEl({ bindSubfield: "timeB", fontSize: 22, fontWeight: "800", uppercase: true })
+              ]
+            })
+          ],
+          sampleData: {
+            status: [
+              { id: "s1", values: { etiqueta: "AO VIVO", local: "SÃO PAULO" } }
+            ],
+            placar: [
+              { id: "sc1", values: { timeA: "BRA", ptsA: "2", ptsB: "1", timeB: "ARG" } },
+              { id: "sc2", values: { timeA: "BRA", ptsA: "3", ptsB: "1", timeB: "ARG" } }
+            ]
+          }
+        };
+      }
+    },
+    {
+      id: "breaking_ticker",
+      title: "Breaking News / Tarja",
+      desc: "Tarja de largura ampla na base da tela com etiqueta de urgência e manchete.",
+      build() {
+        return {
+          schemaVersion: 1,
+          manifest: {
+            id: "custom_breaking_ticker",
+            name: "Tarja Últimas Notícias",
+            description: "Tarja jornalística de largura ampla.",
+            version: "1.0.0",
+            author: "StreamMedia Studio",
+            defaultStartBehavior: "manual",
+            defaultAutoHideSec: 0,
+            defaultHideOnStop: true,
+            options: [
+              { key: "accentColor", label: "Cor da etiqueta", type: "color", default: "#dc2626" }
+            ]
+          },
+          slots: [
+            makeDefaultSlot({
+              key: "tarja",
+              label: "Tarja / Manchete",
+              displayFormat: "{categoria}: {manchete}",
+              anchor: "bottom-left", x: 72, y: 54, maxWidth: 1776,
+              direction: "row", gap: 14, padX: 18, padY: 12, accentBar: "left", accentWidth: 8,
+              bgColor: "#0c111b", bgColor2: "#181d2b",
+              subfields: [
+                { key: "categoria", label: "Etiqueta", type: "text", placeholder: "URGENTE", default: "URGENTE", required: true },
+                { key: "manchete", label: "Manchete", type: "text", placeholder: "Texto da notícia", default: "", required: true }
+              ],
+              elements: [
+                makeTextEl({ bindSubfield: "categoria", fontSize: 16, fontWeight: "800", uppercase: true, letterSpacing: 1.1, pill: true, pillUseAccent: true }),
+                makeTextEl({ bindSubfield: "manchete", fontSize: 24, fontWeight: "700", color: "#f8fafc" })
+              ]
+            })
+          ],
+          sampleData: {
+            tarja: [
+              { id: "t1", values: { categoria: "URGENTE", manchete: "Sistema de transporte opera com esquema especial nesta sexta-feira" } },
+              { id: "t2", values: { categoria: "ECONOMIA", manchete: "Índice fecha em alta após anúncio do pacote de investimentos" } }
+            ]
+          }
+        };
+      }
+    },
+    {
+      id: "agenda_card",
+      title: "Agenda / Rundown Card",
+      desc: "Cartão lateral para roteiro, pauta do evento ou barra de progresso de mídia.",
+      build() {
+        return {
+          schemaVersion: 1,
+          manifest: {
+            id: "custom_agenda_card",
+            name: "Agenda / Pauta do Programa",
+            description: "Cartão lateral com itens da pauta.",
+            version: "1.0.0",
+            author: "StreamMedia Studio",
+            defaultStartBehavior: "manual",
+            defaultAutoHideSec: 0,
+            defaultHideOnStop: true,
+            options: [
+              { key: "accentColor", label: "Cor de destaque", type: "color", default: "#0ea5e9" }
+            ]
+          },
+          slots: [
+            makeDefaultSlot({
+              key: "agenda",
+              label: "Card de Agenda",
+              displayFormat: "{cabecalho}",
+              anchor: "top-right", x: 72, y: 64, maxWidth: 460,
+              gap: 8, padX: 20, padY: 16, accentBar: "top", accentWidth: 5,
+              subfields: [
+                { key: "cabecalho", label: "Cabeçalho", type: "text", placeholder: "NA SEQUÊNCIA", default: "", required: true },
+                { key: "item1", label: "Item 1", type: "text", placeholder: "Abertura", default: "", required: false },
+                { key: "item2", label: "Item 2", type: "text", placeholder: "Entrevista", default: "", required: false },
+                { key: "item3", label: "Item 3", type: "text", placeholder: "Encerramento", default: "", required: false }
+              ],
+              elements: [
+                makeTextEl({ bindSubfield: "cabecalho", fontSize: 14, fontWeight: "800", uppercase: true, letterSpacing: 1.2, useAccentColor: true }),
+                makeTextEl({ bindSubfield: "item1", fontSize: 21, fontWeight: "700" }),
+                makeTextEl({ bindSubfield: "item2", fontSize: 20, fontWeight: "600", color: "#cbd5e1" }),
+                makeTextEl({ bindSubfield: "item3", fontSize: 20, fontWeight: "600", color: "#94a3b8" }),
+                { id: uid("prog"), type: "progress", height: 4, color: "#0ea5e9", useAccentColor: true }
+              ]
+            })
+          ],
+          sampleData: {
+            agenda: [
+              { id: "a1", values: { cabecalho: "ROTEIRO DE HOJE", item1: "1. Boas-vindas & Resumo", item2: "2. Painel de Tecnologia", item3: "3. Perguntas do Público" } }
+            ]
+          }
+        };
+      }
+    },
+    {
+      id: "blank_minimal",
+      title: "Em Branco (Minimalista)",
+      desc: "Um único slot limpo pronto para personalizar do zero.",
+      build() {
+        return {
+          schemaVersion: 1,
+          manifest: {
+            id: "custom_blank_template",
+            name: "Meu Novo Template",
+            description: "Template personalizado criado no StreamMedia Studio.",
+            version: "1.0.0",
+            author: "StreamMedia Studio",
+            defaultStartBehavior: "manual",
+            defaultAutoHideSec: 0,
+            defaultHideOnStop: true,
+            options: [
+              { key: "accentColor", label: "Cor de destaque", type: "color", default: "#3b82f6" }
+            ]
+          },
+          slots: [
+            makeDefaultSlot({
+              key: "principal",
+              label: "Texto Principal",
+              displayFormat: "{titulo}",
+              anchor: "bottom-left", x: 72, y: 64, maxWidth: 720,
+              subfields: [
+                { key: "titulo", label: "Título", type: "text", placeholder: "Digite o título", default: "", required: true },
+                { key: "subtitulo", label: "Subtítulo", type: "text", placeholder: "Opcional", default: "", required: false }
+              ],
+              elements: [
+                makeTextEl({ bindSubfield: "titulo", fontSize: 30, fontWeight: "800" }),
+                makeTextEl({ bindSubfield: "subtitulo", fontSize: 19, fontWeight: "500", color: "#cbd5e1" })
+              ]
+            })
+          ],
+          sampleData: {
+            principal: [
+              { id: "d1", values: { titulo: "Título de Exemplo", subtitulo: "Subtítulo complementar" } }
+            ]
+          }
+        };
+      }
+    }
+  ];
+
+  // ---------------------------------------------------------------------------
+  // 4. Studio State + Undo/Redo + Simulator State
+  // ---------------------------------------------------------------------------
+  const state = {
+    docMode: "visual", // "visual" | "external"
+    viewMode: "visual", // "visual" | "manifest" | "code" | "split"
+    leftTab: "library", // "library" | "layers" | "options" | "validator"
+    simTab: "slots", // "slots" | "video"
+    selectedSlotIdx: 0,
+    selectedElIdx: -1, // -1 means slot itself
+    selectedOptionIdx: -1,
+    isBuiltinOrigin: false,
+    loadedTemplateId: "",
+    dirty: false,
+    zoom: "fit",
+    bg: "checker",
+    showSafeArea: true,
+    snapEnabled: true,
+    interactMode: true, // true = drag/resize layout, false = click-through preview
+    project: PRESETS[0].build(),
+    externalHtml: "",
+    cssVars: [],
+    undoStack: [],
+    redoStack: [],
+    sim: {
+      active: true,
+      inProgram: true,
+      linksEnabled: true,
+      revision: 1,
+      slotStates: {}, // slotKey -> { visible: bool, activeEntryId: string }
+      optionValues: {},
+      videoState: "PLAYING",
+      videoTitle: "Matéria Principal.mp4",
+      nextTitle: "Bloco 02 — Encerramento",
+      positionMs: 12000,
+      durationMs: 60000,
+      autoTickTimer: null
+    },
+    obs: {
+      ws: null,
+      connected: false,
+      manualConnect: false,
+      reqSeq: 0,
+      pending: new Map(),
+      templates: [],
+      pendingOpenTemplateId: ""
+    }
+  };
+
+  function ensureSimDefaults() {
+    const m = currentManifest();
+    const slots = m.slots || [];
+    for (const sl of slots) {
+      if (!state.sim.slotStates[sl.key]) {
+        const samples = (state.project.sampleData && state.project.sampleData[sl.key]) || [];
+        const firstId = samples[0] ? samples[0].id : (sl.key + "_1");
+        state.sim.slotStates[sl.key] = { visible: true, activeEntryId: firstId };
+      }
+      if (!state.project.sampleData) state.project.sampleData = {};
+      if (!state.project.sampleData[sl.key] || !state.project.sampleData[sl.key].length) {
+        const valsA = {};
+        const valsB = {};
+        for (const sf of (sl.subfields || [])) {
+          if (sf.type === "color") { valsA[sf.key] = sf.default || "#3b82f6"; valsB[sf.key] = "#10b981"; }
+          else if (sf.type === "bool") { valsA[sf.key] = "true"; valsB[sf.key] = "false"; }
+          else {
+            valsA[sf.key] = sf.default || sf.placeholder?.replace(/^Ex:\s*/i, "") || (sf.label + " A");
+            valsB[sf.key] = (sf.label || sf.key) + " (Troca B)";
+          }
+        }
+        state.project.sampleData[sl.key] = [
+          { id: sl.key + "_a", values: valsA },
+          { id: sl.key + "_b", values: valsB }
+        ];
+        state.sim.slotStates[sl.key].activeEntryId = sl.key + "_a";
+      }
+    }
+    for (const opt of (m.options || [])) {
+      if (state.sim.optionValues[opt.key] === undefined) {
+        state.sim.optionValues[opt.key] = opt.default !== undefined ? String(opt.default) : "";
+      }
+    }
+  }
+
+  function currentManifest() {
+    if (state.docMode === "visual") {
+      const m = deepClone(state.project.manifest);
+      m.slots = state.project.slots.map(sl => ({
+        key: sl.key,
+        label: sl.label,
+        displayFormat: sl.displayFormat || "",
+        allowMultiple: sl.allowMultiple !== false,
+        clearable: sl.clearable !== false,
+        subfields: deepClone(sl.subfields || [])
+      }));
+      return m;
+    }
+    const parsed = extractJsonScript(state.externalHtml, "sm-template-manifest");
+    return parsed || { id: "external_template", name: "HTML Externo", slots: [], options: [] };
+  }
+
+  function pushUndo() {
+    const snap = state.docMode === "visual"
+      ? JSON.stringify({ mode: "visual", project: state.project })
+      : JSON.stringify({ mode: "external", html: state.externalHtml });
+    if (state.undoStack.length && state.undoStack[state.undoStack.length - 1] === snap) return;
+    state.undoStack.push(snap);
+    if (state.undoStack.length > 50) state.undoStack.shift();
+    state.redoStack = [];
+    updateUndoBtns();
+  }
+
+  function applySnapshotJson(snapStr) {
+    const s = JSON.parse(snapStr);
+    if (s.mode === "visual") {
+      state.docMode = "visual";
+      state.project = s.project;
+    } else {
+      state.docMode = "external";
+      state.externalHtml = s.html;
+      state.cssVars = parseCssVars(state.externalHtml);
+    }
+    markDirty(true);
+    renderAll();
+  }
+
+  function undo() {
+    if (!state.undoStack.length) return;
+    const cur = state.docMode === "visual"
+      ? JSON.stringify({ mode: "visual", project: state.project })
+      : JSON.stringify({ mode: "external", html: state.externalHtml });
+    state.redoStack.push(cur);
+    const prev = state.undoStack.pop();
+    applySnapshotJson(prev);
+    updateUndoBtns();
+  }
+
+  function redo() {
+    if (!state.redoStack.length) return;
+    const cur = state.docMode === "visual"
+      ? JSON.stringify({ mode: "visual", project: state.project })
+      : JSON.stringify({ mode: "external", html: state.externalHtml });
+    state.undoStack.push(cur);
+    const next = state.redoStack.pop();
+    applySnapshotJson(next);
+    updateUndoBtns();
+  }
+
+  function updateUndoBtns() {
+    document.getElementById("undoBtn").disabled = state.undoStack.length === 0;
+    document.getElementById("redoBtn").disabled = state.redoStack.length === 0;
+  }
+
+  function markDirty(val) {
+    state.dirty = val;
+    document.getElementById("dirtyBadge").classList.toggle("hidden", !val);
+    try {
+      const draft = state.docMode === "visual"
+        ? { mode: "visual", project: state.project }
+        : { mode: "external", html: state.externalHtml };
+      localStorage.setItem("sm_studio_draft_v1", JSON.stringify(draft));
+    } catch {}
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. HTML Generator (Visual Project -> Clean Self-Contained Offline HTML)
+  // ---------------------------------------------------------------------------
+  function animTransformFor(kind, dirSign = 1) {
+    switch (kind) {
+      case "slide-left": return `translate3d(${-48 * dirSign}px, 0, 0)`;
+      case "slide-right": return `translate3d(${48 * dirSign}px, 0, 0)`;
+      case "slide-up": return `translate3d(0, ${32 * dirSign}px, 0)`;
+      case "slide-down": return `translate3d(0, ${-32 * dirSign}px, 0)`;
+      case "scale-pop": return "scale(0.88)";
+      case "fade":
+      default: return "translate3d(0, 0, 0)";
+    }
+  }
+
+  function slotPositionCss(sl) {
+    const x = Math.round(Number(sl.x) || 0);
+    const y = Math.round(Number(sl.y) || 0);
+    const mw = Math.max(120, Math.round(Number(sl.maxWidth) || 720));
+    const minW = Math.max(80, Math.round(Number(sl.minWidth) || 200));
+    switch (sl.anchor) {
+      case "bottom-right": return `right: ${x}px; bottom: ${y}px; max-width: ${mw}px; min-width: ${minW}px; align-items: flex-end; transform-origin: right bottom;`;
+      case "top-left": return `left: ${x}px; top: ${y}px; max-width: ${mw}px; min-width: ${minW}px; align-items: flex-start; transform-origin: left top;`;
+      case "top-right": return `right: ${x}px; top: ${y}px; max-width: ${mw}px; min-width: ${minW}px; align-items: flex-end; transform-origin: right top;`;
+      case "bottom-center": return `left: 50%; bottom: ${y}px; max-width: ${mw}px; min-width: ${minW}px; transform: translateX(-50%); align-items: center; transform-origin: center bottom;`;
+      case "top-center": return `left: 50%; top: ${y}px; max-width: ${mw}px; min-width: ${minW}px; transform: translateX(-50%); align-items: center; transform-origin: center top;`;
+      case "bottom-left":
+      default: return `left: ${x}px; bottom: ${y}px; max-width: ${mw}px; min-width: ${minW}px; align-items: flex-start; transform-origin: left bottom;`;
+    }
+  }
+
+  function generateHtmlFromProject(proj) {
+    const manifestObj = {
+      id: sanitizeTemplateId(proj.manifest.id || "custom_template"),
+      name: proj.manifest.name || "Meu Template",
+      description: proj.manifest.description || "",
+      version: proj.manifest.version || "1.0.0",
+      author: proj.manifest.author || "StreamMedia Studio",
+      defaultStartBehavior: proj.manifest.defaultStartBehavior || "manual",
+      defaultAutoHideSec: Number(proj.manifest.defaultAutoHideSec) || 0,
+      defaultHideOnStop: proj.manifest.defaultHideOnStop !== false,
+      slots: (proj.slots || []).map(sl => ({
+        key: sl.key,
+        label: sl.label,
+        displayFormat: sl.displayFormat || "",
+        allowMultiple: sl.allowMultiple !== false,
+        clearable: sl.clearable !== false,
+        subfields: (sl.subfields || []).map(sf => {
+          const out = {
+            key: sf.key,
+            label: sf.label,
+            type: sf.type || "text",
+            placeholder: sf.placeholder || "",
+            default: sf.default || "",
+            required: Boolean(sf.required)
+          };
+          if (sf.type === "select" && Array.isArray(sf.options)) out.options = sf.options;
+          return out;
+        })
+      })),
+      options: deepClone(proj.manifest.options || [])
+    };
+
+    const accentOpt = (manifestObj.options || []).find(o => o.key === "accentColor");
+    const defaultAccent = (accentOpt && accentOpt.default) ? accentOpt.default : "#2563eb";
+    const safeJson = (obj) => JSON.stringify(obj, null, 2).replace(/<\/script/gi, "<\\/script");
+
+    let slotCss = "";
+    let slotHtml = "";
+    let slotJsSetup = "";
+    let slotJsRender = "";
+    let hasClock = false;
+    let hasProgress = false;
+
+    (proj.slots || []).forEach((sl, sIdx) => {
+      const sk = sanitizeKey(sl.key, "slot_" + sIdx);
+      const cls = `sm-slot-${sIdx}`;
+      const dur = Math.max(80, Math.min(2000, Number(sl.durationMs) || 360));
+      const bg1 = hexToRgba(sl.bgColor || "#0b101b", sl.bgAlpha ?? 0.92);
+      const bg2 = hexToRgba(sl.bgColor2 || sl.bgColor || "#162238", sl.bgAlpha ?? 0.92);
+      const bgCss = sl.bgType === "solid"
+        ? `background: ${bg1};`
+        : sl.bgType === "glass"
+        ? `background: ${hexToRgba(sl.bgColor || "#0b101b", Math.min(0.76, sl.bgAlpha ?? 0.7))}; backdrop-filter: blur(${Number(sl.blurPx) || 12}px); -webkit-backdrop-filter: blur(${Number(sl.blurPx) || 12}px);`
+        : `background: linear-gradient(135deg, ${bg1}, ${bg2});`;
+
+      const accentVal = sl.useThemeAccent ? "var(--accent)" : (sl.accentColor || "#2563eb");
+      const bw = Math.max(1, Number(sl.accentWidth) || 6);
+      let barCss = "";
+      if (sl.accentBar === "left") barCss = `border-left: ${bw}px solid ${accentVal};`;
+      else if (sl.accentBar === "right") barCss = `border-right: ${bw}px solid ${accentVal};`;
+      else if (sl.accentBar === "top") barCss = `border-top: ${bw}px solid ${accentVal};`;
+      else if (sl.accentBar === "bottom") barCss = `border-bottom: ${bw}px solid ${accentVal};`;
+
+      const hiddenTf = animTransformFor(sl.enterAnim || "slide-left", 1);
+      const clipHidden = sl.enterAnim === "clip-wipe" ? "clip-path: inset(0 100% 0 0);" : "";
+      const clipVisible = sl.enterAnim === "clip-wipe" ? "clip-path: inset(0 0 0 0);" : "";
+
+      slotCss += `
+  .${cls}-wrap {
+    position: fixed;
+    ${slotPositionCss(sl)}
+    display: flex;
+    flex-direction: column;
+    pointer-events: none;
+    z-index: ${10 + sIdx};
+  }
+  .${cls}-card {
+    width: 100%;
+    ${bgCss}
+    border: ${Number(sl.borderWidth) || 0}px solid ${sl.borderColor || "rgba(255,255,255,0.16)"};
+    ${barCss}
+    border-radius: ${Math.max(0, Number(sl.radius) || 0)}px;
+    padding: ${Math.max(0, Number(sl.padY) || 12)}px ${Math.max(0, Number(sl.padX) || 20)}px;
+    box-shadow: ${sl.shadow ? "0 18px 42px rgba(0, 0, 0, 0.48)" : "none"};
+    opacity: 0;
+    transform: ${hiddenTf};
+    ${clipHidden}
+    transition:
+      opacity ${dur}ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform ${dur}ms cubic-bezier(0.22, 1, 0.36, 1),
+      clip-path ${dur}ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .${cls}-card.visible {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    ${clipVisible}
+  }
+  .${cls}-inner {
+    display: flex;
+    flex-direction: ${sl.direction === "row" ? "row" : "column"};
+    align-items: ${sl.direction === "row" ? "center" : "flex-start"};
+    gap: ${Math.max(0, Number(sl.gap) || 4)}px;
+    flex-wrap: ${sl.direction === "row" ? "wrap" : "nowrap"};
+    transition: opacity 170ms ease, transform 170ms ease;
+  }
+  .${cls}-inner.swapping {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+`;
+
+      let elsHtml = "";
+      let elsJs = "";
+      (sl.elements || []).forEach((elItem, eIdx) => {
+        const eid = `el_${sIdx}_${eIdx}`;
+        if (elItem.type === "text") {
+          const col = elItem.useAccentColor ? "var(--accent)" : (elItem.color || "#f8fafc");
+          const pillCss = elItem.pill
+            ? `display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 5px; background: ${elItem.pillUseAccent ? "var(--accent)" : (elItem.pillBg || "#2563eb")}; color: #fff;`
+            : "";
+          slotCss += `
+  #${eid} {
+    font-family: ${elItem.fontFamily || OFFLINE_FONT_STACKS[0].value};
+    font-size: ${Number(elItem.fontSize) || 24}px;
+    font-weight: ${elItem.fontWeight || "700"};
+    color: ${col};
+    line-height: ${Number(elItem.lineHeight) || 1.2};
+    letter-spacing: ${Number(elItem.letterSpacing) || 0}px;
+    text-transform: ${elItem.uppercase ? "uppercase" : "none"};
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    ${pillCss}
+  }
+`;
+          elsHtml += `      <div id="${eid}"></div>\n`;
+          if (elItem.bindSubfield) {
+            const sfKey = JSON.stringify(elItem.bindSubfield);
+            elsJs += `
+        var v_${eid} = (vals && vals[${sfKey}] !== undefined && vals[${sfKey}] !== null) ? String(vals[${sfKey}]) : "";
+        var node_${eid} = document.getElementById("${eid}");
+        if (node_${eid}) {
+          node_${eid}.textContent = v_${eid};
+          ${elItem.hideIfEmpty !== false ? `node_${eid}.style.display = v_${eid}.trim() ? "" : "none";` : ""}
+        }`;
+          } else {
+            const st = JSON.stringify(elItem.staticText || "");
+            elsJs += `
+        var node_${eid} = document.getElementById("${eid}");
+        if (node_${eid}) node_${eid}.textContent = ${st};`;
+          }
+        } else if (elItem.type === "image") {
+          const w = Math.max(16, Number(elItem.width) || 56);
+          const h = Math.max(16, Number(elItem.height) || 56);
+          const rad = Math.max(0, Number(elItem.radius) || 6);
+          slotCss += `
+  #${eid} {
+    width: ${w}px;
+    height: ${h}px;
+    border-radius: ${rad}px;
+    object-fit: ${elItem.objectFit || "contain"};
+    flex-shrink: 0;
+    display: block;
+  }
+`;
+          elsHtml += `      <img id="${eid}" alt="">\n`;
+          if (elItem.bindSubfield) {
+            const sfKey = JSON.stringify(elItem.bindSubfield);
+            elsJs += `
+        var src_${eid} = (vals && vals[${sfKey}]) ? String(vals[${sfKey}]) : "";
+        var img_${eid} = document.getElementById("${eid}");
+        if (img_${eid}) {
+          if (src_${eid}) { img_${eid}.src = src_${eid}; img_${eid}.style.display = ""; }
+          else { img_${eid}.removeAttribute("src"); img_${eid}.style.display = "none"; }
+        }`;
+          } else {
+            const dataUri = JSON.stringify(elItem.dataUri || "");
+            elsJs += `
+        var img_${eid} = document.getElementById("${eid}");
+        if (img_${eid}) {
+          var s_${eid} = ${dataUri};
+          if (s_${eid}) { img_${eid}.src = s_${eid}; img_${eid}.style.display = ""; }
+          else { img_${eid}.style.display = "none"; }
+        }`;
+          }
+        } else if (elItem.type === "pulse") {
+          const sz = Math.max(6, Number(elItem.size) || 10);
+          const col = elItem.useAccentColor ? "var(--accent)" : (elItem.color || "#ef4444");
+          slotCss += `
+  #${eid} {
+    width: ${sz}px; height: ${sz}px; border-radius: 50%;
+    background: ${col}; box-shadow: 0 0 10px ${col};
+    animation: smPulse 1.4s ease-in-out infinite;
+    flex-shrink: 0;
+  }
+`;
+          elsHtml += `      <span id="${eid}"></span>\n`;
+        } else if (elItem.type === "clock") {
+          hasClock = true;
+          const col = elItem.useAccentColor ? "var(--accent)" : (elItem.color || "#cbd5e1");
+          slotCss += `
+  #${eid} {
+    font-family: ${OFFLINE_FONT_STACKS[3].value};
+    font-size: ${Number(elItem.fontSize) || 15}px;
+    font-weight: ${elItem.fontWeight || "700"};
+    color: ${col};
+  }
+`;
+          elsHtml += `      <span id="${eid}" class="sm-clock-el" data-sec="${elItem.showSeconds ? "1" : "0"}"></span>\n`;
+        } else if (elItem.type === "divider") {
+          const col = elItem.useAccentColor ? "var(--accent)" : (elItem.color || "rgba(255,255,255,0.22)");
+          slotCss += `
+  #${eid} {
+    width: ${sl.direction === "row" ? "2px" : "100%"};
+    height: ${sl.direction === "row" ? "22px" : "2px"};
+    background: ${col};
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+`;
+          elsHtml += `      <div id="${eid}"></div>\n`;
+        } else if (elItem.type === "progress") {
+          hasProgress = true;
+          const h = Math.max(2, Number(elItem.height) || 4);
+          const col = elItem.useAccentColor ? "var(--accent)" : (elItem.color || "#3b82f6");
+          slotCss += `
+  #${eid}-track {
+    width: 100%; height: ${h}px; border-radius: 999px;
+    background: rgba(255,255,255,0.16); overflow: hidden; margin-top: 4px;
+  }
+  #${eid}-fill {
+    width: 0%; height: 100%; background: ${col}; transition: width 180ms linear;
+  }
+`;
+          elsHtml += `      <div id="${eid}-track"><div id="${eid}-fill" class="sm-progress-fill"></div></div>\n`;
+        }
+      });
+
+      slotHtml += `  <div class="${cls}-wrap" data-slot-key="${sk}">
+    <div id="card_${sIdx}" class="${cls}-card">
+      <div id="inner_${sIdx}" class="${cls}-inner">
+${elsHtml}      </div>
+    </div>
+  </div>\n`;
+
+      slotJsSetup += `  var sig_${sIdx} = "";\n`;
+      slotJsRender += `
+    (function() {
+      var sData = (d.slots && d.slots[${JSON.stringify(sk)}]) || null;
+      var card = document.getElementById("card_${sIdx}");
+      var inner = document.getElementById("inner_${sIdx}");
+      if (!card || !inner) return;
+      var vals = (sData && sData.values) ? sData.values : {};
+      var hasVal = Object.keys(vals).some(function(k) { return String(vals[k] || "").trim() !== ""; });
+      var show = active && sData && sData.visible && (hasVal || ${!(sl.elements || []).some(e => e.bindSubfield)});
+      if (!show) {
+        card.classList.remove("visible");
+        return;
+      }
+      var newSig = JSON.stringify(vals);
+      var wasVisible = card.classList.contains("visible");
+      function commitValues() {${elsJs}
+      }
+      if (wasVisible && sig_${sIdx} && sig_${sIdx} !== newSig) {
+        inner.classList.add("swapping");
+        setTimeout(function() {
+          commitValues();
+          inner.classList.remove("swapping");
+        }, 160);
+      } else {
+        commitValues();
+      }
+      sig_${sIdx} = newSig;
+      card.classList.add("visible");
+    })();`;
+    });
+
+    const samplePayload = {
+      revision: 1,
+      active: true,
+      inProgram: true,
+      options: { accentColor: defaultAccent },
+      slots: {}
+    };
+    (proj.slots || []).forEach(sl => {
+      const samp = (proj.sampleData && proj.sampleData[sl.key] && proj.sampleData[sl.key][0]) || null;
+      samplePayload.slots[sl.key] = { visible: true, values: samp ? samp.values : {} };
+    });
+
+    return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${(proj.manifest.name || "Template StreamMedia").replace(/[<>&"]/g, "")}</title>
+<script type="application/json" id="sm-template-manifest">
+${safeJson(manifestObj)}
+<\/script>
+<script type="application/json" id="sm-template-studio">
+${safeJson(proj)}
+<\/script>
+<style>
+  :root {
+    --accent: ${defaultAccent};
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+    font-family: "Segoe UI", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  body.style-glass .sm-slot-0-card,
+  body.style-glass [class*="-card"] {
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    opacity: 0.94;
+  }
+  @keyframes smPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(0.82); }
+  }
+${slotCss}
+  .sm-preview-bar {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 999;
+    display: flex;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(255,255,255,0.16);
+    font-family: "Segoe UI", sans-serif;
+  }
+  .sm-preview-bar button {
+    cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.18);
+    background: #1e293b;
+    color: #f8fafc;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  body.sm-preview-bg {
+    background: linear-gradient(135deg, #162235 0%, #0d131f 100%);
+  }
+</style>
+</head>
+<body>
+${slotHtml}
+<script>
+(() => {
+  var lastRevision = -1;
+${slotJsSetup}
+  function applyOptions(opts) {
+    if (!opts) return;
+    if (opts.accentColor) {
+      document.documentElement.style.setProperty("--accent", String(opts.accentColor));
+    }
+    if (opts.style) {
+      document.body.classList.remove("style-broadcast", "style-glass", "style-solid");
+      document.body.classList.add("style-" + String(opts.style));
+    }
+  }
+
+  function handleTemplateEvent(d) {
+    if (!d || typeof d !== "object") return;
+    if (typeof d.revision === "number" && d.revision === lastRevision) return;
+    if (typeof d.revision === "number") lastRevision = d.revision;
+    applyOptions(d.options || {});
+    var active = d.active !== false;
+${slotJsRender}
+  }
+
+  window.addEventListener("streammedia:template", function(ev) {
+    handleTemplateEvent(ev && ev.detail);
+  });
+  window.__smApplyTemplateState = handleTemplateEvent;
+${hasProgress ? `
+  window.addEventListener("streammedia:time", function(ev) {
+    var d = ev && ev.detail;
+    if (!d) return;
+    var pct = 0;
+    if (typeof d.progress === "number") pct = Math.max(0, Math.min(100, d.progress * 100));
+    else if (d.durationMs > 0) pct = Math.max(0, Math.min(100, (d.positionMs / d.durationMs) * 100));
+    document.querySelectorAll(".sm-progress-fill").forEach(function(el) {
+      el.style.width = pct.toFixed(1) + "%";
+    });
+  });` : ""}
+${hasClock ? `
+  function updateClocks() {
+    var now = new Date();
+    var hh = String(now.getHours()).padStart(2, "0");
+    var mm = String(now.getMinutes()).padStart(2, "0");
+    var ss = String(now.getSeconds()).padStart(2, "0");
+    document.querySelectorAll(".sm-clock-el").forEach(function(el) {
+      el.textContent = el.getAttribute("data-sec") === "1" ? (hh + ":" + mm + ":" + ss) : (hh + ":" + mm);
+    });
+  }
+  updateClocks();
+  setInterval(updateClocks, 1000);` : ""}
+
+  var params = new URLSearchParams(window.location.search);
+  var isPreview = !window.obsstudio || params.get("preview") === "1";
+  if (isPreview) {
+    document.body.classList.add("sm-preview-bg");
+    var bar = document.createElement("div");
+    bar.className = "sm-preview-bar";
+    var btnShow = document.createElement("button");
+    btnShow.textContent = "Exibir Preview";
+    var demoPayload = ${safeJson(samplePayload)};
+    var rev = 10;
+    btnShow.onclick = function() {
+      rev++;
+      handleTemplateEvent(Object.assign({}, demoPayload, { revision: rev, active: true }));
+    };
+    var btnHide = document.createElement("button");
+    btnHide.textContent = "Ocultar Tudo";
+    btnHide.onclick = function() {
+      rev++;
+      handleTemplateEvent(Object.assign({}, demoPayload, { revision: rev, active: false }));
+    };
+    bar.appendChild(btnShow);
+    bar.appendChild(btnHide);
+    document.body.appendChild(bar);
+    setTimeout(btnShow.onclick, 120);
+  }
+})();
+<\/script>
+</body>
+</html>
+`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. External HTML helpers (Manifest + :root CSS Variables + Validation)
+  // ---------------------------------------------------------------------------
+  function extractJsonScript(html, scriptId) {
+    const re = new RegExp(`<script[^>]*id=["']${scriptId}["'][^>]*>([\\s\\S]*?)<\\/script>`, "i");
+    const m = String(html || "").match(re);
+    if (!m) return null;
+    try { return JSON.parse(m[1].trim()); } catch { return null; }
+  }
+
+  function replaceJsonScript(html, scriptId, obj) {
+    const re = new RegExp(`(<script[^>]*id=["']${scriptId}["'][^>]*>)([\\s\\S]*?)(<\\/script>)`, "i");
+    const safe = JSON.stringify(obj, null, 2).replace(/<\/script/gi, "<\\/script");
+    if (re.test(html)) {
+      return html.replace(re, `$1\n${safe}\n$3`);
+    }
+    const block = `<script type="application/json" id="${scriptId}">\n${safe}\n<\/script>\n`;
+    if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, block + "</head>");
+    return block + html;
+  }
+
+  function parseCssVars(html) {
+    const m = String(html || "").match(/:root\s*\{([\s\S]*?)\}/);
+    if (!m) return [];
+    const vars = [];
+    const seen = new Set();
+    const re = /(--[a-zA-Z0-9_-]+)\s*:\s*([^;]+);/g;
+    let row;
+    while ((row = re.exec(m[1])) !== null) {
+      if (seen.has(row[1])) continue;
+      seen.add(row[1]);
+      vars.push({ name: row[1], value: row[2].trim() });
+    }
+    return vars;
+  }
+
+  function patchCssVar(html, varName, newValue) {
+    const rootRe = /(:root\s*\{)([\s\S]*?)(\})/;
+    const m = html.match(rootRe);
+    if (!m) return html;
+    const escaped = varName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const varRe = new RegExp(`(${escaped}\\s*:\\s*)([^;]+)(;)`);
+    if (!varRe.test(m[2])) return html;
+    const patchedBody = m[2].replace(varRe, `$1${newValue}$3`);
+    return html.replace(rootRe, `$1${patchedBody}$3`);
+  }
+
+  function currentHtml() {
+    if (state.docMode === "visual") return generateHtmlFromProject(state.project);
+    return state.externalHtml || "";
+  }
+
+  function validateHtmlContract(html) {
+    const checks = [];
+    const manifest = extractJsonScript(html, "sm-template-manifest");
+    checks.push({
+      level: manifest ? "ok" : "err",
+      label: "Manifesto JSON (sm-template-manifest)",
+      detail: manifest ? "JSON válido encontrado." : "Bloco <script id=\"sm-template-manifest\"> ausente ou inválido."
+    });
+
+    const idOk = Boolean(manifest && typeof manifest.id === "string" && /^[a-z0-9_]+$/.test(manifest.id));
+    checks.push({
+      level: idOk ? "ok" : "warn",
+      label: "Identificador (id) snake_case ASCII",
+      detail: idOk ? `ID "${manifest.id}" válido.` : "Use apenas letras minúsculas, números e '_' no campo id."
+    });
+
+    const slots = (manifest && Array.isArray(manifest.slots)) ? manifest.slots : [];
+    checks.push({
+      level: slots.length > 0 ? "ok" : "warn",
+      label: "Slots dinâmicos declarados",
+      detail: slots.length > 0 ? `${slots.length} slot(s) declarado(s).` : "Nenhum slot declarado no manifesto."
+    });
+
+    const missingKeys = [];
+    for (const sl of slots) {
+      if (sl.key && !html.includes(sl.key)) missingKeys.push(sl.key);
+      for (const sf of (sl.subfields || [])) {
+        if (sf.key && !html.includes(sf.key)) missingKeys.push(sl.key + "." + sf.key);
+      }
+    }
+    checks.push({
+      level: missingKeys.length === 0 ? "ok" : "warn",
+      label: "Chaves de slots/subcampos no código",
+      detail: missingKeys.length === 0 ? "Todas as chaves estão referenciadas." : ("Não encontradas no código: " + missingKeys.join(", "))
+    });
+
+    const hasListener = html.includes("streammedia:template");
+    checks.push({
+      level: hasListener ? "ok" : "err",
+      label: "Listener streammedia:template",
+      detail: hasListener ? "Listener presente." : "O código precisa escutar o evento 'streammedia:template'."
+    });
+
+    const hasRev = /revision/i.test(html);
+    checks.push({
+      level: hasRev ? "ok" : "warn",
+      label: "Deduplicação por revision",
+      detail: hasRev ? "Controle de revision detectado." : "Implemente verificação de detail.revision para evitar replay duplicado."
+    });
+
+    const cdnRe = /<(script|link)[^>]+(src|href)=["']https?:\/\//i;
+    const hasCdn = cdnRe.test(html);
+    checks.push({
+      level: !hasCdn ? "ok" : "err",
+      label: "Offline-first (Zero CDN externo)",
+      detail: !hasCdn ? "Sem scripts/estilos externos." : "Remova URLs http(s):// de <script> ou <link>."
+    });
+
+    const hasUnsafeInnerHtml = /\.innerHTML\s*=/.test(html);
+    checks.push({
+      level: !hasUnsafeInnerHtml ? "ok" : "warn",
+      label: "Segurança XSS (textContent)",
+      detail: !hasUnsafeInnerHtml ? "Nenhum uso de innerHTML encontrado." : "Prefira element.textContent ao invés de innerHTML."
+    });
+
+    const byteLen = new TextEncoder().encode(html).length;
+    checks.push({
+      level: byteLen <= 5 * 1024 * 1024 ? "ok" : "err",
+      label: "Tamanho máximo (5 MiB)",
+      detail: `${(byteLen / 1024).toFixed(1)} KB de 5120 KB.`
+    });
+
+    return checks;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 7. Live Preview Rendering & Simulator Bridge
+  // ---------------------------------------------------------------------------
+  let previewDebounce = null;
+  let lastSrcdoc = "";
+
+  function refreshPreview(immediate = false) {
+    const run = () => {
+      const html = currentHtml();
+      const codeEl = document.getElementById("codeEditor");
+      if (document.activeElement !== codeEl) {
+        codeEl.value = html;
+      }
+      const bytes = new TextEncoder().encode(html).length;
+      document.getElementById("codeStats").textContent = `${bytes.toLocaleString("pt-BR")} bytes`;
+
+      // Inject OBS stub ONLY in ephemeral preview srcdoc so template renders transparent without preview bar
+      const studioShim = "<script>window.obsstudio = window.obsstudio || { pluginVersion: 'studio' };<\/script>";
+      const previewHtml = /<head[^>]*>/i.test(html)
+        ? html.replace(/<head([^>]*)>/i, `<head$1>${studioShim}`)
+        : (studioShim + html);
+
+      if (previewHtml !== lastSrcdoc) {
+        lastSrcdoc = previewHtml;
+        const frame = document.getElementById("previewFrame");
+        frame.onload = () => {
+          setTimeout(() => {
+            dispatchSimulatorTemplate(true);
+            if (state.viewMode === "visual" || state.viewMode === "split") {
+              renderInteractionHandles();
+              setTimeout(renderInteractionHandles, 420);
+            }
+          }, 30);
+        };
+        frame.srcdoc = previewHtml;
+      } else {
+        dispatchSimulatorTemplate(true);
+      }
+
+      if (state.viewMode === "visual" || state.viewMode === "split") {
+        renderInteractionHandles();
+      }
+      if (state.leftTab === "validator") {
+        renderLeftPanel();
+      }
+    };
+
+    if (immediate) {
+      clearTimeout(previewDebounce);
+      run();
+    } else {
+      clearTimeout(previewDebounce);
+      previewDebounce = setTimeout(run, 120);
+    }
+  }
+
+  function buildSimTemplatePayload() {
+    ensureSimDefaults();
+    const m = currentManifest();
+    state.sim.revision++;
+    document.getElementById("simRevLabel").textContent = "rev: " + state.sim.revision;
+
+    const slotsObj = {};
+    for (const sl of (m.slots || [])) {
+      const st = state.sim.slotStates[sl.key] || { visible: false, activeEntryId: "" };
+      const samples = (state.project.sampleData && state.project.sampleData[sl.key]) || [];
+      const found = samples.find(e => e.id === st.activeEntryId) || samples[0] || { id: "", values: {} };
+      slotsObj[sl.key] = {
+        visible: Boolean(st.visible),
+        entryId: found.id || "",
+        label: found.id || "",
+        values: deepClone(found.values || {})
+      };
+    }
+
+    return {
+      revision: state.sim.revision,
+      templateId: m.id || "",
+      itemId: "studio_sim_item",
+      active: Boolean(state.sim.active),
+      inProgram: Boolean(state.sim.inProgram),
+      linksEnabled: Boolean(state.sim.linksEnabled),
+      options: deepClone(state.sim.optionValues),
+      slots: slotsObj
+    };
+  }
+
+  function dispatchSimulatorTemplate(forceBump = true) {
+    if (forceBump) {
+      const payload = buildSimTemplatePayload();
+      const frame = document.getElementById("previewFrame");
+      try {
+        const cw = frame.contentWindow;
+        if (!cw) return;
+        cw.dispatchEvent(new cw.CustomEvent("streammedia:template", { detail: payload }));
+      } catch {}
+    }
+  }
+
+  function dispatchVideoSimEvent(eventName, detail) {
+    const frame = document.getElementById("previewFrame");
+    try {
+      const cw = frame.contentWindow;
+      if (!cw) return;
+      cw.dispatchEvent(new cw.CustomEvent(eventName, { detail }));
+    } catch {}
+  }
+
+  // ---------------------------------------------------------------------------
+  // 8. Stage Zoom, Safe Area, Drag/Resize & Smart Snap
+  // ---------------------------------------------------------------------------
+  let currentScale = 0.5;
+  function updateStageScale() {
+    const vp = document.getElementById("stageViewport");
+    const scaler = document.getElementById("stageScaler");
+    const canvas = document.getElementById("stageCanvas");
+    let scale = 0.5;
+    if (state.zoom === "fit") {
+      const availW = Math.max(240, vp.clientWidth - 34);
+      const availH = Math.max(160, vp.clientHeight - 34);
+      scale = Math.min(availW / 1920, availH / 1080, 1);
+    } else {
+      scale = Number(state.zoom) || 0.5;
+    }
+    currentScale = scale;
+    scaler.style.width = Math.round(1920 * scale) + "px";
+    scaler.style.height = Math.round(1080 * scale) + "px";
+    canvas.style.transform = `scale(${scale})`;
+  }
+  window.addEventListener("resize", updateStageScale);
+
+  function computeSlotBox1920(sl) {
+    const w = Math.max(180, Number(sl.maxWidth) || 720);
+    const estH = Math.max(72, (sl.padY || 12) * 2 + (sl.direction === "row" ? 48 : ((sl.elements || []).length * 36 + 12)));
+    let left = sl.x || 0;
+    let top = sl.y || 0;
+    if (sl.anchor === "bottom-left") top = 1080 - (sl.y || 0) - estH;
+    else if (sl.anchor === "bottom-right") { left = 1920 - (sl.x || 0) - w; top = 1080 - (sl.y || 0) - estH; }
+    else if (sl.anchor === "top-right") { left = 1920 - (sl.x || 0) - w; }
+    else if (sl.anchor === "bottom-center") { left = 960 - w / 2; top = 1080 - (sl.y || 0) - estH; }
+    else if (sl.anchor === "top-center") { left = 960 - w / 2; }
+    return { left, top, width: w, height: estH };
+  }
+
+  function renderInteractionHandles() {
+    const layer = document.getElementById("interactionLayer");
+    layer.innerHTML = "";
+    const showHandles = state.docMode === "visual" && state.interactMode;
+    layer.style.pointerEvents = showHandles ? "auto" : "none";
+    if (!showHandles) return;
+
+    state.project.slots.forEach((sl, idx) => {
+      const frame = document.getElementById("previewFrame");
+      let box = computeSlotBox1920(sl);
+      try {
+        const card = frame.contentDocument && frame.contentDocument.getElementById("card_" + idx);
+        if (card) {
+          const r = card.getBoundingClientRect();
+          if (r.width > 10 && r.height > 10) {
+            box = { left: r.left, top: r.top, width: r.width, height: r.height };
+          }
+        }
+      } catch {}
+
+      const isSel = idx === state.selectedSlotIdx;
+      const handle = el("div", {
+        class: "slot-handle" + (isSel ? " selected" : ""),
+        style: `left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px;`
+      }, [
+        el("div", { class: "slot-handle-tag", text: `${sl.label || sl.key} (${Math.round(sl.x)}, ${Math.round(sl.y)})` })
+      ]);
+
+      handle.addEventListener("mousedown", (ev) => {
+        if (ev.target.classList.contains("slot-resize-grip")) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        state.selectedSlotIdx = idx;
+        state.selectedElIdx = -1;
+        renderInspector();
+        renderLeftPanel();
+        startSlotDrag(ev, idx, box);
+      });
+
+      if (isSel) {
+        const grip = el("div", { class: "slot-resize-grip", title: "Arraste para ajustar largura máxima" });
+        grip.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          startSlotResize(ev, idx);
+        });
+        handle.appendChild(grip);
+      }
+
+      layer.appendChild(handle);
+    });
+  }
+
+  function startSlotDrag(startEv, idx, startBox) {
+    pushUndo();
+    const sl = state.project.slots[idx];
+    const startX = startEv.clientX;
+    const startY = startEv.clientY;
+    const origX = Number(sl.x) || 0;
+    const origY = Number(sl.y) || 0;
+    const snapV = document.getElementById("snapLineV");
+    const snapH = document.getElementById("snapLineH");
+
+    const onMove = (mv) => {
+      const dx = (mv.clientX - startX) / currentScale;
+      const dy = (mv.clientY - startY) / currentScale;
+
+      let nx = (sl.anchor && sl.anchor.includes("right")) ? (origX - dx) : (origX + dx);
+      let ny = (sl.anchor && sl.anchor.includes("bottom")) ? (origY - dy) : (origY + dy);
+
+      let showV = null;
+      let showH = null;
+      if (state.snapEnabled) {
+        nx = Math.round(nx / 8) * 8;
+        ny = Math.round(ny / 8) * 8;
+        const safeEdgesX = [54, 72, 96, 192];
+        for (const sx of safeEdgesX) {
+          if (Math.abs(nx - sx) <= 10) {
+            nx = sx;
+            showV = (sl.anchor && sl.anchor.includes("right")) ? (1920 - sx) : sx;
+            break;
+          }
+        }
+        const safeEdgesY = [54, 64, 108];
+        for (const sy of safeEdgesY) {
+          if (Math.abs(ny - sy) <= 10) {
+            ny = sy;
+            showH = (sl.anchor && sl.anchor.includes("bottom")) ? (1080 - sy) : sy;
+            break;
+          }
+        }
+        // Snap center X
+        const estLeft = (sl.anchor && sl.anchor.includes("right")) ? (1920 - nx - startBox.width) : nx;
+        const centerX = estLeft + startBox.width / 2;
+        if (Math.abs(centerX - 960) <= 14 && !sl.anchor.includes("center")) {
+          nx += (sl.anchor && sl.anchor.includes("right")) ? (centerX - 960) : (960 - centerX);
+          showV = 960;
+        }
+      }
+
+      snapV.style.display = showV !== null ? "block" : "none";
+      if (showV !== null) snapV.style.left = showV + "px";
+      snapH.style.display = showH !== null ? "block" : "none";
+      if (showH !== null) snapH.style.top = showH + "px";
+
+      sl.x = Math.max(0, Math.min(1800, Math.round(nx)));
+      sl.y = Math.max(0, Math.min(1000, Math.round(ny)));
+      markDirty(true);
+      refreshPreview(true);
+      renderInspector();
+    };
+
+    const onUp = () => {
+      snapV.style.display = "none";
+      snapH.style.display = "none";
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
+  function startSlotResize(startEv, idx) {
+    pushUndo();
+    const sl = state.project.slots[idx];
+    const startX = startEv.clientX;
+    const origW = Number(sl.maxWidth) || 720;
+
+    const onMove = (mv) => {
+      const dx = (mv.clientX - startX) / currentScale;
+      let nw = origW + ((sl.anchor && sl.anchor.includes("right")) ? -dx : dx);
+      if (state.snapEnabled) nw = Math.round(nw / 8) * 8;
+      sl.maxWidth = Math.max(180, Math.min(1860, Math.round(nw)));
+      markDirty(true);
+      refreshPreview(true);
+      renderInspector();
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 9. UI Renderers: Left Sidebar, Inspector, Manifest Form, Simulator Dock
+  // ---------------------------------------------------------------------------
+  function renderTopBadges() {
+    const badge = document.getElementById("docModeBadge");
+    const builtinBanner = document.getElementById("builtinBanner");
+    const extBanner = document.getElementById("externalBanner");
+    const m = currentManifest();
+    const isExt = state.docMode === "external";
+    const isBuilt = state.isBuiltinOrigin;
+
+    badge.className = "mode-badge" + (isBuilt ? " builtin" : (isExt ? " external" : ""));
+    if (isBuilt) badge.textContent = "Nativo (Clone ao Salvar)";
+    else if (isExt) badge.textContent = "HTML Externo";
+    else badge.textContent = state.loadedTemplateId ? `Studio: ${m.id}` : "Visual (Novo)";
+
+    builtinBanner.classList.toggle("hidden", !isBuilt);
+    extBanner.classList.toggle("hidden", !isExt || isBuilt);
+
+    document.getElementById("saveObsBtn").textContent = isBuilt ? "Clonar & Salvar no OBS" : "Salvar no OBS";
+  }
+
+  function renderViewVisibility() {
+    const codePane = document.getElementById("codePane");
+    const manifestPane = document.getElementById("manifestPane");
+    const stageViewport = document.getElementById("stageViewport");
+
+    codePane.classList.toggle("hidden", state.viewMode !== "code" && state.viewMode !== "split");
+    codePane.classList.toggle("split-code", state.viewMode === "split");
+    manifestPane.classList.toggle("hidden", state.viewMode !== "manifest");
+    stageViewport.classList.toggle("hidden", state.viewMode === "code" || state.viewMode === "manifest");
+
+    document.querySelectorAll("#viewModeSwitch button").forEach(b => {
+      b.classList.toggle("active", b.dataset.view === state.viewMode);
+    });
+    if (state.viewMode === "manifest") renderManifestPane();
+    setTimeout(updateStageScale, 10);
+  }
+
+  function renderLeftPanel() {
+    const body = document.getElementById("leftBody");
+    body.innerHTML = "";
+    document.querySelectorAll("#leftTabs button").forEach(b => {
+      b.classList.toggle("active", b.dataset.tab === state.leftTab);
+    });
+
+    if (state.leftTab === "library") {
+      // OBS Templates Section
+      const obsBox = el("div", { class: "section-box" });
+      const hdr = el("div", { class: "section-title" }, [
+        el("span", { text: "Templates no OBS" }),
+        state.obs.connected
+          ? el("button", { class: "btn-xs", text: "Atualizar", onclick: () => fetchObsTemplates() })
+          : el("button", { class: "btn-xs btn-primary", text: "Conectar", onclick: () => openConnectModal() })
+      ]);
+      obsBox.appendChild(hdr);
+
+      if (!state.obs.connected) {
+        obsBox.appendChild(el("div", { class: "muted", text: "Conecte ao OBS WebSocket para listar, editar e salvar templates diretamente na biblioteca do plugin." }));
+      } else if (!state.obs.templates.length) {
+        obsBox.appendChild(el("div", { class: "muted", text: "Nenhum template encontrado." }));
+      } else {
+        state.obs.templates.forEach(t => {
+          const isBuilt = Boolean(t.is_builtin || t.isBuiltin);
+          const item = el("div", {
+            class: "lib-item" + (state.loadedTemplateId === t.id ? " selected" : ""),
+            onclick: () => loadTemplateFromObs(t.id)
+          }, [
+            el("div", { class: "lib-item-main" }, [
+              el("div", { class: "lib-item-name", text: t.name || t.id }),
+              el("div", { class: "lib-item-sub", text: t.id })
+            ]),
+            el("span", { class: "tag " + (isBuilt ? "builtin" : "custom"), text: isBuilt ? "Nativo" : "Custom" }),
+            el("button", {
+              class: "btn-xs",
+              title: "Clonar para Customizado",
+              text: "Clonar",
+              onclick: (ev) => { ev.stopPropagation(); duplicateTemplateInObs(t.id); }
+            })
+          ]);
+          if (!isBuilt) {
+            item.appendChild(el("button", {
+              class: "btn-xs btn-danger",
+              title: "Excluir template customizado",
+              text: "×",
+              onclick: (ev) => { ev.stopPropagation(); deleteTemplateInObs(t.id, t.name); }
+            }));
+          }
+          obsBox.appendChild(item);
+        });
+      }
+      body.appendChild(obsBox);
+
+      // Visual Presets Section
+      const presetBox = el("div", { class: "section-box" }, [
+        el("div", { class: "section-title" }, [el("span", { text: "Presets Visuais Prontos" })])
+      ]);
+      PRESETS.forEach(p => {
+        presetBox.appendChild(el("div", {
+          class: "lib-item",
+          onclick: () => loadPreset(p)
+        }, [
+          el("div", { class: "lib-item-main" }, [
+            el("div", { class: "lib-item-name", text: p.title }),
+            el("div", { class: "lib-item-sub", text: p.desc })
+          ])
+        ]));
+      });
+      body.appendChild(presetBox);
+      return;
+    }
+
+    if (state.leftTab === "layers") {
+      if (state.docMode === "external") {
+        const box = el("div", { class: "section-box" }, [
+          el("div", { class: "section-title" }, [el("span", { text: "Variáveis CSS (:root)" })]),
+          el("div", { class: "muted", text: state.cssVars.length ? "Edite as variáveis detectadas no Inspetor à direita." : "Nenhuma variável --* encontrada em :root neste HTML." }),
+          el("button", { class: "btn-primary", text: "Converter para Editor Visual", onclick: convertExternalToVisual })
+        ]);
+        body.appendChild(box);
+        return;
+      }
+
+      const slotsBox = el("div", { class: "section-box" });
+      slotsBox.appendChild(el("div", { class: "section-title" }, [
+        el("span", { text: "Slots & Elementos" }),
+        el("button", { class: "btn-xs btn-primary", text: "+ Slot", onclick: addVisualSlot })
+      ]));
+
+      state.project.slots.forEach((sl, sIdx) => {
+        const slotWrap = el("div", { class: "tree-slot" + (state.selectedSlotIdx === sIdx && state.selectedElIdx === -1 ? " selected" : "") });
+        const slotHdr = el("div", {
+          class: "tree-slot-hdr",
+          onclick: () => { state.selectedSlotIdx = sIdx; state.selectedElIdx = -1; renderLeftPanel(); renderInspector(); renderInteractionHandles(); }
+        }, [
+          el("div", { class: "lib-item-main" }, [
+            el("div", { class: "lib-item-name", text: `${sl.label || sl.key}` }),
+            el("div", { class: "lib-item-sub", text: `key: ${sl.key} · ${(sl.elements || []).length} elem` })
+          ]),
+          el("button", {
+            class: "btn-xs", text: "+ Elem", onclick: (ev) => { ev.stopPropagation(); addElementToSlot(sIdx, "text"); }
+          }),
+          state.project.slots.length > 1 ? el("button", {
+            class: "btn-xs btn-danger", text: "×", onclick: (ev) => { ev.stopPropagation(); removeVisualSlot(sIdx); }
+          }) : null
+        ]);
+        slotWrap.appendChild(slotHdr);
+
+        (sl.elements || []).forEach((item, eIdx) => {
+          const label = item.type === "text" ? (`T: ${item.bindSubfield || item.staticText || "texto"}`)
+            : item.type === "image" ? (`IMG: ${item.bindSubfield || "Logo"}`)
+            : item.type === "pulse" ? "● Pulso AO VIVO"
+            : item.type === "clock" ? "◷ Relógio Local"
+            : item.type === "progress" ? "▬ Barra Progresso"
+            : "│ Separador";
+          const row = el("div", {
+            class: "tree-el" + (state.selectedSlotIdx === sIdx && state.selectedElIdx === eIdx ? " selected" : ""),
+            onclick: () => { state.selectedSlotIdx = sIdx; state.selectedElIdx = eIdx; renderLeftPanel(); renderInspector(); }
+          }, [
+            el("span", { text: label }),
+            el("div", { class: "topbar-group", style: "gap:2px;" }, [
+              eIdx > 0 ? el("button", { class: "btn-xs", text: "↑", onclick: (ev) => { ev.stopPropagation(); moveElement(sIdx, eIdx, -1); } }) : null,
+              eIdx < sl.elements.length - 1 ? el("button", { class: "btn-xs", text: "↓", onclick: (ev) => { ev.stopPropagation(); moveElement(sIdx, eIdx, 1); } }) : null,
+              el("button", { class: "btn-xs btn-danger", text: "×", onclick: (ev) => { ev.stopPropagation(); removeElement(sIdx, eIdx); } })
+            ])
+          ]);
+          slotWrap.appendChild(row);
+        });
+        slotsBox.appendChild(slotWrap);
+      });
+      body.appendChild(slotsBox);
+      return;
+    }
+
+    if (state.leftTab === "options") {
+      const m = currentManifest();
+      const opts = m.options || [];
+      const box = el("div", { class: "section-box" });
+      box.appendChild(el("div", { class: "section-title" }, [
+        el("span", { text: "Opções Visuais (manifest.options)" }),
+        el("button", { class: "btn-xs btn-primary", text: "+ Opção", onclick: addManifestOption })
+      ]));
+      if (!opts.length) {
+        box.appendChild(el("div", { class: "muted", text: "Nenhuma opção global definida." }));
+      } else {
+        opts.forEach((opt, idx) => {
+          box.appendChild(el("div", {
+            class: "lib-item" + (state.selectedOptionIdx === idx ? " selected" : ""),
+            onclick: () => { state.selectedOptionIdx = idx; state.selectedSlotIdx = -1; state.selectedElIdx = -1; renderLeftPanel(); renderInspector(); }
+          }, [
+            el("div", { class: "lib-item-main" }, [
+              el("div", { class: "lib-item-name", text: opt.label || opt.key }),
+              el("div", { class: "lib-item-sub", text: `${opt.key} (${opt.type}) = ${opt.default ?? ""}` })
+            ]),
+            el("button", { class: "btn-xs btn-danger", text: "×", onclick: (ev) => { ev.stopPropagation(); removeManifestOption(idx); } })
+          ]));
+        });
+      }
+      body.appendChild(box);
+      return;
+    }
+
+    if (state.leftTab === "validator") {
+      const checks = validateHtmlContract(currentHtml());
+      const box = el("div", { class: "section-box" }, [
+        el("div", { class: "section-title" }, [el("span", { text: "Contrato StreamMedia" })])
+      ]);
+      checks.forEach(c => {
+        box.appendChild(el("div", { class: "lib-item", style: "cursor:default;align-items:flex-start;" }, [
+          el("span", { class: "tag " + c.level, text: c.level === "ok" ? "OK" : (c.level === "warn" ? "AVISO" : "ERRO") }),
+          el("div", { class: "lib-item-main" }, [
+            el("div", { class: "lib-item-name", text: c.label }),
+            el("div", { class: "muted", text: c.detail })
+          ])
+        ]));
+      });
+      body.appendChild(box);
+    }
+  }
+
+  function renderInspector() {
+    const body = document.getElementById("inspectorBody");
+    body.innerHTML = "";
+
+    // Option Editor selected
+    if (state.selectedOptionIdx >= 0) {
+      const m = currentManifest();
+      const opt = (m.options || [])[state.selectedOptionIdx];
+      if (opt) {
+        const box = el("div", { class: "section-box" });
+        box.appendChild(el("div", { class: "section-title" }, [
+          el("span", { text: "Opção do Manifesto" }),
+          el("button", { class: "btn-xs", text: "Voltar ao Template", onclick: () => { state.selectedOptionIdx = -1; renderInspector(); } })
+        ]));
+        box.appendChild(makeInputRow("Chave (key)", opt.key, v => updateManifestOption(state.selectedOptionIdx, { key: sanitizeKey(v, "opt") })));
+        box.appendChild(makeInputRow("Rótulo", opt.label, v => updateManifestOption(state.selectedOptionIdx, { label: v })));
+        box.appendChild(makeSelectRow("Tipo", opt.type || "text", [
+          ["color", "Cor (color)"], ["select", "Seleção (select)"], ["bool", "Booleano (bool)"], ["text", "Texto (text)"], ["image", "Imagem (image)"]
+        ], v => updateManifestOption(state.selectedOptionIdx, { type: v })));
+        box.appendChild(makeInputRow("Valor padrão", opt.default ?? "", v => updateManifestOption(state.selectedOptionIdx, { default: v })));
+        if (opt.type === "select") {
+          const optTxt = (opt.options || []).map(o => typeof o === "string" ? o : `${o.value}|${o.label}`).join("\n");
+          const row = el("div", { class: "field-row" }, [
+            el("label", { text: "Opções (1 por linha: valor|Rótulo)" }),
+            el("textarea", {
+              rows: 4,
+              onchange: (ev) => {
+                const parsed = ev.target.value.split("\n").map(s => s.trim()).filter(Boolean).map(line => {
+                  const p = line.split("|");
+                  return { value: p[0].trim(), label: (p[1] || p[0]).trim() };
+                });
+                updateManifestOption(state.selectedOptionIdx, { options: parsed });
+              }
+            }, [optTxt])
+          ]);
+          box.appendChild(row);
+        }
+        body.appendChild(box);
+        return;
+      }
+    }
+
+    // External HTML mode: Template metadata + :root CSS variables
+    if (state.docMode === "external") {
+      const m = currentManifest();
+      const metaBox = el("div", { class: "section-box" }, [
+        el("div", { class: "section-title" }, [el("span", { text: "Identidade do Template" })]),
+        makeInputRow("ID", m.id || "", v => patchExternalManifest({ id: sanitizeTemplateId(v) })),
+        makeInputRow("Nome", m.name || "", v => patchExternalManifest({ name: v })),
+        makeInputRow("Descrição", m.description || "", v => patchExternalManifest({ description: v }))
+      ]);
+      body.appendChild(metaBox);
+
+      const cssBox = el("div", { class: "section-box" }, [
+        el("div", { class: "section-title" }, [el("span", { text: "Variáveis CSS (:root)" })])
+      ]);
+      if (!state.cssVars.length) {
+        cssBox.appendChild(el("div", { class: "muted", text: "Nenhuma variável :root detectada. Use a aba Código ou clique em Converter para Editor Visual." }));
+      } else {
+        state.cssVars.forEach(cv => {
+          const isHex = /^#[0-9a-fA-F]{3,8}$/.test(cv.value);
+          const row = el("div", { class: "field-row" }, [el("label", { text: cv.name })]);
+          const wrap = el("div", { class: "inline-color" });
+          if (isHex) {
+            wrap.appendChild(el("input", {
+              type: "color",
+              value: cv.value.slice(0, 7),
+              oninput: (ev) => {
+                cv.value = ev.target.value;
+                state.externalHtml = patchCssVar(state.externalHtml, cv.name, cv.value);
+                markDirty(true);
+                refreshPreview();
+              }
+            }));
+          }
+          wrap.appendChild(el("input", {
+            type: "text",
+            value: cv.value,
+            onchange: (ev) => {
+              pushUndo();
+              cv.value = ev.target.value;
+              state.externalHtml = patchCssVar(state.externalHtml, cv.name, cv.value);
+              markDirty(true);
+              refreshPreview(true);
+            }
+          }));
+          row.appendChild(wrap);
+          cssBox.appendChild(row);
+        });
+      }
+      body.appendChild(cssBox);
+      return;
+    }
+
+    // Visual Mode: Template Global / Slot / Element Inspector
+    const sl = state.project.slots[state.selectedSlotIdx];
+    const elItem = (sl && state.selectedElIdx >= 0) ? (sl.elements || [])[state.selectedElIdx] : null;
+
+    if (elItem) {
+      renderElementInspector(body, sl, elItem);
+      return;
+    }
+    if (sl) {
+      renderSlotInspector(body, sl);
+    }
+    renderTemplateMetaInspector(body);
+  }
+
+  function renderTemplateMetaInspector(body) {
+    const m = state.project.manifest;
+    const box = el("div", { class: "section-box" });
+    box.appendChild(el("div", { class: "section-title" }, [el("span", { text: "Template & Paleta Rápida" })]));
+    box.appendChild(makeInputRow("ID do Template", m.id, v => { pushUndo(); m.id = sanitizeTemplateId(v); markDirty(true); renderTopBadges(); refreshPreview(); }));
+    box.appendChild(makeInputRow("Nome exibido", m.name, v => { pushUndo(); m.name = v; markDirty(true); refreshPreview(); }));
+    box.appendChild(makeInputRow("Descrição", m.description || "", v => { pushUndo(); m.description = v; markDirty(true); refreshPreview(); }));
+    box.appendChild(el("div", { class: "grid-2" }, [
+      makeSelectRow("Ao iniciar vídeo", m.defaultStartBehavior || "manual", [
+        ["manual", "Manual"], ["auto_show", "Auto-exibir"], ["on_cue", "No Cue Point"]
+      ], v => { pushUndo(); m.defaultStartBehavior = v; markDirty(true); refreshPreview(); }),
+      makeInputRow("Auto-ocultar (s)", String(m.defaultAutoHideSec || 0), v => { pushUndo(); m.defaultAutoHideSec = Math.max(0, parseInt(v, 10) || 0); markDirty(true); refreshPreview(); }, "number")
+    ]));
+    const hideCheck = el("label", { class: "check-line" }, [
+      el("input", {
+        type: "checkbox",
+        checked: m.defaultHideOnStop !== false ? "checked" : null,
+        onchange: (ev) => { pushUndo(); m.defaultHideOnStop = ev.target.checked; markDirty(true); refreshPreview(); }
+      }),
+      el("span", { text: "Ocultar GC ao parar/encerrar vídeo" })
+    ]);
+    box.appendChild(hideCheck);
+
+    const themeRow = el("div", { class: "topbar-group", style: "flex-wrap:wrap;" });
+    STUDIO_THEMES.forEach(th => {
+      themeRow.appendChild(el("button", {
+        class: "btn-xs",
+        text: th.name,
+        onclick: () => applyStudioTheme(th)
+      }));
+    });
+    box.appendChild(el("div", { class: "field-row" }, [el("label", { text: "Aplicar paleta broadcast:" }), themeRow]));
+    body.appendChild(box);
+  }
+
+  function renderSlotInspector(body, sl) {
+    const box = el("div", { class: "section-box" });
+    box.appendChild(el("div", { class: "section-title" }, [
+      el("span", { text: `Slot: ${sl.label || sl.key}` }),
+      el("button", { class: "btn-xs btn-primary", text: "+ Elemento", onclick: () => addElementToSlot(state.selectedSlotIdx, "text") })
+    ]));
+
+    box.appendChild(el("div", { class: "grid-2" }, [
+      makeInputRow("Chave (key)", sl.key, v => {
+        pushUndo();
+        const nk = sanitizeKey(v, "slot");
+        const old = sl.key;
+        sl.key = nk;
+        if (state.project.sampleData && state.project.sampleData[old]) {
+          state.project.sampleData[nk] = state.project.sampleData[old];
+          delete state.project.sampleData[old];
+        }
+        if (state.sim.slotStates[old]) {
+          state.sim.slotStates[nk] = state.sim.slotStates[old];
+          delete state.sim.slotStates[old];
+        }
+        markDirty(true); renderLeftPanel(); refreshPreview(); renderSimulator();
+      }),
+      makeInputRow("Rótulo", sl.label, v => { pushUndo(); sl.label = v; markDirty(true); renderLeftPanel(); refreshPreview(); renderSimulator(); })
+    ]));
+    box.appendChild(makeInputRow("Formato do botão", sl.displayFormat || "", v => { pushUndo(); sl.displayFormat = v; markDirty(true); refreshPreview(); }));
+
+    // Position & Anchor
+    box.appendChild(el("div", { class: "grid-2" }, [
+      makeSelectRow("Âncora", sl.anchor || "bottom-left", [
+        ["bottom-left", "Inferior Esq."], ["bottom-right", "Inferior Dir."],
+        ["top-left", "Superior Esq."], ["top-right", "Superior Dir."],
+        ["bottom-center", "Inferior Centro"], ["top-center", "Superior Centro"]
+      ], v => { pushUndo(); sl.anchor = v; markDirty(true); refreshPreview(true); }),
+      makeSelectRow("Direção", sl.direction || "column", [
+        ["column", "Vertical"], ["row", "Horizontal"]
+      ], v => { pushUndo(); sl.direction = v; markDirty(true); refreshPreview(true); })
+    ]));
+
+    box.appendChild(el("div", { class: "grid-3" }, [
+      makeInputRow("X (px)", String(sl.x ?? 72), v => { pushUndo(); sl.x = Number(v) || 0; markDirty(true); refreshPreview(true); }, "number"),
+      makeInputRow("Y (px)", String(sl.y ?? 64), v => { pushUndo(); sl.y = Number(v) || 0; markDirty(true); refreshPreview(true); }, "number"),
+      makeInputRow("Larg. Máx", String(sl.maxWidth ?? 760), v => { pushUndo(); sl.maxWidth = Number(v) || 400; markDirty(true); refreshPreview(true); }, "number")
+    ]));
+
+    // Surface & Border
+    box.appendChild(el("div", { class: "grid-3" }, [
+      makeSelectRow("Fundo", sl.bgType || "gradient", [
+        ["gradient", "Gradiente"], ["solid", "Sólido"], ["glass", "Glass"]
+      ], v => { pushUndo(); sl.bgType = v; markDirty(true); refreshPreview(true); }),
+      makeColorRow("Cor 1", sl.bgColor || "#0b101b", v => { sl.bgColor = v; markDirty(true); refreshPreview(); }),
+      makeColorRow("Cor 2", sl.bgColor2 || "#162238", v => { sl.bgColor2 = v; markDirty(true); refreshPreview(); })
+    ]));
+
+    box.appendChild(el("div", { class: "grid-3" }, [
+      makeInputRow("Opacidade", String(sl.bgAlpha ?? 0.92), v => { pushUndo(); sl.bgAlpha = Math.max(0, Math.min(1, parseFloat(v) || 0)); markDirty(true); refreshPreview(true); }, "number"),
+      makeInputRow("Raio (px)", String(sl.radius ?? 10), v => { pushUndo(); sl.radius = Math.max(0, Number(v) || 0); markDirty(true); refreshPreview(true); }, "number"),
+      makeInputRow("Gap (px)", String(sl.gap ?? 4), v => { pushUndo(); sl.gap = Math.max(0, Number(v) || 0); markDirty(true); refreshPreview(true); }, "number")
+    ]));
+
+    box.appendChild(el("div", { class: "grid-3" }, [
+      makeSelectRow("Barra Dest.", sl.accentBar || "left", [
+        ["left", "Esquerda"], ["top", "Topo"], ["right", "Direita"], ["bottom", "Base"], ["none", "Nenhuma"]
+      ], v => { pushUndo(); sl.accentBar = v; markDirty(true); refreshPreview(true); }),
+      makeInputRow("Espessura", String(sl.accentWidth ?? 6), v => { pushUndo(); sl.accentWidth = Math.max(1, Number(v) || 4); markDirty(true); refreshPreview(true); }, "number"),
+      makeSelectRow("Animação", sl.enterAnim || "slide-left", [
+        ["slide-left", "Slide Esq."], ["slide-right", "Slide Dir."], ["slide-up", "Slide Cima"],
+        ["slide-down", "Slide Baixo"], ["fade", "Fade"], ["scale-pop", "Zoom Pop"], ["clip-wipe", "Wipe"]
+      ], v => { pushUndo(); sl.enterAnim = v; markDirty(true); refreshPreview(true); })
+    ]));
+
+    // Subfields CRUD
+    const sfHdr = el("div", { class: "section-title", style: "margin-top:4px;" }, [
+      el("span", { text: "Subcampos do Slot" }),
+      el("button", { class: "btn-xs", text: "+ Subcampo", onclick: () => addSubfieldToSlot(state.selectedSlotIdx) })
+    ]);
+    box.appendChild(sfHdr);
+
+    (sl.subfields || []).forEach((sf, sfIdx) => {
+      const row = el("div", { class: "lib-item", style: "cursor:default;flex-direction:column;align-items:stretch;gap:5px;" }, [
+        el("div", { class: "grid-2" }, [
+          makeInputRow("Chave", sf.key, v => { pushUndo(); sf.key = sanitizeKey(v, "sub"); markDirty(true); refreshPreview(); renderSimulator(); }),
+          makeInputRow("Rótulo", sf.label, v => { pushUndo(); sf.label = v; markDirty(true); refreshPreview(); renderSimulator(); })
+        ]),
+        el("div", { class: "topbar-group", style: "justify-content:space-between;" }, [
+          el("select", {
+            style: "width:auto;flex:1;",
+            onchange: (ev) => { pushUndo(); sf.type = ev.target.value; markDirty(true); refreshPreview(); renderSimulator(); }
+          }, ["text", "color", "image", "bool", "select"].map(t => el("option", { value: t, text: t, selected: (sf.type || "text") === t ? "selected" : null }))),
+          (sl.subfields.length > 1) ? el("button", {
+            class: "btn-xs btn-danger", text: "Remover", onclick: () => { pushUndo(); sl.subfields.splice(sfIdx, 1); markDirty(true); renderInspector(); refreshPreview(); renderSimulator(); }
+          }) : null
+        ])
+      ]);
+      box.appendChild(row);
+    });
+
+    // Quick add non-text element buttons
+    const addRow = el("div", { class: "topbar-group", style: "flex-wrap:wrap;" }, [
+      el("button", { class: "btn-xs", text: "+ Texto", onclick: () => addElementToSlot(state.selectedSlotIdx, "text") }),
+      el("button", { class: "btn-xs", text: "+ Logo/Img", onclick: () => addElementToSlot(state.selectedSlotIdx, "image") }),
+      el("button", { class: "btn-xs", text: "+ Pulso LIVE", onclick: () => addElementToSlot(state.selectedSlotIdx, "pulse") }),
+      el("button", { class: "btn-xs", text: "+ Relógio", onclick: () => addElementToSlot(state.selectedSlotIdx, "clock") }),
+      el("button", { class: "btn-xs", text: "+ Progresso", onclick: () => addElementToSlot(state.selectedSlotIdx, "progress") }),
+      el("button", { class: "btn-xs", text: "+ Separador", onclick: () => addElementToSlot(state.selectedSlotIdx, "divider") })
+    ]);
+    box.appendChild(addRow);
+    body.appendChild(box);
+  }
+
+  function renderElementInspector(body, sl, item) {
+    const box = el("div", { class: "section-box" });
+    box.appendChild(el("div", { class: "section-title" }, [
+      el("span", { text: `Elemento (${item.type})` }),
+      el("button", { class: "btn-xs", text: "Voltar ao Slot", onclick: () => { state.selectedElIdx = -1; renderLeftPanel(); renderInspector(); } })
+    ]));
+
+    if (item.type === "text") {
+      const sfOptions = [["", "(Texto fixo)"]].concat((sl.subfields || []).map(sf => [sf.key, `${sf.label} (${sf.key})`]));
+      box.appendChild(makeSelectRow("Vincular a Subcampo", item.bindSubfield || "", sfOptions, v => {
+        pushUndo(); item.bindSubfield = v; markDirty(true); renderLeftPanel(); refreshPreview(true);
+      }));
+      if (!item.bindSubfield) {
+        box.appendChild(makeInputRow("Texto Fixo", item.staticText || "", v => { pushUndo(); item.staticText = v; markDirty(true); refreshPreview(true); }));
+      }
+      box.appendChild(makeSelectRow("Fonte (offline)", item.fontFamily || OFFLINE_FONT_STACKS[0].value, OFFLINE_FONT_STACKS.map(f => [f.value, f.label]), v => {
+        pushUndo(); item.fontFamily = v; markDirty(true); refreshPreview(true);
+      }));
+      box.appendChild(el("div", { class: "grid-3" }, [
+        makeInputRow("Tam. (px)", String(item.fontSize || 24), v => { pushUndo(); item.fontSize = Math.max(10, Number(v) || 20); markDirty(true); refreshPreview(true); }, "number"),
+        makeSelectRow("Peso", String(item.fontWeight || "700"), [["400", "Regular"], ["600", "Semi"], ["700", "Bold"], ["800", "Extra"]], v => { pushUndo(); item.fontWeight = v; markDirty(true); refreshPreview(true); }),
+        makeColorRow("Cor", item.color || "#f8fafc", v => { item.color = v; item.useAccentColor = false; markDirty(true); refreshPreview(); })
+      ]));
+      box.appendChild(el("label", { class: "check-line" }, [
+        el("input", { type: "checkbox", checked: item.useAccentColor ? "checked" : null, onchange: (ev) => { pushUndo(); item.useAccentColor = ev.target.checked; markDirty(true); refreshPreview(true); } }),
+        el("span", { text: "Usar cor --accent do template" })
+      ]));
+      box.appendChild(el("label", { class: "check-line" }, [
+        el("input", { type: "checkbox", checked: item.uppercase ? "checked" : null, onchange: (ev) => { pushUndo(); item.uppercase = ev.target.checked; markDirty(true); refreshPreview(true); } }),
+        el("span", { text: "Caixa alta (UPPERCASE)" })
+      ]));
+      box.appendChild(el("label", { class: "check-line" }, [
+        el("input", { type: "checkbox", checked: item.pill ? "checked" : null, onchange: (ev) => { pushUndo(); item.pill = ev.target.checked; markDirty(true); refreshPreview(true); } }),
+        el("span", { text: "Estilo Etiqueta / Pill" })
+      ]));
+      box.appendChild(el("label", { class: "check-line" }, [
+        el("input", { type: "checkbox", checked: item.hideIfEmpty !== false ? "checked" : null, onchange: (ev) => { pushUndo(); item.hideIfEmpty = ev.target.checked; markDirty(true); refreshPreview(true); } }),
+        el("span", { text: "Ocultar quando valor estiver vazio" })
+      ]));
+    } else if (item.type === "image") {
+      const sfOptions = [["", "(Logo embutido em Data URI)"]].concat((sl.subfields || []).map(sf => [sf.key, `Subcampo: ${sf.label}`]));
+      box.appendChild(makeSelectRow("Origem da Imagem", item.bindSubfield || "", sfOptions, v => {
+        pushUndo(); item.bindSubfield = v; markDirty(true); refreshPreview(true); renderInspector();
+      }));
+      if (!item.bindSubfield) {
+        const upInput = el("input", {
+          type: "file",
+          accept: "image/png,image/jpeg,image/webp,image/svg+xml",
+          onchange: (ev) => {
+            const file = ev.target.files && ev.target.files[0];
+            if (!file) return;
+            if (file.size > 500 * 1024) {
+              showToast("Aviso: imagem acima de 500 KB aumenta o tamanho do .html.");
+            }
+            const rd = new FileReader();
+            rd.onload = () => {
+              pushUndo();
+              item.dataUri = String(rd.result || "");
+              markDirty(true);
+              refreshPreview(true);
+              renderInspector();
+            };
+            rd.readAsDataURL(file);
+          }
+        });
+        box.appendChild(el("div", { class: "field-row" }, [el("label", { text: "Embutir Logo / Imagem (Data URI)" }), upInput]));
+      }
+      box.appendChild(el("div", { class: "grid-3" }, [
+        makeInputRow("Larg. (px)", String(item.width || 56), v => { pushUndo(); item.width = Math.max(16, Number(v) || 48); markDirty(true); refreshPreview(true); }, "number"),
+        makeInputRow("Alt. (px)", String(item.height || 56), v => { pushUndo(); item.height = Math.max(16, Number(v) || 48); markDirty(true); refreshPreview(true); }, "number"),
+        makeInputRow("Raio (px)", String(item.radius || 6), v => { pushUndo(); item.radius = Math.max(0, Number(v) || 0); markDirty(true); refreshPreview(true); }, "number")
+      ]));
+    } else {
+      box.appendChild(el("div", { class: "muted", text: "Elemento especial reativo (" + item.type + ")." }));
+      if (item.type === "clock") {
+        box.appendChild(el("label", { class: "check-line" }, [
+          el("input", { type: "checkbox", checked: item.showSeconds ? "checked" : null, onchange: (ev) => { pushUndo(); item.showSeconds = ev.target.checked; markDirty(true); refreshPreview(true); } }),
+          el("span", { text: "Exibir segundos (HH:MM:SS)" })
+        ]));
+      }
+    }
+
+    body.appendChild(box);
+  }
+
+  function renderManifestPane() {
+    const pane = document.getElementById("manifestPane");
+    pane.innerHTML = "";
+    const m = currentManifest();
+
+    const box = el("div", { class: "section-box", style: "max-width:760px;" });
+    box.appendChild(el("div", { class: "section-title" }, [el("span", { text: "Editor Visual de Manifesto (sm-template-manifest)" })]));
+    box.appendChild(el("div", { class: "grid-2" }, [
+      makeInputRow("ID", m.id || "", v => applyManifestEdit({ id: sanitizeTemplateId(v) })),
+      makeInputRow("Nome", m.name || "", v => applyManifestEdit({ name: v }))
+    ]));
+    box.appendChild(makeInputRow("Descrição", m.description || "", v => applyManifestEdit({ description: v })));
+    box.appendChild(el("div", { class: "grid-3" }, [
+      makeInputRow("Versão", m.version || "1.0.0", v => applyManifestEdit({ version: v })),
+      makeInputRow("Autor", m.author || "", v => applyManifestEdit({ author: v })),
+      makeSelectRow("Início padrão", m.defaultStartBehavior || "manual", [
+        ["manual", "Manual"], ["auto_show", "Auto-exibir"], ["on_cue", "Cue Point"]
+      ], v => applyManifestEdit({ defaultStartBehavior: v }))
+    ]));
+
+    const slotsTitle = el("div", { class: "section-title", style: "margin-top:6px;" }, [
+      el("span", { text: `Slots (${(m.slots || []).length})` }),
+      state.docMode === "visual" ? el("button", { class: "btn-xs btn-primary", text: "+ Slot", onclick: addVisualSlot }) : null
+    ]);
+    box.appendChild(slotsTitle);
+    (m.slots || []).forEach((sl, i) => {
+      box.appendChild(el("div", { class: "lib-item", style: "cursor:default;" }, [
+        el("div", { class: "lib-item-main" }, [
+          el("div", { class: "lib-item-name", text: `${sl.label || sl.key} (${sl.key})` }),
+          el("div", { class: "lib-item-sub", text: "Subcampos: " + (sl.subfields || []).map(sf => `${sf.key}:${sf.type}`).join(", ") })
+        ]),
+        state.docMode === "visual" ? el("button", { class: "btn-xs", text: "Editar no Inspetor", onclick: () => { state.selectedSlotIdx = i; state.selectedElIdx = -1; state.viewMode = "visual"; renderAll(); } }) : null
+      ]));
+    });
+    pane.appendChild(box);
+  }
+
+  function renderSimulator() {
+    ensureSimDefaults();
+    const simBody = document.getElementById("simBody");
+    simBody.innerHTML = "";
+
+    document.querySelectorAll("#simTabs button").forEach(b => {
+      b.classList.toggle("active", b.dataset.sim === state.simTab);
+    });
+    document.getElementById("simLinksBtn").textContent = state.sim.linksEnabled ? "🔗 Vínculos: ON" : "🔗 Vínculos: OFF";
+    document.getElementById("simLinksBtn").classList.toggle("btn-active", state.sim.linksEnabled);
+    document.getElementById("simInPgmBtn").textContent = state.sim.inProgram ? "PGM: ON" : "PGM: OFF";
+    document.getElementById("simInPgmBtn").classList.toggle("btn-active", state.sim.inProgram);
+
+    if (state.simTab === "video") {
+      const box = el("div", { class: "sim-slot-card", style: "min-width:460px;max-width:none;flex:1;" });
+      const row1 = el("div", { class: "topbar-group", style: "flex-wrap:wrap;" }, [
+        el("span", { class: "muted", text: "streammedia:state:" }),
+        ...["PLAYING", "PAUSED", "STOPPED", "ENDED"].map(st => el("button", {
+          class: "btn-xs" + (state.sim.videoState === st ? " btn-primary" : ""),
+          text: st,
+          onclick: () => {
+            state.sim.videoState = st;
+            dispatchVideoSimEvent("streammedia:state", {
+              state: st, title: state.sim.videoTitle, nextTitle: state.sim.nextTitle,
+              inProgram: state.sim.inProgram, positionMs: state.sim.positionMs, durationMs: state.sim.durationMs
+            });
+            renderSimulator();
+          }
+        })),
+        el("button", {
+          class: "btn-xs btn-primary",
+          text: "Disparar streammedia:cue",
+          onclick: () => dispatchVideoSimEvent("streammedia:cue", {
+            title: state.sim.videoTitle, remainingMs: Math.max(0, state.sim.durationMs - state.sim.positionMs), inProgram: state.sim.inProgram
+          })
+        })
+      ]);
+      const slider = el("input", {
+        type: "range", min: 0, max: state.sim.durationMs, value: state.sim.positionMs,
+        style: "flex:1;",
+        oninput: (ev) => {
+          state.sim.positionMs = Number(ev.target.value) || 0;
+          dispatchVideoSimEvent("streammedia:time", {
+            positionMs: state.sim.positionMs, durationMs: state.sim.durationMs,
+            remainingMs: Math.max(0, state.sim.durationMs - state.sim.positionMs),
+            progress: state.sim.durationMs > 0 ? (state.sim.positionMs / state.sim.durationMs) : 0
+          });
+        }
+      });
+      const tickBtn = el("button", {
+        class: "btn-xs" + (state.sim.autoTickTimer ? " sim-btn-live" : ""),
+        text: state.sim.autoTickTimer ? "⏸ Pausar Time" : "▶ Simular Time (250ms)",
+        onclick: () => {
+          if (state.sim.autoTickTimer) {
+            clearInterval(state.sim.autoTickTimer);
+            state.sim.autoTickTimer = null;
+          } else {
+            state.sim.autoTickTimer = setInterval(() => {
+              state.sim.positionMs = (state.sim.positionMs + 250) % state.sim.durationMs;
+              slider.value = state.sim.positionMs;
+              dispatchVideoSimEvent("streammedia:time", {
+                positionMs: state.sim.positionMs, durationMs: state.sim.durationMs,
+                remainingMs: state.sim.durationMs - state.sim.positionMs,
+                progress: state.sim.positionMs / state.sim.durationMs
+              });
+            }, 250);
+          }
+          renderSimulator();
+        }
+      });
+      box.appendChild(row1);
+      box.appendChild(el("div", { class: "topbar-group" }, [
+        el("span", { class: "muted", text: "streammedia:time:" }), slider, tickBtn
+      ]));
+      simBody.appendChild(box);
+      return;
+    }
+
+    const m = currentManifest();
+    (m.slots || []).forEach(sl => {
+      const card = el("div", { class: "sim-slot-card" });
+      const st = state.sim.slotStates[sl.key] || { visible: true, activeEntryId: "" };
+      const samples = (state.project.sampleData && state.project.sampleData[sl.key]) || [];
+
+      card.appendChild(el("div", { class: "section-title" }, [
+        el("span", { text: sl.label || sl.key }),
+        el("button", {
+          class: "btn-xs " + (st.visible ? "sim-btn-live" : ""),
+          text: st.visible ? "NO AR" : "OCULTO",
+          onclick: () => {
+            st.visible = !st.visible;
+            state.sim.active = true;
+            dispatchSimulatorTemplate(true);
+            renderSimulator();
+          }
+        })
+      ]));
+
+      const btns = el("div", { class: "sim-entry-row" });
+      samples.forEach((entry, eIdx) => {
+        const isAct = st.visible && st.activeEntryId === entry.id;
+        const firstVal = Object.values(entry.values || {}).find(Boolean) || ("Teste " + (eIdx + 1));
+        btns.appendChild(el("button", {
+          class: "btn-xs " + (isAct ? "sim-btn-live" : ""),
+          style: "flex:1;overflow:hidden;text-overflow:ellipsis;",
+          text: String(firstVal).slice(0, 18),
+          onclick: () => {
+            if (isAct) st.visible = false;
+            else {
+              st.visible = true;
+              st.activeEntryId = entry.id;
+              state.sim.active = true;
+              if (state.sim.linksEnabled) {
+                (m.slots || []).forEach(other => {
+                  if (other.key === sl.key) return;
+                  const oSamples = (state.project.sampleData && state.project.sampleData[other.key]) || [];
+                  if (oSamples[eIdx]) {
+                    state.sim.slotStates[other.key] = { visible: true, activeEntryId: oSamples[eIdx].id };
+                  }
+                });
+              }
+            }
+            dispatchSimulatorTemplate(true);
+            renderSimulator();
+          }
+        }));
+      });
+      card.appendChild(btns);
+
+      // Quick live value input for active entry's primary subfield
+      const curEntry = samples.find(e => e.id === st.activeEntryId) || samples[0];
+      const firstSf = (sl.subfields || [])[0];
+      if (curEntry && firstSf) {
+        card.appendChild(el("input", {
+          type: "text",
+          value: curEntry.values[firstSf.key] || "",
+          placeholder: firstSf.label,
+          oninput: (ev) => {
+            curEntry.values[firstSf.key] = ev.target.value;
+            st.visible = true;
+            state.sim.active = true;
+            dispatchSimulatorTemplate(true);
+          }
+        }));
+      }
+
+      simBody.appendChild(card);
+    });
+
+    // Options card in Simulator
+    if ((m.options || []).length > 0) {
+      const optCard = el("div", { class: "sim-slot-card" }, [
+        el("div", { class: "section-title" }, [el("span", { text: "Testar Opções" })])
+      ]);
+      m.options.forEach(opt => {
+        const curVal = state.sim.optionValues[opt.key] ?? opt.default ?? "";
+        if (opt.type === "color") {
+          optCard.appendChild(el("div", { class: "inline-color" }, [
+            el("span", { class: "muted", text: opt.label || opt.key, style: "flex:1;" }),
+            el("input", {
+              type: "color", value: curVal || "#3b82f6",
+              oninput: (ev) => { state.sim.optionValues[opt.key] = ev.target.value; dispatchSimulatorTemplate(true); }
+            })
+          ]));
+        } else if (opt.type === "select") {
+          optCard.appendChild(makeSelectRow(opt.label || opt.key, curVal, (opt.options || []).map(o => {
+            if (typeof o === "string") { const p = o.split("|"); return [p[0], p[1] || p[0]]; }
+            return [o.value, o.label || o.value];
+          }), v => { state.sim.optionValues[opt.key] = v; dispatchSimulatorTemplate(true); }));
+        } else {
+          optCard.appendChild(makeInputRow(opt.label || opt.key, String(curVal), v => {
+            state.sim.optionValues[opt.key] = v; dispatchSimulatorTemplate(true);
+          }));
+        }
+      });
+      simBody.appendChild(optCard);
+    }
+  }
+
+  function renderAll() {
+    renderTopBadges();
+    renderViewVisibility();
+    renderLeftPanel();
+    renderInspector();
+    renderSimulator();
+    refreshPreview(true);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 10. Input Helpers & Project Mutators
+  // ---------------------------------------------------------------------------
+  function makeInputRow(label, value, onChange, type = "text") {
+    return el("div", { class: "field-row" }, [
+      el("label", { text: label }),
+      el("input", {
+        type,
+        value: value ?? "",
+        onchange: (ev) => onChange(ev.target.value)
+      })
+    ]);
+  }
+
+  function makeColorRow(label, value, onInput) {
+    const clean = /^#[0-9a-fA-F]{6}$/.test(value) ? value : "#0b101b";
+    return el("div", { class: "field-row" }, [
+      el("label", { text: label }),
+      el("div", { class: "inline-color" }, [
+        el("input", { type: "color", value: clean, oninput: (ev) => onInput(ev.target.value) }),
+        el("input", { type: "text", value: clean, onchange: (ev) => { pushUndo(); onInput(ev.target.value); } })
+      ])
+    ]);
+  }
+
+  function makeSelectRow(label, value, options, onChange) {
+    return el("div", { class: "field-row" }, [
+      el("label", { text: label }),
+      el("select", {
+        onchange: (ev) => onChange(ev.target.value)
+      }, options.map(([val, lbl]) => el("option", {
+        value: val,
+        text: lbl,
+        selected: String(val) === String(value) ? "selected" : null
+      })))
+    ]);
+  }
+
+  function applyStudioTheme(th) {
+    pushUndo();
+    (state.project.slots || []).forEach(sl => {
+      sl.bgColor = th.bg1;
+      sl.bgColor2 = th.bg2;
+      sl.accentColor = th.accent;
+      (sl.elements || []).forEach((e, idx) => {
+        if (e.type === "text" && !e.useAccentColor) e.color = idx === 0 ? th.text : th.sub;
+      });
+    });
+    const acc = (state.project.manifest.options || []).find(o => o.key === "accentColor");
+    if (acc) acc.default = th.accent;
+    state.sim.optionValues.accentColor = th.accent;
+    markDirty(true);
+    renderAll();
+  }
+
+  function addVisualSlot() {
+    pushUndo();
+    const n = state.project.slots.length + 1;
+    const sl = makeDefaultSlot({
+      key: "campo_" + n,
+      label: "Campo " + n,
+      y: Math.min(820, 64 + (n - 1) * 96),
+      elements: [makeTextEl({ bindSubfield: "texto", fontSize: 24, fontWeight: "700" })]
+    });
+    state.project.slots.push(sl);
+    state.selectedSlotIdx = state.project.slots.length - 1;
+    state.selectedElIdx = -1;
+    markDirty(true);
+    renderAll();
+  }
+
+  function removeVisualSlot(idx) {
+    if (state.project.slots.length <= 1) return;
+    pushUndo();
+    state.project.slots.splice(idx, 1);
+    state.selectedSlotIdx = Math.max(0, idx - 1);
+    state.selectedElIdx = -1;
+    markDirty(true);
+    renderAll();
+  }
+
+  function addSubfieldToSlot(sIdx) {
+    const sl = state.project.slots[sIdx];
+    if (!sl) return;
+    pushUndo();
+    const n = (sl.subfields || []).length + 1;
+    const key = "sub_" + n;
+    sl.subfields.push({ key, label: "Subcampo " + n, type: "text", placeholder: "", default: "", required: false });
+    markDirty(true);
+    renderInspector();
+    refreshPreview();
+    renderSimulator();
+  }
+
+  function addElementToSlot(sIdx, type) {
+    const sl = state.project.slots[sIdx];
+    if (!sl) return;
+    pushUndo();
+    const firstSf = (sl.subfields && sl.subfields[0]) ? sl.subfields[0].key : "";
+    let item;
+    if (type === "text") item = makeTextEl({ bindSubfield: firstSf, fontSize: 22 });
+    else if (type === "image") item = { id: uid("img"), type: "image", bindSubfield: "", dataUri: "", width: 52, height: 52, radius: 6, objectFit: "contain" };
+    else if (type === "pulse") item = { id: uid("dot"), type: "pulse", size: 10, color: "#ef4444", useAccentColor: true };
+    else if (type === "clock") item = { id: uid("clk"), type: "clock", fontSize: 15, fontWeight: "700", color: "#cbd5e1", showSeconds: false };
+    else if (type === "progress") item = { id: uid("prg"), type: "progress", height: 4, color: "#3b82f6", useAccentColor: true };
+    else item = { id: uid("div"), type: "divider", color: "rgba(255,255,255,0.22)", useAccentColor: false };
+
+    sl.elements.push(item);
+    state.selectedSlotIdx = sIdx;
+    state.selectedElIdx = sl.elements.length - 1;
+    markDirty(true);
+    renderAll();
+  }
+
+  function moveElement(sIdx, eIdx, delta) {
+    const arr = state.project.slots[sIdx].elements;
+    const target = eIdx + delta;
+    if (target < 0 || target >= arr.length) return;
+    pushUndo();
+    const [it] = arr.splice(eIdx, 1);
+    arr.splice(target, 0, it);
+    state.selectedElIdx = target;
+    markDirty(true);
+    renderAll();
+  }
+
+  function removeElement(sIdx, eIdx) {
+    pushUndo();
+    state.project.slots[sIdx].elements.splice(eIdx, 1);
+    state.selectedElIdx = -1;
+    markDirty(true);
+    renderAll();
+  }
+
+  function addManifestOption() {
+    pushUndo();
+    const next = { key: "opt_" + Math.random().toString(36).slice(2, 6), label: "Nova Opção", type: "color", default: "#3b82f6" };
+    if (state.docMode === "visual") {
+      if (!state.project.manifest.options) state.project.manifest.options = [];
+      state.project.manifest.options.push(next);
+      state.selectedOptionIdx = state.project.manifest.options.length - 1;
+    } else {
+      const m = currentManifest();
+      if (!m.options) m.options = [];
+      m.options.push(next);
+      state.externalHtml = replaceJsonScript(state.externalHtml, "sm-template-manifest", m);
+      state.selectedOptionIdx = m.options.length - 1;
+    }
+    markDirty(true);
+    renderAll();
+  }
+
+  function updateManifestOption(idx, patch) {
+    pushUndo();
+    if (state.docMode === "visual") {
+      Object.assign(state.project.manifest.options[idx], patch);
+    } else {
+      const m = currentManifest();
+      Object.assign(m.options[idx], patch);
+      state.externalHtml = replaceJsonScript(state.externalHtml, "sm-template-manifest", m);
+    }
+    markDirty(true);
+    renderAll();
+  }
+
+  function removeManifestOption(idx) {
+    pushUndo();
+    if (state.docMode === "visual") {
+      state.project.manifest.options.splice(idx, 1);
+    } else {
+      const m = currentManifest();
+      m.options.splice(idx, 1);
+      state.externalHtml = replaceJsonScript(state.externalHtml, "sm-template-manifest", m);
+    }
+    state.selectedOptionIdx = -1;
+    markDirty(true);
+    renderAll();
+  }
+
+  function patchExternalManifest(patch) {
+    pushUndo();
+    const m = currentManifest();
+    Object.assign(m, patch);
+    state.externalHtml = replaceJsonScript(state.externalHtml, "sm-template-manifest", m);
+    markDirty(true);
+    renderTopBadges();
+    refreshPreview(true);
+  }
+
+  function applyManifestEdit(patch) {
+    if (state.docMode === "visual") {
+      pushUndo();
+      Object.assign(state.project.manifest, patch);
+      markDirty(true);
+      renderTopBadges();
+      refreshPreview();
+    } else {
+      patchExternalManifest(patch);
+    }
+  }
+
+  function convertExternalToVisual() {
+    pushUndo();
+    const m = currentManifest();
+    const base = PRESETS[0].build();
+    base.manifest = Object.assign(base.manifest, {
+      id: sanitizeTemplateId(state.isBuiltinOrigin ? ("custom_" + (m.id || "tpl")) : (m.id || "custom_tpl")),
+      name: (m.name || "Template Convertido") + (state.isBuiltinOrigin ? " (Visual)" : ""),
+      description: m.description || "",
+      version: m.version || "1.0.0",
+      author: m.author || "StreamMedia Studio",
+      defaultStartBehavior: m.defaultStartBehavior || "manual",
+      defaultAutoHideSec: Number(m.defaultAutoHideSec) || 0,
+      defaultHideOnStop: m.defaultHideOnStop !== false,
+      options: Array.isArray(m.options) ? m.options : base.manifest.options
+    });
+    if (Array.isArray(m.slots) && m.slots.length > 0) {
+      base.slots = m.slots.map((sl, i) => makeDefaultSlot({
+        key: sl.key || ("slot_" + (i + 1)),
+        label: sl.label || sl.key || ("Campo " + (i + 1)),
+        displayFormat: sl.displayFormat || "",
+        allowMultiple: sl.allowMultiple !== false,
+        clearable: sl.clearable !== false,
+        y: 64 + i * 98,
+        subfields: Array.isArray(sl.subfields) && sl.subfields.length ? deepClone(sl.subfields) : [{ key: "texto", label: "Texto", type: "text", required: true }],
+        elements: (sl.subfields || []).map((sf, sfi) => makeTextEl({
+          bindSubfield: sf.key,
+          fontSize: sfi === 0 ? 28 : 19,
+          fontWeight: sfi === 0 ? "800" : "500",
+          color: sfi === 0 ? "#ffffff" : "#cbd5e1"
+        }))
+      }));
+    }
+    state.docMode = "visual";
+    state.isBuiltinOrigin = false;
+    state.loadedTemplateId = "";
+    state.project = base;
+    state.selectedSlotIdx = 0;
+    state.selectedElIdx = -1;
+    state.viewMode = "visual";
+    markDirty(true);
+    renderAll();
+    showToast("Convertido para Editor Visual preservando todas as chaves de slots!");
+  }
+
+  function loadHtmlDocument(html, meta = {}) {
+    pushUndo();
+    const studioMeta = extractJsonScript(html, "sm-template-studio");
+    state.isBuiltinOrigin = Boolean(meta.isBuiltin);
+    state.loadedTemplateId = meta.templateId || "";
+    state.selectedSlotIdx = 0;
+    state.selectedElIdx = -1;
+    state.selectedOptionIdx = -1;
+    state.sim.slotStates = {};
+    state.sim.optionValues = {};
+
+    if (studioMeta && Array.isArray(studioMeta.slots) && studioMeta.manifest) {
+      state.docMode = "visual";
+      state.project = studioMeta;
+      state.viewMode = "visual";
+      state.leftTab = "layers";
+    } else {
+      state.docMode = "external";
+      state.externalHtml = html;
+      state.cssVars = parseCssVars(html);
+      state.viewMode = "split";
+      state.leftTab = "layers";
+    }
+    markDirty(false);
+    renderAll();
+  }
+
+  function loadPreset(preset) {
+    pushUndo();
+    state.docMode = "visual";
+    state.isBuiltinOrigin = false;
+    state.loadedTemplateId = "";
+    state.project = preset.build();
+    state.project.manifest.id = state.project.manifest.id + "_" + Math.random().toString(36).slice(2, 6);
+    state.selectedSlotIdx = 0;
+    state.selectedElIdx = -1;
+    state.selectedOptionIdx = -1;
+    state.sim.slotStates = {};
+    state.sim.optionValues = {};
+    state.viewMode = "visual";
+    markDirty(true);
+    document.getElementById("presetModal").classList.add("hidden");
+    renderAll();
+    showToast("Preset carregado: " + preset.title);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 11. OBS WebSocket 5.x Client (Global Template Store)
+  // ---------------------------------------------------------------------------
+  function setWsUi(status, text) {
+    const dot = document.getElementById("wsDot");
+    dot.className = "status-dot" + (status === "connected" ? " connected" : (status === "error" ? " error" : ""));
+    document.getElementById("wsText").textContent = text;
+    document.getElementById("wsDisconnectBtn").classList.toggle("hidden", status !== "connected");
+  }
+
+  function openConnectModal() {
+    document.getElementById("connectModal").classList.remove("hidden");
+  }
+
+  function sendObsRequest(requestType, requestData = {}) {
+    return new Promise((resolve, reject) => {
+      if (!state.obs.ws || state.obs.ws.readyState !== WebSocket.OPEN) {
+        reject(new Error("OBS WebSocket desconectado"));
+        return;
+      }
+      const id = "sm_studio_" + (++state.obs.reqSeq);
+      state.obs.pending.set(id, { resolve, reject });
+      state.obs.ws.send(JSON.stringify({ op: 6, d: { requestType, requestId: id, requestData } }));
+      setTimeout(() => {
+        if (state.obs.pending.has(id)) {
+          state.obs.pending.delete(id);
+          reject(new Error("Timeout: " + requestType));
+        }
+      }, 10000);
+    });
+  }
+
+  async function callVendor(cmd, requestData = {}) {
+    const r = await sendObsRequest("CallVendorRequest", {
+      vendorName: "stream_media",
+      requestType: cmd,
+      requestData
+    });
+    return (r && r.responseData) ? r.responseData : { ok: false };
+  }
+
+  async function fetchObsTemplates() {
+    if (!state.obs.connected) return;
+    try {
+      const resp = await callVendor("GetOverlayTemplates", {});
+      if (resp && resp.ok && Array.isArray(resp.templates)) {
+        state.obs.templates = resp.templates;
+        renderLeftPanel();
+      }
+    } catch {}
+  }
+
+  async function loadTemplateFromObs(templateId) {
+    if (!state.obs.connected) {
+      showToast("Conecte ao OBS primeiro para abrir templates da biblioteca.");
+      return;
+    }
+    try {
+      const resp = await callVendor("GetOverlayTemplateSource", { templateId });
+      if (!resp || !resp.ok || !resp.html) {
+        showToast((resp && resp.error) || "Não foi possível ler o HTML do template.");
+        return;
+      }
+      loadHtmlDocument(resp.html, {
+        isBuiltin: Boolean(resp.isBuiltin),
+        templateId: resp.templateId || templateId
+      });
+      showToast("Template carregado: " + (resp.template && resp.template.name ? resp.template.name : templateId));
+    } catch (e) {
+      showToast(e.message || "Erro ao ler template do OBS.");
+    }
+  }
+
+  async function saveTemplateToObs() {
+    const html = currentHtml();
+    const checks = validateHtmlContract(html);
+    const errors = checks.filter(c => c.level === "err");
+    if (errors.length) {
+      state.leftTab = "validator";
+      renderLeftPanel();
+      showToast("Corrija os erros no Validador antes de salvar no OBS.");
+      return;
+    }
+    if (!state.obs.connected) {
+      openConnectModal();
+      showToast("Conecte ao OBS para salvar direto ou use 'Exportar .html'.");
+      return;
+    }
+    try {
+      const targetId = state.isBuiltinOrigin ? "" : (state.loadedTemplateId || currentManifest().id || "");
+      const resp = await callVendor("SaveOverlayTemplate", {
+        templateId: targetId,
+        html,
+        overwrite: !state.isBuiltinOrigin
+      });
+      if (!resp || !resp.ok) {
+        showToast((resp && resp.error) || "Falha ao salvar no OBS.");
+        return;
+      }
+      state.isBuiltinOrigin = false;
+      state.loadedTemplateId = resp.templateId || "";
+      if (state.docMode === "visual" && resp.templateId) {
+        state.project.manifest.id = resp.templateId;
+      } else if (state.docMode === "external" && resp.templateId) {
+        const m = currentManifest();
+        m.id = resp.templateId;
+        state.externalHtml = replaceJsonScript(state.externalHtml, "sm-template-manifest", m);
+      }
+      markDirty(false);
+      await fetchObsTemplates();
+      renderAll();
+      const rel = Number(resp.reloadedSources) || 0;
+      showToast(resp.clonedFromBuiltin
+        ? `Clonado e salvo como '${resp.templateId}' (${rel} fonte(s) recarregada(s))!`
+        : `Salvo no OBS: '${resp.templateId}' (${rel} fonte(s) recarregada(s))!`);
+    } catch (e) {
+      showToast(e.message || "Erro ao salvar no OBS.");
+    }
+  }
+
+  async function duplicateTemplateInObs(sourceId) {
+    if (!state.obs.connected) return;
+    try {
+      const resp = await callVendor("DuplicateOverlayTemplate", { sourceTemplateId: sourceId });
+      if (!resp || !resp.ok) {
+        showToast((resp && resp.error) || "Falha ao clonar template.");
+        return;
+      }
+      await fetchObsTemplates();
+      if (resp.html) {
+        loadHtmlDocument(resp.html, { isBuiltin: false, templateId: resp.templateId });
+      }
+      showToast("Clonado para '" + resp.templateId + "'");
+    } catch (e) {
+      showToast(e.message || "Erro ao clonar template.");
+    }
+  }
+
+  async function deleteTemplateInObs(templateId, name) {
+    if (!state.obs.connected) return;
+    if (!confirm(`Remover o template customizado "${name || templateId}"?`)) return;
+    try {
+      const resp = await callVendor("DeleteOverlayTemplate", { templateId, deleteFile: true });
+      if (!resp || !resp.ok) {
+        showToast((resp && resp.error) || "Não foi possível remover.");
+        return;
+      }
+      if (state.loadedTemplateId === templateId) state.loadedTemplateId = "";
+      await fetchObsTemplates();
+      showToast("Template removido.");
+    } catch (e) {
+      showToast(e.message || "Erro ao remover.");
+    }
+  }
+
+  function disconnectObs() {
+    if (state.obs.ws) {
+      try { state.obs.ws.close(); } catch {}
+      state.obs.ws = null;
+    }
+    state.obs.connected = false;
+    setWsUi("offline", "Offline");
+    renderLeftPanel();
+  }
+
+  function connectObs(manual = true) {
+    state.obs.manualConnect = manual;
+    const host = (document.getElementById("wsHostInput").value || "localhost").trim();
+    const port = Number(document.getElementById("wsPortInput").value || 4455);
+    const pass = document.getElementById("wsPassInput").value || "";
+    const errEl = document.getElementById("wsConnectError");
+    errEl.classList.add("hidden");
+
+    try {
+      localStorage.setItem("sm_remote_host", host);
+      localStorage.setItem("sm_remote_port", String(port));
+    } catch {}
+
+    disconnectObs();
+    const scheme = (window.location && window.location.protocol === "https:") ? "wss://" : "ws://";
+    const ws = new WebSocket(`${scheme}${host}:${port}`);
+    state.obs.ws = ws;
+    setWsUi("offline", "Conectando...");
+
+    ws.onmessage = async (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.op === 0) {
+        const identify = { rpcVersion: 1, eventSubscriptions: 527 };
+        if (msg.d && msg.d.authentication) {
+          const { challenge, salt } = msg.d.authentication;
+          const secret = await sha256Base64(pass + salt);
+          identify.authentication = await sha256Base64(secret + challenge);
+        }
+        ws.send(JSON.stringify({ op: 1, d: identify }));
+      } else if (msg.op === 2) {
+        state.obs.connected = true;
+        setWsUi("connected", "OBS Conectado");
+        document.getElementById("connectModal").classList.add("hidden");
+        await fetchObsTemplates();
+        if (state.obs.pendingOpenTemplateId) {
+          const tid = state.obs.pendingOpenTemplateId;
+          state.obs.pendingOpenTemplateId = "";
+          await loadTemplateFromObs(tid);
+        }
+      } else if (msg.op === 7) {
+        const d = msg.d || {};
+        const p = state.obs.pending.get(d.requestId);
+        if (p) {
+          state.obs.pending.delete(d.requestId);
+          if (d.requestStatus && d.requestStatus.result) p.resolve(d.responseData || {});
+          else p.reject(new Error((d.requestStatus && d.requestStatus.comment) || "OBS request failed"));
+        }
+      } else if (msg.op === 5 && msg.d && msg.d.eventType === "VendorEvent") {
+        const ed = msg.d.eventData || {};
+        if (ed.vendorName === "stream_media" && ed.eventType === "OverlayTemplatesChanged") {
+          fetchObsTemplates();
+        }
+      }
+    };
+
+    ws.onerror = () => {
+      if (state.obs.manualConnect) {
+        setWsUi("error", "Erro WS");
+        errEl.textContent = "Não foi possível conectar ao OBS WebSocket 5.x.";
+        errEl.classList.remove("hidden");
+      } else {
+        setWsUi("offline", "Offline");
+      }
+    };
+
+    ws.onclose = (ev) => {
+      if (state.obs.ws !== ws) return;
+      state.obs.ws = null;
+      state.obs.connected = false;
+      if (ev.code === 4009) {
+        setWsUi("error", "Senha incorreta");
+        errEl.textContent = "Falha de autenticação: senha incorreta.";
+        errEl.classList.remove("hidden");
+        openConnectModal();
+      } else {
+        setWsUi("offline", "Offline");
+      }
+      renderLeftPanel();
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 12. File Open / Export & Event Bindings
+  // ---------------------------------------------------------------------------
+  async function exportHtmlFile() {
+    const html = currentHtml();
+    const id = sanitizeTemplateId(currentManifest().id || "template") + ".html";
+    if (window.showSaveFilePicker) {
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: id,
+          types: [{ description: "HTML Template", accept: { "text/html": [".html", ".htm"] } }]
+        });
+        const w = await handle.createWritable();
+        await w.write(html);
+        await w.close();
+        showToast("Exportado: " + id);
+        return;
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
+      }
+    }
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = id;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast("Download iniciado: " + id);
+  }
+
+  function wireEvents() {
+    document.getElementById("wsStatusPill").addEventListener("click", openConnectModal);
+    document.getElementById("closeConnectBtn").addEventListener("click", () => document.getElementById("connectModal").classList.add("hidden"));
+    document.getElementById("wsConnectBtn").addEventListener("click", () => connectObs(true));
+    document.getElementById("wsDisconnectBtn").addEventListener("click", disconnectObs);
+
+    document.getElementById("undoBtn").addEventListener("click", undo);
+    document.getElementById("redoBtn").addEventListener("click", redo);
+
+    document.getElementById("viewModeSwitch").addEventListener("click", (ev) => {
+      const b = ev.target.closest("button[data-view]");
+      if (!b) return;
+      state.viewMode = b.dataset.view;
+      renderViewVisibility();
+      if (state.viewMode === "visual" || state.viewMode === "split") renderInteractionHandles();
+    });
+
+    document.getElementById("leftTabs").addEventListener("click", (ev) => {
+      const b = ev.target.closest("button[data-tab]");
+      if (!b) return;
+      state.leftTab = b.dataset.tab;
+      renderLeftPanel();
+    });
+
+    document.getElementById("simTabs").addEventListener("click", (ev) => {
+      const b = ev.target.closest("button[data-sim]");
+      if (!b) return;
+      state.simTab = b.dataset.sim;
+      renderSimulator();
+    });
+
+    document.getElementById("simLinksBtn").addEventListener("click", () => {
+      state.sim.linksEnabled = !state.sim.linksEnabled;
+      dispatchSimulatorTemplate(true);
+      renderSimulator();
+    });
+    document.getElementById("simInPgmBtn").addEventListener("click", () => {
+      state.sim.inProgram = !state.sim.inProgram;
+      dispatchSimulatorTemplate(true);
+      renderSimulator();
+    });
+    document.getElementById("simHideAllBtn").addEventListener("click", () => {
+      state.sim.active = false;
+      dispatchSimulatorTemplate(true);
+    });
+    document.getElementById("simShowAllBtn").addEventListener("click", () => {
+      state.sim.active = true;
+      Object.values(state.sim.slotStates).forEach(s => { s.visible = true; });
+      dispatchSimulatorTemplate(true);
+      renderSimulator();
+    });
+
+    document.getElementById("zoomSelect").addEventListener("change", (ev) => {
+      state.zoom = ev.target.value;
+      updateStageScale();
+    });
+    document.getElementById("bgSelect").addEventListener("change", (ev) => {
+      state.bg = ev.target.value;
+      const c = document.getElementById("stageCanvas");
+      c.className = "stage-canvas-1920 bg-" + state.bg;
+    });
+    document.getElementById("safeAreaBtn").addEventListener("click", (ev) => {
+      state.showSafeArea = !state.showSafeArea;
+      ev.target.classList.toggle("btn-active", state.showSafeArea);
+      document.getElementById("safeGuides").classList.toggle("hidden", !state.showSafeArea);
+    });
+    document.getElementById("snapBtn").addEventListener("click", (ev) => {
+      state.snapEnabled = !state.snapEnabled;
+      ev.target.classList.toggle("btn-active", state.snapEnabled);
+    });
+    document.getElementById("interactModeBtn").addEventListener("click", (ev) => {
+      state.interactMode = !state.interactMode;
+      ev.target.classList.toggle("btn-active", state.interactMode);
+      renderInteractionHandles();
+    });
+
+    const codeEditor = document.getElementById("codeEditor");
+    let codeDeb = null;
+    const applyCodeNow = () => {
+      const raw = codeEditor.value;
+      const studioMeta = extractJsonScript(raw, "sm-template-studio");
+      if (state.docMode === "visual" && studioMeta && Array.isArray(studioMeta.slots)) {
+        state.project = studioMeta;
+      } else {
+        state.docMode = "external";
+        state.externalHtml = raw;
+        state.cssVars = parseCssVars(raw);
+      }
+      markDirty(true);
+      renderTopBadges();
+      renderLeftPanel();
+      renderInspector();
+      refreshPreview(true);
+    };
+    codeEditor.addEventListener("input", () => {
+      clearTimeout(codeDeb);
+      codeDeb = setTimeout(applyCodeNow, 380);
+    });
+    codeEditor.addEventListener("keydown", (ev) => {
+      if (ev.key === "Tab") {
+        ev.preventDefault();
+        const s = codeEditor.selectionStart;
+        const e = codeEditor.selectionEnd;
+        codeEditor.value = codeEditor.value.slice(0, s) + "  " + codeEditor.value.slice(e);
+        codeEditor.selectionStart = codeEditor.selectionEnd = s + 2;
+      }
+    });
+    document.getElementById("applyCodeBtn").addEventListener("click", applyCodeNow);
+
+    document.getElementById("newPresetBtn").addEventListener("click", () => {
+      const grid = document.getElementById("presetGrid");
+      grid.innerHTML = "";
+      PRESETS.forEach(p => {
+        grid.appendChild(el("button", { class: "preset-card", type: "button", onclick: () => loadPreset(p) }, [
+          el("strong", { text: p.title }),
+          el("span", { class: "muted", text: p.desc })
+        ]));
+      });
+      document.getElementById("presetModal").classList.remove("hidden");
+    });
+    document.getElementById("closePresetBtn").addEventListener("click", () => document.getElementById("presetModal").classList.add("hidden"));
+
+    document.getElementById("openFileBtn").addEventListener("click", () => document.getElementById("openFileInput").click());
+    document.getElementById("openFileInput").addEventListener("change", (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        loadHtmlDocument(String(rd.result || ""), { isBuiltin: false, templateId: "" });
+        showToast("Arquivo carregado: " + f.name);
+      };
+      rd.readAsText(f, "utf-8");
+      ev.target.value = "";
+    });
+
+    document.getElementById("exportHtmlBtn").addEventListener("click", exportHtmlFile);
+    document.getElementById("saveObsBtn").addEventListener("click", saveTemplateToObs);
+    document.getElementById("cloneBuiltinNowBtn").addEventListener("click", () => {
+      if (state.loadedTemplateId && state.obs.connected) duplicateTemplateInObs(state.loadedTemplateId);
+      else convertExternalToVisual();
+    });
+    document.getElementById("convertExternalBtn").addEventListener("click", convertExternalToVisual);
+
+    window.addEventListener("keydown", (ev) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
+        ev.preventDefault();
+        saveTemplateToObs();
+      } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z" && document.activeElement !== codeEditor) {
+        ev.preventDefault();
+        undo();
+      } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "y" && document.activeElement !== codeEditor) {
+        ev.preventDefault();
+        redo();
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 13. Init
+  // ---------------------------------------------------------------------------
+  function init() {
+    wireEvents();
+
+    try {
+      const savedHost = localStorage.getItem("sm_remote_host");
+      const savedPort = localStorage.getItem("sm_remote_port");
+      if (savedHost) document.getElementById("wsHostInput").value = savedHost;
+      if (savedPort) document.getElementById("wsPortInput").value = savedPort;
+    } catch {}
+
+    const params = new URLSearchParams(window.location.search);
+    const tplParam = params.get("template") || "";
+    const modeParam = params.get("mode") || "";
+
+    if (!tplParam && modeParam !== "new") {
+      try {
+        const draftRaw = localStorage.getItem("sm_studio_draft_v1");
+        if (draftRaw) {
+          const d = JSON.parse(draftRaw);
+          if (d && d.mode === "visual" && d.project && Array.isArray(d.project.slots)) {
+            state.docMode = "visual";
+            state.project = d.project;
+          } else if (d && d.mode === "external" && typeof d.html === "string" && d.html.length > 0) {
+            state.docMode = "external";
+            state.externalHtml = d.html;
+            state.cssVars = parseCssVars(d.html);
+          }
+        }
+      } catch {}
+    }
+
+    if (tplParam) {
+      state.obs.pendingOpenTemplateId = tplParam;
+      connectObs(true);
+    } else {
+      // Auto-attempt silent connection to OBS localhost if saved or default
+      try { connectObs(false); } catch {}
+    }
+
+    if (modeParam === "new") {
+      document.getElementById("newPresetBtn").click();
+    }
+
+    renderAll();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

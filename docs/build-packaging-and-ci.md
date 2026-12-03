@@ -35,7 +35,7 @@ powershell -ExecutionPolicy Bypass -File ".\build-windows.ps1" -Mode installer -
 | `sm-video-tests` | `tests/video-tests/video-tests.cpp` | Extensões, controles de reprodução, `sm_video_evaluate_trim`, round-trip JSON v1.1.0, export/import em arquivo, `sm_playlist_find_next_playable_index` |
 | `sm-browser-tests` | `tests/browser-tests/browser-tests.cpp` | Transparência, auto-resolução/manual, URL vs HTML local, reload, `sm_browser_build_js_event_json` e `dispatch_js_event`, parser `sm-template-manifest`, links bidirecionais e payload `streammedia:template` |
 | `sm-composition-tests` | `tests/composition-tests/composition-tests.cpp` | `FIT`/`COVER`/`STRETCH`, `FREEZE` vs `CLEAR`, plano de crossfade, `sm_audio_evaluate_fade_gain`, `sm_audio_compute_peak`, envelope de fade |
-| `sm-websocket-tests` | `tests/websocket-tests/websocket-tests.cpp` | 41 comandos WebSocket (incl. Templates/GC e `ListInstances`), isolamento multi-instância por UUID, campos v1.1.0 em `GetPlaylist`, `MediaCuePointReached` e `MediaError` |
+| `sm-websocket-tests` | `tests/websocket-tests/websocket-tests.cpp` | 45 comandos WebSocket (incl. Templates/GC, Template Studio global e `ListInstances`), isolamento multi-instância por UUID, campos v1.1.0 em `GetPlaylist`, `MediaCuePointReached` e `MediaError` |
 | `sm-dragdrop-tests` | `tests/dragdrop-tests/dragdrop-tests.cpp` | Filtro de extensões, matriz de modos, detecção de pré-visualização, persistência de `stream-media-config.json` |
 | `sm-automation-tests` | `tests/automation-tests/automation-tests.cpp` | 7 regras de segurança de `Stop Stream`, prioridade `Stop > Scene > Next`, limiar de `sm_automation_should_fire_cue` |
 

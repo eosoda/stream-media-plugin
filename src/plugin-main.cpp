@@ -10,6 +10,7 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,98 @@ sm::sm_drop_handler_t *g_drop_handler = nullptr;
 std::atomic<bool> g_frontend_shutting_down{false};
 std::atomic<bool> g_unload_started{false};
 std::vector<obs_hotkey_id> g_hotkey_ids;
+std::mutex g_template_store_mutex;
+
+void sm_queue_ui_refresh()
+{
+	if (g_unload_started || g_frontend_shutting_down)
+		return;
+	obs_queue_task(
+		OBS_TASK_UI,
+		[](void *) {
+			if (!g_unload_started && !g_frontend_shutting_down && g_drop_handler)
+				g_drop_handler->refresh_mode_from_config();
+		},
+		nullptr, false);
+}
+
+sm::sm_ws_template_store_hooks_t make_template_store_hooks()
+{
+	sm::sm_ws_template_store_hooks_t hooks;
+	hooks.list_all = []() {
+		std::lock_guard<std::mutex> lock(g_template_store_mutex);
+		return sm::sm_get_all_overlay_templates();
+	};
+	hooks.read_source = [](const std::string &id, std::string *out_html, sm::sm_overlay_template_def_t *out_def,
+			       std::string *out_err) {
+		std::lock_guard<std::mutex> lock(g_template_store_mutex);
+		const auto reg = sm::sm_get_all_overlay_templates();
+		return sm::sm_template_read_source_html(reg, id, out_html, out_def, out_err);
+	};
+	hooks.save_custom = [](const std::string &target_id, const std::string &html, bool overwrite,
+			       int *out_reloaded) {
+		sm::sm_template_save_result_t res;
+		{
+			std::lock_guard<std::mutex> lock(g_template_store_mutex);
+			const std::string builtins_dir = sm::sm_get_builtin_templates_dir_utf8();
+			const std::string user_dir = sm::sm_get_user_templates_dir_utf8();
+			const auto builtins = sm::sm_template_discover_builtins(builtins_dir);
+			sm::sm_global_config_t cfg = sm::sm_global_config_get();
+			res = sm::sm_template_save_custom_html(user_dir, builtins_dir, builtins,
+								&cfg.overlay_templates, target_id, html, overwrite);
+			if (res.ok) {
+				sm::sm_global_config_set(cfg);
+				sm::sm_global_config_save_default();
+			}
+		}
+		if (res.ok) {
+			int reloaded = sm::sm_reload_sources_using_template(res.def.id);
+			reloaded += sm::sm_overlay_reload_all_using_template(res.def.id);
+			if (out_reloaded)
+				*out_reloaded = reloaded;
+			sm_queue_ui_refresh();
+		}
+		return res;
+	};
+	hooks.duplicate_custom = [](const std::string &src_id, const std::string &new_id, const std::string &new_name) {
+		sm::sm_template_save_result_t res;
+		{
+			std::lock_guard<std::mutex> lock(g_template_store_mutex);
+			const std::string builtins_dir = sm::sm_get_builtin_templates_dir_utf8();
+			const std::string user_dir = sm::sm_get_user_templates_dir_utf8();
+			const auto builtins = sm::sm_template_discover_builtins(builtins_dir);
+			sm::sm_global_config_t cfg = sm::sm_global_config_get();
+			res = sm::sm_template_duplicate_to_custom(user_dir, builtins_dir, builtins,
+								   &cfg.overlay_templates, src_id, new_id, new_name);
+			if (res.ok) {
+				sm::sm_global_config_set(cfg);
+				sm::sm_global_config_save_default();
+			}
+		}
+		if (res.ok)
+			sm_queue_ui_refresh();
+		return res;
+	};
+	hooks.delete_custom = [](const std::string &id, bool delete_file, bool *out_deleted_file,
+				 std::string *out_err) {
+		bool ok = false;
+		{
+			std::lock_guard<std::mutex> lock(g_template_store_mutex);
+			const std::string user_dir = sm::sm_get_user_templates_dir_utf8();
+			sm::sm_global_config_t cfg = sm::sm_global_config_get();
+			ok = sm::sm_template_delete_custom(user_dir, &cfg.overlay_templates, id, delete_file,
+							   out_deleted_file, out_err);
+			if (ok) {
+				sm::sm_global_config_set(cfg);
+				sm::sm_global_config_save_default();
+			}
+		}
+		if (ok)
+			sm_queue_ui_refresh();
+		return ok;
+	};
+	return hooks;
+}
 
 enum sm_hotkey_action_t : intptr_t {
 	SM_HK_PLAY_PAUSE = -1,
@@ -276,6 +369,7 @@ bool obs_module_load(void)
 	g_drop_handler = new sm::sm_drop_handler_t();
 	sm::sm_refresh_drop_ui_callback_set(&sm_refresh_drop_ui);
 	sm::sm_overlay_refresh_ui_callback_set(&sm_refresh_drop_ui);
+	sm::sm_websocket_router_t::instance().set_template_store_hooks(make_template_store_hooks());
 
 	obs_frontend_add_event_callback(sm_frontend_event_cb, nullptr);
 
@@ -299,6 +393,7 @@ void obs_module_unload(void)
 	g_unload_started = true;
 
 	sm_unregister_hotkeys();
+	sm::sm_websocket_router_t::instance().set_template_store_hooks({});
 	sm::sm_websocket_api_unregister();
 	sm::sm_refresh_drop_ui_callback_set(nullptr);
 	sm::sm_overlay_refresh_ui_callback_set(nullptr);

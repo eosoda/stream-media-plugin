@@ -23,7 +23,7 @@ stream-media-plugin/
 │   ├── compositor/compositor.{h,cpp}   # Renderização combinada (FIT / COVER / STRETCH)
 │   ├── audio/audio-manager.{h,cpp}     # Mixagem de áudio sem duplicação e mute padrão do browser
 │   ├── canvas/canvas-manager.{h,cpp}   # Sincronização automática com `base_width` × `base_height`
-│   ├── websocket/websocket-api.{h,cpp} # Vendor `stream_media` no OBS WebSocket 5.x (41 cmds)
+│   ├── websocket/websocket-api.{h,cpp} # Vendor `stream_media` no OBS WebSocket 5.x (45 cmds)
 │   ├── automation/stream-automation.{h,cpp} # Encerramento seguro da transmissão ao término
 │   ├── dragdrop/drop-handler.{h,cpp}   # Interceptação Qt na pré-visualização + ponte Dock
 │   ├── ui/                             # Dock Compact Pro, Cards expansíveis, Modais e Gerenciador GC
@@ -34,7 +34,8 @@ stream-media-plugin/
 ├── data/
 │   ├── locale/                         # Traduções (`pt-BR.ini`, `en-US.ini`)
 │   ├── templates/                      # Templates HTML/JS do Browser Layer
-│   └── remote/                         # Painel Web Remoto autocontido (`index.html`)
+│   ├── remote/                         # Painel Web Remoto autocontido (`index.html`)
+│   └── studio/                         # StreamMedia Template Studio web autocontido (`index.html`)
 └── tests/                              # Suítes de testes unitários via CTest (`6/6`)
 ```
 
@@ -82,7 +83,7 @@ Envie requisições `CallVendorRequest` com `"vendorName": "stream_media"` e ide
 - `ReloadOverlay`
 - `GetOverlayStatus`
 
-### Comandos de Automação, Lista da Cena, Blocos, Templates/GC, Descoberta e Estado (41 comandos no total)
+### Comandos de Automação, Lista da Cena, Blocos, Templates/GC, Descoberta e Estado (45 comandos no total)
 - `SetStopStreamOnVideoEnd` (`{"uuid": "...", "enabled": true}`)
 - `ListInstances` (descoberta de todas as fontes `StreamMedia` com `uuid`, `obsUuid` e `sourceName`)
 - `GetStreamMediaState`
@@ -96,7 +97,7 @@ Envie requisições `CallVendorRequest` com `"vendorName": "stream_media"` e ide
 - `SetItemPlayed` / `ResetPlayed` / `SetItemColor` / `SetItemNote`
 - `ReorderItem` / `SetNextItem` / `SetItemSpeed` / `SetItemTransition`
 - `PlayBlock` / `PlayBlockToProgram` / `DuplicateItem`
-- `GetOverlayTemplates` / `GetItemTemplateState` / `ActivateTemplateEntry` / `SetTemplateLinksEnabled` / `ClearTemplateOverlay` / `UpsertTemplateEntry` / `DeleteTemplateEntry`
+- `GetOverlayTemplates` / `GetOverlayTemplateSource` / `SaveOverlayTemplate` / `DuplicateOverlayTemplate` / `DeleteOverlayTemplate` / `GetItemTemplateState` / `ActivateTemplateEntry` / `SetTemplateLinksEnabled` / `ClearTemplateOverlay` / `UpsertTemplateEntry` / `DeleteTemplateEntry`
 
 ### Eventos Emitidos
 - `MediaStateChanged`
@@ -127,6 +128,7 @@ C:\ProgramData\obs-studio\plugins\stream-media-plugin\
 └── data\
     ├── locale\
     ├── remote\
+    ├── studio\
     └── templates\
 ```
 > **Observação:** se você estiver migrando manualmente de uma versão anterior no OBS 33+, remova a subpasta antiga `bin\` dentro de `C:\ProgramData\obs-studio\plugins\stream-media-plugin\` para eliminar o aviso *Legacy* no Plugin Manager.
@@ -191,7 +193,7 @@ Para instalar manualmente a partir do build local no OBS Studio 33+ sem modifica
 - [`AGENTS.md`](AGENTS.md) (e [`CLAUDE.md`](CLAUDE.md)) — Guia de entrada, invariantes obrigatórias e comandos de verificação para agentes de codificação (Claude Code, Codex, Antigravity, Cursor, etc.).
 - [`docs/architecture.md`](docs/architecture.md) — Arquitetura dos 9 módulos, double-buffering, pré-carregamento, shader GPU, áudio, modelo de threads e Modo Estúdio.
 - [`docs/standards.md`](docs/standards.md) — Padrões de nomenclatura, armadilhas de `libobs`/Qt6/`Yami`, regras `/WX` e checklist de revisão.
-- [`docs/api-and-integrations.md`](docs/api-and-integrations.md) — Referência completa da WebSocket API 5.x (41 comandos), eventos JavaScript no Browser Layer, 17 Hotkeys nativas e schemas JSON.
+- [`docs/api-and-integrations.md`](docs/api-and-integrations.md) — Referência completa da WebSocket API 5.x (45 comandos), eventos JavaScript no Browser Layer, 17 Hotkeys nativas e schemas JSON.
 - [`docs/overlay-templates.md`](docs/overlay-templates.md) — Especificação completa de Templates de Overlay (GC / Lower Thirds), schema `sm-template-manifest`, evento `streammedia:template` e guia de criação/clonagem offline.
 - [`docs/build-packaging-and-ci.md`](docs/build-packaging-and-ci.md) — Build local, suítes CTest, instalador/atualizador Inno Setup 6, pacote `.zip` OBS 33+, assinatura Authenticode e GitHub Actions CI.
-- [`docs/changelog.md`](docs/changelog.md) — Histórico completo de funcionalidades e correções (`v1.0.0` → `v1.4.8`).
+- [`docs/changelog.md`](docs/changelog.md) — Histórico completo de funcionalidades e correções (`v1.0.0` → `v1.6.0`).

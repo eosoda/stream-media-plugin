@@ -7,6 +7,7 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #include "browser/browser-layer.h"
 #include "canvas/canvas-manager.h"
+#include "overlay/overlay-template.h"
 #include "settings/settings.h"
 #include "video/video-engine.h"
 
@@ -261,8 +262,33 @@ struct sm_ws_response_t {
 	bool playlist_loop = false;
 	bool has_overlay_templates = false;
 	std::vector<sm_overlay_template_def_t> overlay_templates;
+	bool has_template_def = false;
+	sm_overlay_template_def_t template_def;
+	bool has_template_html = false;
+	std::string template_html;
+	std::string template_id;
+	bool template_is_builtin = false;
+	bool template_created = false;
+	bool template_cloned_from_builtin = false;
+	bool template_deleted_file = false;
+	int reloaded_sources = 0;
 	bool has_raw_json = false;
 	std::string raw_json;
+};
+
+struct sm_ws_template_store_hooks_t {
+	std::function<std::vector<sm_overlay_template_def_t>()> list_all;
+	std::function<bool(const std::string &id, std::string *out_html, sm_overlay_template_def_t *out_def,
+			   std::string *out_err)>
+		read_source;
+	std::function<sm_template_save_result_t(const std::string &target_id, const std::string &html, bool overwrite,
+						int *out_reloaded)>
+		save_custom;
+	std::function<sm_template_save_result_t(const std::string &src_id, const std::string &new_id,
+						const std::string &new_name)>
+		duplicate_custom;
+	std::function<bool(const std::string &id, bool delete_file, bool *out_deleted_file, std::string *out_err)>
+		delete_custom;
 };
 
 struct sm_ws_event_t {
@@ -286,6 +312,7 @@ public:
 
 	void emit_event(const sm_ws_event_t &evt);
 	void set_event_sink(std::function<void(const sm_ws_event_t &)> sink);
+	void set_template_store_hooks(sm_ws_template_store_hooks_t hooks);
 
 	static const std::vector<std::string> &supported_commands();
 
@@ -296,6 +323,8 @@ private:
 	std::unordered_map<std::string, sm_ws_target_t *> instances_;
 	mutable std::mutex sink_mutex_;
 	std::function<void(const sm_ws_event_t &)> event_sink_;
+	mutable std::mutex template_hooks_mutex_;
+	sm_ws_template_store_hooks_t template_hooks_;
 };
 
 // OBS WebSocket 5.x lifecycle hooks
@@ -314,5 +343,6 @@ void sm_websocket_emit_template_state(const std::string &uuid, const std::string
 				      const std::string &item_id, const std::string &template_id, uint64_t revision);
 void sm_websocket_emit_playlist_changed(const std::string &uuid, const std::string &source_name, size_t item_count,
 					uint64_t revision);
+void sm_websocket_emit_templates_changed(const std::string &template_id, const std::string &action, size_t total_count);
 
 } // namespace sm

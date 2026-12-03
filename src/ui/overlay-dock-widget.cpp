@@ -170,11 +170,17 @@ sm_overlay_dock_widget_t::sm_overlay_dock_widget_t(QWidget *parent) : QWidget(pa
 	templates_btn_->setFocusPolicy(Qt::NoFocus);
 	templates_btn_->setCursor(Qt::PointingHandCursor);
 
+	studio_btn_ = new QPushButton(sm_ovl_tr("OverlayDockStudioBtn"), this);
+	studio_btn_->setFixedHeight(24);
+	studio_btn_->setFocusPolicy(Qt::NoFocus);
+	studio_btn_->setCursor(Qt::PointingHandCursor);
+
 	top_bar->addWidget(scope_scene_btn_);
 	top_bar->addWidget(scope_all_btn_);
 	top_bar->addStretch(1);
 	top_bar->addWidget(new_overlay_btn_);
 	top_bar->addWidget(templates_btn_);
+	top_bar->addWidget(studio_btn_);
 	root->addLayout(top_bar);
 
 	scroll_area_ = new QScrollArea(this);
@@ -227,6 +233,19 @@ sm_overlay_dock_widget_t::sm_overlay_dock_widget_t(QWidget *parent) : QWidget(pa
 		last_render_sig_.clear();
 		rebuild_cards();
 	});
+	QObject::connect(studio_btn_, &QPushButton::clicked, [this]() {
+		std::string tpl_id;
+		auto list = sm_overlay_list_sources(scope_scene_only_);
+		if (list.empty() && scope_scene_only_)
+			list = sm_overlay_list_sources(false);
+		for (const auto &s : list) {
+			if (s.overlay_mode == sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE && !s.template_id.empty()) {
+				tpl_id = s.template_id;
+				break;
+			}
+		}
+		sm_open_template_studio(this, tpl_id, tpl_id.empty());
+	});
 
 	refresh_theme();
 	rebuild_cards();
@@ -267,6 +286,8 @@ void sm_overlay_dock_widget_t::refresh_theme()
 		scope_all_btn_->setStyleSheet(pill_style);
 	if (templates_btn_)
 		templates_btn_->setStyleSheet(pill_style);
+	if (studio_btn_)
+		studio_btn_->setStyleSheet(pill_style);
 	if (new_overlay_btn_) {
 		new_overlay_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; color: #ffffff; "

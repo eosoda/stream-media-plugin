@@ -474,6 +474,38 @@ void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, 
 				req.has_tertiary_string_arg = true;
 				req.tertiary_string_arg = eid;
 			}
+		} else if (req.command == "GetOverlayTemplateSource") {
+			if (const char *tid = obs_data_get_string(request_data, "templateId"); tid && tid[0])
+				req.string_arg = tid;
+			else if (const char *id2 = obs_data_get_string(request_data, "id"); id2 && id2[0])
+				req.string_arg = id2;
+		} else if (req.command == "SaveOverlayTemplate") {
+			if (const char *tid = obs_data_get_string(request_data, "templateId"); tid && tid[0])
+				req.string_arg = tid;
+			if (const char *html = obs_data_get_string(request_data, "html")) {
+				req.has_secondary_string_arg = true;
+				req.secondary_string_arg = html;
+			}
+			req.has_bool_arg = obs_data_has_user_value(request_data, "overwrite");
+			req.bool_arg = req.has_bool_arg ? obs_data_get_bool(request_data, "overwrite") : true;
+		} else if (req.command == "DuplicateOverlayTemplate") {
+			if (const char *sid = obs_data_get_string(request_data, "sourceTemplateId"); sid && sid[0])
+				req.string_arg = sid;
+			else if (const char *tid = obs_data_get_string(request_data, "templateId"); tid && tid[0])
+				req.string_arg = tid;
+			if (const char *nid = obs_data_get_string(request_data, "newId"); nid && nid[0]) {
+				req.has_secondary_string_arg = true;
+				req.secondary_string_arg = nid;
+			}
+			if (const char *nn = obs_data_get_string(request_data, "newName"); nn && nn[0]) {
+				req.has_tertiary_string_arg = true;
+				req.tertiary_string_arg = nn;
+			}
+		} else if (req.command == "DeleteOverlayTemplate") {
+			if (const char *tid = obs_data_get_string(request_data, "templateId"); tid && tid[0])
+				req.string_arg = tid;
+			req.has_bool_arg = obs_data_has_user_value(request_data, "deleteFile");
+			req.bool_arg = req.has_bool_arg ? obs_data_get_bool(request_data, "deleteFile") : true;
 		}
 	}
 
@@ -538,6 +570,27 @@ void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, 
 			obs_data_release(parsed);
 		}
 	}
+	if (!res.template_id.empty())
+		obs_data_set_string(response_data, "templateId", res.template_id.c_str());
+	if (res.has_template_def || res.has_template_html)
+		obs_data_set_bool(response_data, "isBuiltin", res.template_is_builtin);
+	if (res.command == "SaveOverlayTemplate" || res.command == "DuplicateOverlayTemplate") {
+		obs_data_set_bool(response_data, "created", res.template_created);
+		obs_data_set_bool(response_data, "clonedFromBuiltin", res.template_cloned_from_builtin);
+		obs_data_set_int(response_data, "reloadedSources", res.reloaded_sources);
+	}
+	if (res.command == "DeleteOverlayTemplate")
+		obs_data_set_bool(response_data, "deletedFile", res.template_deleted_file);
+	if (res.has_template_def) {
+		const std::string def_json = sm_template_def_to_json(res.template_def);
+		obs_data_t *parsed = obs_data_create_from_json(def_json.c_str());
+		if (parsed) {
+			obs_data_set_obj(response_data, "template", parsed);
+			obs_data_release(parsed);
+		}
+	}
+	if (res.has_template_html)
+		obs_data_set_string(response_data, "html", res.template_html.c_str());
 	if (res.has_raw_json && !res.raw_json.empty()) {
 		obs_data_t *parsed = obs_data_create_from_json(res.raw_json.c_str());
 		if (parsed) {
@@ -646,6 +699,10 @@ const std::vector<std::string> &sm_websocket_router_t::supported_commands()
 		"PlayBlockToProgram",
 		"DuplicateItem",
 		"GetOverlayTemplates",
+		"GetOverlayTemplateSource",
+		"SaveOverlayTemplate",
+		"DuplicateOverlayTemplate",
+		"DeleteOverlayTemplate",
 		"GetItemTemplateState",
 		"ActivateTemplateEntry",
 		"SetTemplateLinksEnabled",
@@ -712,6 +769,113 @@ sm_ws_response_t sm_websocket_router_t::dispatch(const sm_ws_request_t &req)
 {
 	sm_ws_response_t res;
 	res.command = req.command;
+
+	sm_ws_template_store_hooks_t hooks;
+	{
+		std::lock_guard<std::mutex> hlock(template_hooks_mutex_);
+		hooks = template_hooks_;
+	}
+
+	if (req.command == "GetOverlayTemplates" && hooks.list_all) {
+		res.ok = true;
+		res.has_overlay_templates = true;
+		res.overlay_templates = hooks.list_all();
+		return res;
+	}
+	if (req.command == "GetOverlayTemplateSource") {
+		if (!hooks.read_source) {
+			res.error = "Leitura de código de template indisponível.";
+			return res;
+		}
+		std::string html;
+		sm_overlay_template_def_t def;
+		std::string err;
+		if (!hooks.read_source(req.string_arg, &html, &def, &err)) {
+			res.error = err.empty() ? "Template não encontrado." : err;
+			return res;
+		}
+		res.ok = true;
+		res.template_id = def.id;
+		res.template_is_builtin = def.is_builtin;
+		res.has_template_def = true;
+		res.template_def = std::move(def);
+		res.has_template_html = true;
+		res.template_html = std::move(html);
+		return res;
+	}
+	if (req.command == "SaveOverlayTemplate") {
+		if (!hooks.save_custom) {
+			res.error = "Gravação de template indisponível.";
+			return res;
+		}
+		const bool overwrite = req.has_bool_arg ? req.bool_arg : true;
+		int reloaded = 0;
+		const sm_template_save_result_t save_res =
+			hooks.save_custom(req.string_arg, req.secondary_string_arg, overwrite, &reloaded);
+		if (!save_res.ok) {
+			res.error = save_res.error.empty() ? "Falha ao salvar template." : save_res.error;
+			return res;
+		}
+		res.ok = true;
+		res.template_id = save_res.def.id;
+		res.template_is_builtin = false;
+		res.template_created = save_res.created;
+		res.template_cloned_from_builtin = save_res.cloned_from_builtin;
+		res.reloaded_sources = reloaded;
+		res.has_template_def = true;
+		res.template_def = save_res.def;
+		const size_t total = hooks.list_all ? hooks.list_all().size() : 0;
+		sm_websocket_emit_templates_changed(res.template_id, "saved", total);
+		return res;
+	}
+	if (req.command == "DuplicateOverlayTemplate") {
+		if (!hooks.duplicate_custom) {
+			res.error = "Duplicação de template indisponível.";
+			return res;
+		}
+		const sm_template_save_result_t dup_res =
+			hooks.duplicate_custom(req.string_arg, req.secondary_string_arg, req.tertiary_string_arg);
+		if (!dup_res.ok) {
+			res.error = dup_res.error.empty() ? "Falha ao duplicar template." : dup_res.error;
+			return res;
+		}
+		res.ok = true;
+		res.template_id = dup_res.def.id;
+		res.template_is_builtin = false;
+		res.template_created = true;
+		res.template_cloned_from_builtin = dup_res.cloned_from_builtin;
+		res.has_template_def = true;
+		res.template_def = dup_res.def;
+		if (hooks.read_source) {
+			std::string html;
+			if (hooks.read_source(dup_res.def.id, &html, nullptr, nullptr)) {
+				res.has_template_html = true;
+				res.template_html = std::move(html);
+			}
+		}
+		const size_t total = hooks.list_all ? hooks.list_all().size() : 0;
+		sm_websocket_emit_templates_changed(res.template_id, "duplicated", total);
+		return res;
+	}
+	if (req.command == "DeleteOverlayTemplate") {
+		if (!hooks.delete_custom) {
+			res.error = "Exclusão de template indisponível.";
+			return res;
+		}
+		const bool delete_file = req.has_bool_arg ? req.bool_arg : true;
+		bool deleted_file = false;
+		std::string err;
+		if (!hooks.delete_custom(req.string_arg, delete_file, &deleted_file, &err)) {
+			res.error = err.empty() ? "Não foi possível remover o template." : err;
+			return res;
+		}
+		res.ok = true;
+		res.template_id = req.string_arg;
+		res.template_deleted_file = deleted_file;
+		const size_t total = hooks.list_all ? hooks.list_all().size() : 0;
+		sm_websocket_emit_templates_changed(res.template_id, "deleted", total);
+		return res;
+	}
 
 	// Hold shared lock across target invocation so unregister_instance() waits for in-flight requests to drain
 	std::shared_lock<std::shared_mutex> lock(instances_mutex_);
@@ -946,6 +1110,12 @@ void sm_websocket_router_t::set_event_sink(std::function<void(const sm_ws_event_
 	event_sink_ = std::move(sink);
 }
 
+void sm_websocket_router_t::set_template_store_hooks(sm_ws_template_store_hooks_t hooks)
+{
+	std::lock_guard<std::mutex> lock(template_hooks_mutex_);
+	template_hooks_ = std::move(hooks);
+}
+
 bool sm_websocket_api_register()
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
@@ -1074,6 +1244,18 @@ void sm_websocket_emit_playlist_changed(const std::string &uuid, const std::stri
 	evt.source_name = source_name;
 	evt.state = std::to_string(item_count);
 	evt.message = std::to_string(revision);
+	evt.bool_value = true;
+	sm_websocket_router_t::instance().emit_event(evt);
+}
+
+void sm_websocket_emit_templates_changed(const std::string &template_id, const std::string &action, size_t total_count)
+{
+	sm_ws_event_t evt;
+	evt.event_name = "OverlayTemplatesChanged";
+	evt.uuid = template_id;
+	evt.source_name = std::to_string(total_count);
+	evt.state = action;
+	evt.message = template_id;
 	evt.bool_value = true;
 	sm_websocket_router_t::instance().emit_event(evt);
 }

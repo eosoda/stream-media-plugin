@@ -2,6 +2,27 @@
   StreamMedia Engine — Histórico de Versões (Changelog)
 ====================================================================
 
+[v1.6.0] — StreamMedia Template Studio (Web), API Global & Monitoramento
+--------------------------------------------------------------------
+* StreamMedia Template Studio (Web — data/studio/index.html):
+  - Nova página web offline-first (zero CDN) para criar e editar
+    templates de overlay (Lower Thirds, GCs, Placares, Tickers, Créditos).
+  - Editor Visual 1920x1080 com arraste/redimensionamento, Safe Area
+    (5%/10%), snap 8px, 6 Presets Broadcast e logos em Data URI.
+  - Edição de templates nativos (clone seguro preservando chaves) e de
+    HTMLs externos (Manifesto, Variáveis CSS :root e Código HTML/CSS/JS).
+  - Simulador de slots/vínculos/opções e eventos de vídeo, além de
+    Validador automático do contrato StreamMedia.
+* Integração WebSocket Global & Hot-Reload no OBS:
+  - Novos comandos WebSocket (GetOverlayTemplateSource,
+    SaveOverlayTemplate, DuplicateOverlayTemplate, DeleteOverlayTemplate)
+    com salvamento direto no OBS e hot-reload das fontes ativas.
+  - Atalhos na Dock principal, Overlay Dock, Gerenciador de Templates
+    e Painel Web Remoto.
+* Correção de Áudio:
+  - Preservado o monitoramento de áudio configurado nas Propriedades de
+    Áudio Avançadas do OBS ao enviar ou trocar vídeos no Program.
+
 [v1.5.0] — StreamMedia Overlay, 4 Novos Templates, Audio Mixer & UI High-DPI
 --------------------------------------------------------------------
 * Nova Fonte "StreamMedia Overlay" & Dock Dedicada "StreamMedia Overlays":

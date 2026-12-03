@@ -4,6 +4,19 @@ Registro consolidado de todas as entregas e correções realizadas no projeto `s
 
 ---
 
+## [1.6.0] — StreamMedia Template Studio (Web), WebSocket Global de Templates & Correção de Monitoramento de Áudio
+
+- **Template Studio (Web — `data/studio/index.html`)**:
+  - Editor web offline-first híbrido: Canvas Visual `1920 × 1080` com arraste/redimensionamento/Safe Area/snap, 6 Presets Broadcast, Editor de Manifesto, Variáveis CSS (`:root`), Editor de Código HTML/CSS/JS, logos em Data URI, Simulador completo (`template`/`state`/`time`/`cue`) e Validador de Contrato.
+  - Edição de templates existentes com proteção de nativos (clone automático preservando chaves de slots) e conversão de HTMLs externos para Preset Visual.
+- **WebSocket 5.x Global & Hot-Reload (`45` comandos)**:
+  - Novos comandos `GetOverlayTemplateSource`, `SaveOverlayTemplate`, `DuplicateOverlayTemplate` e `DeleteOverlayTemplate`, `GetOverlayTemplates` global, evento `OverlayTemplatesChanged`, store sandboxed (`sm_template_save_custom_html`) e hot-reload automático nas fontes ativas.
+- **Atalhos & Áudio**:
+  - Abertura direta pela Dock principal, `Overlay Dock`, Gerenciador de Templates e Web Remote.
+  - Preservação do monitoramento nativo de áudio (`obs_source_get_monitoring_type`) ao enviar ou alternar vídeos no Program.
+
+---
+
 ## [1.5.0] — StreamMedia Overlay, 4 Novos Templates, Audio Mixer Lock-Free & Padronização High-DPI
 
 - **Overlays & Templates**:

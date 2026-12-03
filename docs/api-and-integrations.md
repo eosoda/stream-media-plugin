@@ -46,7 +46,11 @@ Referência completa de integrações externas do **StreamMedia Engine** (`strea
 | **Blocos / Ocorrências** | `PlayBlock` | `uuid`, `blockId` | Inicia o bloco/intervalo especificado na cena da fonte (Prévia) |
 | **Blocos / Ocorrências** | `PlayBlockToProgram` | `uuid`, `blockId` | Inicia o bloco/intervalo especificado e transiciona a cena da fonte para o Program |
 | **Blocos / Ocorrências** | `DuplicateItem` | `uuid`, `itemId` | Duplica a ocorrência com novo UUID e estado limpo (`played = false`), preservando dados de GC |
-| **Templates / GC** | `GetOverlayTemplates` | `uuid` | Lista templates nativos e cadastrados com schemas de slots, subcampos e opções visuais |
+| **Templates / GC** | `GetOverlayTemplates` | *(nenhum)* ou `uuid` | Lista templates nativos e cadastrados (`isBuiltin`, `slots`, `options`, comportamento padrão) mesmo sem fonte na cena |
+| **Template Studio** | `GetOverlayTemplateSource` | `templateId` | Retorna o código `.html` completo e o manifesto de um template registrado pelo `templateId` |
+| **Template Studio** | `SaveOverlayTemplate` | `templateId` (opcional), `html`, `overwrite` (opcional) | Salva um template customizado na pasta gerenciada (clonando automaticamente se `templateId` for nativo) e faz hot-reload das fontes ativas |
+| **Template Studio** | `DuplicateOverlayTemplate` | `sourceTemplateId`, `newId` (opcional), `newName` (opcional) | Clona um template nativo ou customizado preservando chaves de `slots`/`subfields` |
+| **Template Studio** | `DeleteOverlayTemplate` | `templateId`, `deleteFile` (opcional) | Remove um template customizado do registro (e o arquivo físico se residir na pasta gerenciada) |
 | **Templates / GC** | `GetItemTemplateState` | `uuid`, `itemId` (opcional) | Retorna template efetivo, slots, registros, estados ativo/visível e `linksEnabled` (do item ou do ativo/cena) |
 | **Templates / GC** | `ActivateTemplateEntry` | `uuid`, `itemId` (opcional), `slotKey`, `entryId`, `respectLinks` (opcional), `toggleOff` (opcional) | Ativa/alterna um registro no slot (com links bidirecionais se ativos); pré-arma se o item não estiver no ar |
 | **Templates / GC** | `SetTemplateLinksEnabled` | `uuid`, `itemId` (opcional), `enabled` (`bool`) | Ativa ou desativa a propagação de vínculos (`🔗 Links`) ao vivo |
@@ -62,6 +66,7 @@ Referência completa de integrações externas do **StreamMedia Engine** (`strea
 | `MediaStateChanged` | `uuid`, `sourceName`, `state`, `filePath` | Transição de estado de mídia (`PLAYING`, `PAUSED`, `STOPPED`, `ENDED`, `ERROR`) |
 | `OverlayStateChanged` | `uuid`, `sourceName`, `visible`, `url` | Mudança de visibilidade, URL ou recarregamento do Browser Layer |
 | `TemplateStateChanged` | `uuid`, `sourceName`, `state` (`itemId`), `message` (`templateId\|revision`) | Alteração ao vivo de qualquer slot, vínculo ou opção do Template de Overlay |
+| `OverlayTemplatesChanged` | `uuid` (`templateId`), `state` (`saved`/`duplicated`/`deleted`), `sourceName` (`totalCount`) | Criação, edição, clonagem ou exclusão de um template na biblioteca global |
 | `PlaylistChanged` | `uuid`, `sourceName`, `state` (`itemCount`), `message` (`revision`) | Qualquer adição, importação, Watch Folder, edição, reordenação ou remoção na playlist |
 | `AutomationTriggered` | `uuid`, `sourceName`, `state: "STOP_STREAM_REQUESTED"` | Encerramento automático da transmissão disparado com segurança |
 | `MediaCuePointReached` | `uuid`, `sourceName`, `state` (`itemId`), `message` (`remainingMs`) | Disparo único quando tempo restante atinge `cue_remaining_ms` |

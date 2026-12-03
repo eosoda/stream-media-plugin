@@ -30,6 +30,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QSpinBox>
 #include <QSplitter>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QVBoxLayout>
 
 #include <obs-module.h>
@@ -1262,6 +1263,29 @@ sm_template_data_t sm_template_data_editor_widget_t::collect_data() const
 // Global Overlay Template Manager Dialog
 // ============================================================================
 
+bool sm_open_template_studio(QWidget *parent, const std::string &template_id, bool create_new)
+{
+	char *resolved = obs_module_file("studio/index.html");
+	if (resolved) {
+		const QString path = QString::fromUtf8(resolved);
+		bfree(resolved);
+		if (QFileInfo::exists(path)) {
+			QUrl url = QUrl::fromLocalFile(path);
+			QUrlQuery query;
+			if (!template_id.empty())
+				query.addQueryItem("template", QString::fromUtf8(template_id.c_str()));
+			else if (create_new)
+				query.addQueryItem("mode", "new");
+			if (!query.isEmpty())
+				url.setQuery(query);
+			QDesktopServices::openUrl(url);
+			return true;
+		}
+	}
+	sm_silent_notice(parent, sm_tr("DockMenuOpenTemplateStudio"), sm_tr("TemplateStudioNotFoundMsg"));
+	return false;
+}
+
 sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : QDialog(parent)
 {
 	setWindowTitle(sm_tr("OverlayTemplatesMgrTitle"));
@@ -1301,6 +1325,13 @@ sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : 
 	left_btns_2->addWidget(preview_btn_);
 	left_btns_2->addWidget(remove_btn_);
 	left_v->addLayout(left_btns_2);
+
+	auto *left_btns_3 = new QHBoxLayout();
+	create_studio_btn_ = new QPushButton(sm_tr("OverlayTemplatesCreateStudioBtn"), left);
+	edit_studio_btn_ = new QPushButton(sm_tr("OverlayTemplatesEditStudioBtn"), left);
+	left_btns_3->addWidget(create_studio_btn_);
+	left_btns_3->addWidget(edit_studio_btn_);
+	left_v->addLayout(left_btns_3);
 
 	// Right pane: details & slot schema editor
 	auto *right = new QWidget(split);
@@ -1367,6 +1398,12 @@ sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : 
 	QObject::connect(reload_manifest_btn_, &QPushButton::clicked, [this]() { reload_selected_manifest(); });
 	QObject::connect(preview_btn_, &QPushButton::clicked, [this]() { open_selected_preview(); });
 	QObject::connect(remove_btn_, &QPushButton::clicked, [this]() { remove_selected_template(); });
+	QObject::connect(create_studio_btn_, &QPushButton::clicked,
+			 [this]() { sm_open_template_studio(this, "", true); });
+	QObject::connect(edit_studio_btn_, &QPushButton::clicked, [this]() {
+		if (!editing_def_.id.empty())
+			sm_open_template_studio(this, editing_def_.id, false);
+	});
 	QObject::connect(browse_path_btn_, &QPushButton::clicked, [this]() {
 		const QString chosen = QFileDialog::getOpenFileName(this, sm_tr("BrowserLocalFile"), path_edit_->text(),
 								    sm_tr("BrowserLocalFileFilter"));
@@ -1418,6 +1455,7 @@ void sm_overlay_templates_dialog_t::load_selected_into_editor()
 	clone_btn_->setEnabled(valid);
 	reload_manifest_btn_->setEnabled(valid);
 	preview_btn_->setEnabled(valid);
+	edit_studio_btn_->setEnabled(valid);
 
 	if (!valid) {
 		selected_id_.clear();

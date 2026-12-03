@@ -6,6 +6,25 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ---
 
+## [1.6.0] — 2026-12-02
+
+### Adicionado & Melhorado
+- **StreamMedia Template Studio (Web — `data/studio/index.html`)**:
+  - Aplicação web standalone offline-first (zero CDN externo) para criação e edição de templates de overlay (GC / Lower Thirds / Placares / Tickers / Créditos).
+  - **Edição Híbrida**: Editor Visual em palco `1920 × 1080` com arraste/redimensionamento de slots, guias de Safe Area (`5%` / `10%`) e snap de `8 px`, 6 Presets Broadcast prontos, Editor Visual de Manifesto (`sm-template-manifest`), painel automático de Variáveis CSS (`:root`), Editor de Código HTML/CSS/JS e Preview ao vivo.
+  - **Edição Segura de Templates Existentes**: templates criados no Studio restauram o projeto visual completo via `sm-template-studio`; templates nativos são protegidos (clonados automaticamente ao salvar preservando chaves de `slots`/`subfields`); HTMLs feitos à mão permitem edição via Manifesto, `:root`, Código ou conversão para Preset Visual.
+  - **Simulador & Validador Broadcast**: simulador de slots, vínculos, cross-swap, opções e eventos de vídeo (`streammedia:state`, `streammedia:time`, `streammedia:cue`), suporte a logos inline em Data URI e validador automático do contrato StreamMedia.
+- **API WebSocket 5.x Global de Templates & Hot-Reload (45 comandos no total)**:
+  - Novos comandos `GetOverlayTemplateSource`, `SaveOverlayTemplate`, `DuplicateOverlayTemplate` e `DeleteOverlayTemplate`, além de `GetOverlayTemplates` global (funciona mesmo sem nenhuma fonte `StreamMedia` na cena) e evento `OverlayTemplatesChanged`.
+  - Store sandboxed com gravação atômica, proteção contra path traversal e limite de `5 MiB`, além de **hot-reload automático** em fontes `StreamMedia` e `StreamMedia Overlay` que utilizam o template editado.
+- **Atalhos Integrados no OBS & Web Remote**:
+  - Menu `⋯ → Ferramentas → Abrir Template Studio (Web)...` na Dock principal, botão `Studio` na Dock `StreamMedia Overlays`, botões `Criar no Studio...` e `Editar no Studio...` no Gerenciador de Templates (`?template=<id>` / `?mode=new`) e botão `Template Studio` no topo do Painel Web Remoto.
+
+### Corrigido
+- **Monitoramento de Áudio no OBS (`src/stream-media.cpp`)**: removida a sobrescrita de `obs_source_set_monitoring_type(owner_, ...)` ao reproduzir/enviar vídeos para o Program ou atualizar propriedades, preservando o modo de monitoramento configurado pelo usuário nas *Propriedades de Áudio Avançadas* do OBS.
+
+---
+
 ## [1.5.0] — 2026-11-25
 
 ### Adicionado & Melhorado

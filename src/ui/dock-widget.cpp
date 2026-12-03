@@ -3583,6 +3583,10 @@ void sm_drop_dock_widget_t::open_list_overflow_menu(QPushButton *anchor)
 	QAction *ov_tpl_mgr_act = tools_sub->addAction(QString::fromUtf8(obs_module_text("DockMenuOverlayTemplates")));
 	QObject::connect(ov_tpl_mgr_act, &QAction::triggered, [this]() { open_overlay_templates_dialog(); });
 
+	QAction *tpl_studio_act =
+		tools_sub->addAction(QString::fromUtf8(obs_module_text("DockMenuOpenTemplateStudio")));
+	QObject::connect(tpl_studio_act, &QAction::triggered, [this]() { sm_open_template_studio(this); });
+
 	QAction *src_ov_act = tools_sub->addAction(QString::fromUtf8(obs_module_text("DockMenuSourceOverlaySettings")));
 	QObject::connect(src_ov_act, &QAction::triggered, [this]() { open_source_profile_dialog(3); });
 

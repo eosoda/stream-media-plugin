@@ -1,7 +1,7 @@
 #define PluginName "StreamMedia Engine"
 #define PluginId "stream-media-plugin"
 #ifndef PluginVersion
-  #define PluginVersion "1.5.0"
+  #define PluginVersion "1.6.0"
 #endif
 #ifndef PluginConfig
   #define PluginConfig "RelWithDebInfo"
@@ -97,6 +97,7 @@ Type: dirifempty; Name: "{app}\bin"
 Type: dirifempty; Name: "{app}\data\locale"
 Type: dirifempty; Name: "{app}\data\templates"
 Type: dirifempty; Name: "{app}\data\remote"
+Type: dirifempty; Name: "{app}\data\studio"
 Type: dirifempty; Name: "{app}\data"
 Type: dirifempty; Name: "{app}"
 

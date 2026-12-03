@@ -55,6 +55,7 @@ bool sm_overlay_set_links_enabled(const std::string &uuid, bool enabled);
 bool sm_overlay_set_visible(const std::string &uuid, bool visible);
 bool sm_overlay_clear(const std::string &uuid, const std::string &optional_slot_key = "");
 bool sm_overlay_reload(const std::string &uuid);
+int sm_overlay_reload_all_using_template(const std::string &template_id);
 bool sm_overlay_update_config(const std::string &uuid, sm_overlay_mode_t mode, const std::string &template_id,
 			      const std::string &url, const std::string &local_file, bool is_local_file,
 			      bool audio_enabled, const sm_template_data_t &data);

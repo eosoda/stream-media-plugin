@@ -2392,4 +2392,554 @@ int sm_template_import_csv(const sm_overlay_template_def_t &tpl_def, const std::
 	return imported;
 }
 
+namespace {
+
+bool write_html_atomic(const std::filesystem::path &target, const std::string &content, std::string *out_error)
+{
+	std::error_code ec;
+	if (target.has_parent_path())
+		std::filesystem::create_directories(target.parent_path(), ec);
+
+	const std::filesystem::path tmp =
+		std::filesystem::path(target.native() + std::filesystem::path(".tmp").native());
+	{
+		std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+		if (!out.is_open()) {
+			if (out_error)
+				*out_error = "Failed to open temporary template file for writing";
+			return false;
+		}
+		out.write(content.data(), static_cast<std::streamsize>(content.size()));
+		out.flush();
+		if (!out.good()) {
+			out.close();
+			std::filesystem::remove(tmp, ec);
+			if (out_error)
+				*out_error = "Failed while writing template HTML";
+			return false;
+		}
+	}
+	std::filesystem::rename(tmp, target, ec);
+	if (ec) {
+		ec.clear();
+		std::filesystem::copy_file(tmp, target, std::filesystem::copy_options::overwrite_existing, ec);
+		std::error_code rm_ec;
+		std::filesystem::remove(tmp, rm_ec);
+		if (ec) {
+			if (out_error)
+				*out_error = "Failed to commit template HTML file";
+			return false;
+		}
+	}
+	return true;
+}
+
+bool is_valid_html_extension(const std::filesystem::path &p)
+{
+	const std::string ext = to_lower_ascii(path_to_utf8(p.extension()));
+	return ext == ".html" || ext == ".htm";
+}
+
+bool id_exists_in(const std::vector<sm_overlay_template_def_t> &list, const std::string &id)
+{
+	return std::any_of(list.begin(), list.end(), [&](const sm_overlay_template_def_t &t) { return t.id == id; });
+}
+
+std::string make_unique_custom_id(const std::string &base_raw, const std::vector<sm_overlay_template_def_t> &builtins,
+				  const std::vector<sm_overlay_template_def_t> &user_templates)
+{
+	std::string base = sm_template_sanitize_id(base_raw);
+	if (base.empty())
+		base = "custom_template";
+	if (base.rfind("custom_", 0) != 0 && id_exists_in(builtins, base))
+		base = sm_template_sanitize_id("custom_" + base);
+	if (base.empty())
+		base = "custom_template";
+
+	if (!id_exists_in(builtins, base) && !id_exists_in(user_templates, base))
+		return base;
+
+	for (int i = 1; i <= 9999; ++i) {
+		const std::string suffix = "_" + std::to_string(i);
+		std::string trimmed = base;
+		if (trimmed.size() + suffix.size() > 64)
+			trimmed.resize(64 - suffix.size());
+		const std::string candidate = trimmed + suffix;
+		if (!id_exists_in(builtins, candidate) && !id_exists_in(user_templates, candidate))
+			return candidate;
+	}
+	return "custom_tpl_fallback";
+}
+
+bool find_manifest_json_span(const std::string &html, size_t *out_json_start, size_t *out_json_end,
+			     std::string *out_error)
+{
+	const std::string lower = to_lower_ascii(html);
+	size_t search_pos = 0;
+	while (search_pos < lower.size()) {
+		const size_t script_pos = lower.find("<script", search_pos);
+		if (script_pos == std::string::npos)
+			break;
+		const size_t open_end = lower.find('>', script_pos);
+		if (open_end == std::string::npos)
+			break;
+		const std::string open_tag = lower.substr(script_pos, open_end - script_pos + 1);
+		if (open_tag.find("sm-template-manifest") != std::string::npos) {
+			const size_t close_pos = lower.find("</script", open_end + 1);
+			if (close_pos == std::string::npos) {
+				if (out_error)
+					*out_error = "Unclosed <script id=\"sm-template-manifest\"> tag";
+				return false;
+			}
+			*out_json_start = open_end + 1;
+			*out_json_end = close_pos;
+			return true;
+		}
+		search_pos = open_end + 1;
+	}
+	if (out_error)
+		*out_error = "No <script id=\"sm-template-manifest\"> found in HTML";
+	return false;
+}
+
+} // namespace
+
+std::string sm_template_sanitize_id(const std::string &raw_id)
+{
+	std::string out;
+	out.reserve(std::min<size_t>(raw_id.size(), 64));
+	bool prev_underscore = true;
+	for (unsigned char ch : raw_id) {
+		if (std::isalnum(ch)) {
+			out.push_back(static_cast<char>(std::tolower(ch)));
+			prev_underscore = false;
+		} else if (ch == '_' || ch == '-' || ch == ' ' || ch == '.' || ch == '/' || ch == '\\') {
+			if (!prev_underscore && !out.empty()) {
+				out.push_back('_');
+				prev_underscore = true;
+			}
+		}
+		if (out.size() >= 64)
+			break;
+	}
+	while (!out.empty() && out.back() == '_')
+		out.pop_back();
+	if (out == "con" || out == "prn" || out == "aux" || out == "nul")
+		out = "tpl_" + out;
+	return out;
+}
+
+bool sm_template_is_path_inside_dir(const std::string &file_path_utf8, const std::string &dir_utf8)
+{
+	if (file_path_utf8.empty() || dir_utf8.empty())
+		return false;
+
+	std::error_code ec;
+	std::filesystem::path f_canon = std::filesystem::weakly_canonical(path_from_utf8(file_path_utf8), ec);
+	if (ec) {
+		ec.clear();
+		f_canon = path_from_utf8(file_path_utf8).lexically_normal();
+	}
+	std::filesystem::path d_canon = std::filesystem::weakly_canonical(path_from_utf8(dir_utf8), ec);
+	if (ec) {
+		ec.clear();
+		d_canon = path_from_utf8(dir_utf8).lexically_normal();
+	}
+
+	std::vector<std::string> f_parts;
+	for (const auto &part : f_canon) {
+		std::string s = path_to_utf8(part);
+		if (!s.empty() && s != "." && s != "\\" && s != "/")
+			f_parts.push_back(std::move(s));
+	}
+	std::vector<std::string> d_parts;
+	for (const auto &part : d_canon) {
+		std::string s = path_to_utf8(part);
+		if (!s.empty() && s != "." && s != "\\" && s != "/")
+			d_parts.push_back(std::move(s));
+	}
+	if (d_parts.empty() || f_parts.size() <= d_parts.size())
+		return false;
+
+	auto eq_part = [](const std::string &a, const std::string &b) {
+#if defined(_WIN32)
+		return to_lower_ascii(a) == to_lower_ascii(b);
+#else
+		return a == b;
+#endif
+	};
+	if (f_canon.root_name() != d_canon.root_name()) {
+#if defined(_WIN32)
+		if (to_lower_ascii(path_to_utf8(f_canon.root_name())) !=
+		    to_lower_ascii(path_to_utf8(d_canon.root_name())))
+			return false;
+#else
+		return false;
+#endif
+	}
+	for (size_t i = 0; i < d_parts.size(); ++i) {
+		if (!eq_part(f_parts[i], d_parts[i]))
+			return false;
+	}
+	return true;
+}
+
+bool sm_template_rewrite_manifest_identity(const std::string &html, const std::string &new_id,
+					   const std::string &new_name, std::string *out_html,
+					   std::string *out_error)
+{
+	if (!out_html)
+		return false;
+	size_t json_start = 0;
+	size_t json_end = 0;
+	if (!find_manifest_json_span(html, &json_start, &json_end, out_error))
+		return false;
+
+	const std::string json_raw = html.substr(json_start, json_end - json_start);
+	size_t pos = 0;
+	skip_ws(json_raw, pos);
+	if (pos >= json_raw.size() || json_raw[pos] != '{') {
+		if (out_error)
+			*out_error = "Manifest block is not a JSON object";
+		return false;
+	}
+	const size_t open_brace_pos = pos;
+	++pos;
+	skip_ws(json_raw, pos);
+
+	struct replacement_t {
+		size_t start = 0;
+		size_t end = 0;
+		std::string text;
+	};
+	std::vector<replacement_t> edits;
+	bool found_id = false;
+	bool found_name = false;
+	bool empty_obj = (pos < json_raw.size() && json_raw[pos] == '}');
+
+	if (!empty_obj) {
+		while (pos < json_raw.size()) {
+			std::string key;
+			if (!parse_json_string(json_raw, pos, &key)) {
+				if (out_error)
+					*out_error = "Malformed JSON key in sm-template-manifest";
+				return false;
+			}
+			skip_ws(json_raw, pos);
+			if (pos >= json_raw.size() || json_raw[pos] != ':') {
+				if (out_error)
+					*out_error = "Malformed JSON separator in sm-template-manifest";
+				return false;
+			}
+			++pos;
+			skip_ws(json_raw, pos);
+			if (pos >= json_raw.size()) {
+				if (out_error)
+					*out_error = "Unexpected end of sm-template-manifest";
+				return false;
+			}
+			const size_t val_start = pos;
+			if (!skip_json_value(json_raw, pos)) {
+				if (out_error)
+					*out_error = "Malformed JSON value in sm-template-manifest";
+				return false;
+			}
+			const size_t val_end = pos;
+
+			if (key == "id" && !new_id.empty()) {
+				found_id = true;
+				edits.push_back({val_start, val_end, "\"" + sm_template_json_escape(new_id) + "\""});
+			} else if (key == "name" && !new_name.empty()) {
+				found_name = true;
+				edits.push_back({val_start, val_end, "\"" + sm_template_json_escape(new_name) + "\""});
+			}
+
+			skip_ws(json_raw, pos);
+			if (pos < json_raw.size() && json_raw[pos] == ',') {
+				++pos;
+				continue;
+			}
+			if (pos < json_raw.size() && json_raw[pos] == '}') {
+				++pos;
+				break;
+			}
+			if (out_error)
+				*out_error = "Malformed JSON structure in sm-template-manifest";
+			return false;
+		}
+	}
+
+	std::string insert_prefix;
+	if (!new_id.empty() && !found_id)
+		insert_prefix += "\n  \"id\": \"" + sm_template_json_escape(new_id) + "\"" + (empty_obj ? "" : ",");
+	if (!new_name.empty() && !found_name) {
+		const bool need_comma = !(empty_obj && insert_prefix.empty());
+		insert_prefix += "\n  \"name\": \"" + sm_template_json_escape(new_name) + "\"" +
+				 (need_comma && empty_obj ? "" : (empty_obj ? "" : ","));
+	}
+	if (!insert_prefix.empty()) {
+		if (empty_obj && !new_id.empty() && !found_id && !new_name.empty() && !found_name) {
+			insert_prefix = "\n  \"id\": \"" + sm_template_json_escape(new_id) + "\",\n  \"name\": \"" +
+					sm_template_json_escape(new_name) + "\"\n";
+		}
+		edits.push_back({open_brace_pos + 1, open_brace_pos + 1, insert_prefix});
+	}
+
+	std::sort(edits.begin(), edits.end(), [](const replacement_t &a, const replacement_t &b) {
+		if (a.start != b.start)
+			return a.start > b.start;
+		return a.end > b.end;
+	});
+
+	std::string updated_json = json_raw;
+	for (const auto &ed : edits)
+		updated_json.replace(ed.start, ed.end - ed.start, ed.text);
+
+	std::string candidate_html = html;
+	candidate_html.replace(json_start, json_end - json_start, updated_json);
+
+	sm_overlay_template_def_t check_def;
+	if (!sm_template_parse_manifest_from_html(candidate_html, &check_def, out_error))
+		return false;
+
+	*out_html = std::move(candidate_html);
+	return true;
+}
+
+bool sm_template_read_source_html(const std::vector<sm_overlay_template_def_t> &registry,
+				  const std::string &template_id, std::string *out_html,
+				  sm_overlay_template_def_t *out_def, std::string *out_error)
+{
+	if (!out_html || template_id.empty()) {
+		if (out_error)
+			*out_error = "Template ID is empty";
+		return false;
+	}
+	const sm_overlay_template_def_t *def = sm_template_find_by_id(registry, template_id);
+	if (!def) {
+		if (out_error)
+			*out_error = "Template not found in registry";
+		return false;
+	}
+	if (def->html_path.empty()) {
+		if (out_error)
+			*out_error = "Template has no associated HTML path";
+		return false;
+	}
+	std::ifstream in(path_from_utf8(def->html_path), std::ios::binary);
+	if (!in.is_open()) {
+		if (out_error)
+			*out_error = "Unable to open template HTML file";
+		return false;
+	}
+	std::ostringstream buf;
+	buf << in.rdbuf();
+	std::string content = buf.str();
+	if (content.size() > SM_TEMPLATE_MAX_HTML_BYTES) {
+		if (out_error)
+			*out_error = "Template HTML exceeds 5 MiB limit";
+		return false;
+	}
+	*out_html = std::move(content);
+	if (out_def)
+		*out_def = *def;
+	return true;
+}
+
+sm_template_save_result_t sm_template_save_custom_html(const std::string &user_templates_dir_utf8,
+						       const std::string &builtins_dir_utf8,
+						       const std::vector<sm_overlay_template_def_t> &builtins,
+						       std::vector<sm_overlay_template_def_t> *in_out_user_templates,
+						       const std::string &target_id, const std::string &html_content,
+						       bool overwrite_existing)
+{
+	sm_template_save_result_t res;
+	if (!in_out_user_templates || user_templates_dir_utf8.empty()) {
+		res.error = "Invalid template store directory";
+		return res;
+	}
+	if (html_content.empty()) {
+		res.error = "Template HTML is empty";
+		return res;
+	}
+	if (html_content.size() > SM_TEMPLATE_MAX_HTML_BYTES) {
+		res.error = "Template HTML exceeds 5 MiB limit";
+		return res;
+	}
+
+	sm_overlay_template_def_t parsed;
+	std::string parse_err;
+	if (!sm_template_parse_manifest_from_html(html_content, &parsed, &parse_err)) {
+		res.error = parse_err.empty() ? "Invalid sm-template-manifest" : parse_err;
+		return res;
+	}
+
+	const std::string raw_req_id = target_id.empty() ? parsed.id : target_id;
+	std::string sanitized_req = sm_template_sanitize_id(raw_req_id);
+	const bool matches_builtin =
+		(!raw_req_id.empty() && id_exists_in(builtins, raw_req_id)) ||
+		(!sanitized_req.empty() && id_exists_in(builtins, sanitized_req)) ||
+		(!parsed.id.empty() && id_exists_in(builtins, parsed.id));
+
+	std::string final_id;
+	size_t existing_idx = in_out_user_templates->size();
+	if (matches_builtin || sanitized_req.empty()) {
+		res.cloned_from_builtin = matches_builtin;
+		const std::string seed = sanitized_req.empty() ? parsed.name : sanitized_req;
+		final_id = make_unique_custom_id(matches_builtin ? ("custom_" + seed) : seed, builtins,
+						 *in_out_user_templates);
+	} else {
+		for (size_t i = 0; i < in_out_user_templates->size(); ++i) {
+			if ((*in_out_user_templates)[i].id == raw_req_id ||
+			    (*in_out_user_templates)[i].id == sanitized_req) {
+				existing_idx = i;
+				break;
+			}
+		}
+		if (existing_idx < in_out_user_templates->size()) {
+			if (!overwrite_existing) {
+				res.error = "Template ID already exists";
+				return res;
+			}
+			final_id = (*in_out_user_templates)[existing_idx].id;
+		} else {
+			final_id = sanitized_req;
+		}
+	}
+
+	std::string final_html = html_content;
+	if (parsed.id != final_id) {
+		std::string rw_err;
+		if (!sm_template_rewrite_manifest_identity(html_content, final_id, "", &final_html, &rw_err)) {
+			res.error = rw_err.empty() ? "Failed to update template ID in manifest" : rw_err;
+			return res;
+		}
+		if (!sm_template_parse_manifest_from_html(final_html, &parsed, &parse_err)) {
+			res.error = parse_err;
+			return res;
+		}
+	}
+
+	std::string dest_path;
+	if (existing_idx < in_out_user_templates->size()) {
+		const std::string &cur_path = (*in_out_user_templates)[existing_idx].html_path;
+		if (!cur_path.empty() && is_valid_html_extension(path_from_utf8(cur_path)) &&
+		    !sm_template_is_path_inside_dir(cur_path, builtins_dir_utf8)) {
+			dest_path = cur_path;
+		}
+	}
+	if (dest_path.empty()) {
+		const std::string file_stem = sm_template_sanitize_id(final_id);
+		const std::string safe_name = file_stem.empty() ? "custom_template" : file_stem;
+		dest_path = path_to_utf8(path_from_utf8(user_templates_dir_utf8) / path_from_utf8(safe_name + ".html"));
+	}
+
+	if (sm_template_is_path_inside_dir(dest_path, builtins_dir_utf8)) {
+		res.error = "Refusing to write inside built-in templates directory";
+		return res;
+	}
+
+	std::string write_err;
+	if (!write_html_atomic(path_from_utf8(dest_path), final_html, &write_err)) {
+		res.error = write_err;
+		return res;
+	}
+
+	parsed.id = final_id;
+	parsed.html_path = dest_path;
+	parsed.is_builtin = false;
+	if (parsed.name.empty())
+		parsed.name = final_id;
+
+	if (existing_idx < in_out_user_templates->size()) {
+		(*in_out_user_templates)[existing_idx] = parsed;
+		res.created = false;
+	} else {
+		in_out_user_templates->push_back(parsed);
+		res.created = true;
+	}
+	res.def = std::move(parsed);
+	res.ok = true;
+	return res;
+}
+
+sm_template_save_result_t sm_template_duplicate_to_custom(
+	const std::string &user_templates_dir_utf8, const std::string &builtins_dir_utf8,
+	const std::vector<sm_overlay_template_def_t> &builtins,
+	std::vector<sm_overlay_template_def_t> *in_out_user_templates, const std::string &source_template_id,
+	const std::string &requested_new_id, const std::string &requested_new_name)
+{
+	sm_template_save_result_t res;
+	if (!in_out_user_templates || source_template_id.empty()) {
+		res.error = "Source template ID is empty";
+		return res;
+	}
+
+	const auto merged = sm_template_merge_registry(builtins, *in_out_user_templates);
+	std::string src_html;
+	sm_overlay_template_def_t src_def;
+	std::string read_err;
+	if (!sm_template_read_source_html(merged, source_template_id, &src_html, &src_def, &read_err)) {
+		res.error = read_err;
+		return res;
+	}
+
+	const std::string id_seed =
+		requested_new_id.empty() ? ("custom_" + src_def.id) : requested_new_id;
+	const std::string final_id = make_unique_custom_id(id_seed, builtins, *in_out_user_templates);
+	const std::string final_name =
+		requested_new_name.empty() ? (src_def.name + " (Custom)") : requested_new_name;
+
+	std::string rewritten_html;
+	std::string rw_err;
+	if (!sm_template_rewrite_manifest_identity(src_html, final_id, final_name, &rewritten_html, &rw_err)) {
+		res.error = rw_err;
+		return res;
+	}
+
+	res = sm_template_save_custom_html(user_templates_dir_utf8, builtins_dir_utf8, builtins,
+					   in_out_user_templates, final_id, rewritten_html, false);
+	if (res.ok)
+		res.cloned_from_builtin = src_def.is_builtin;
+	return res;
+}
+
+bool sm_template_delete_custom(const std::string &user_templates_dir_utf8,
+			       std::vector<sm_overlay_template_def_t> *in_out_user_templates,
+			       const std::string &template_id, bool delete_managed_file, bool *out_deleted_file,
+			       std::string *out_error)
+{
+	if (out_deleted_file)
+		*out_deleted_file = false;
+	if (!in_out_user_templates || template_id.empty()) {
+		if (out_error)
+			*out_error = "Template ID is empty";
+		return false;
+	}
+
+	auto it = std::find_if(in_out_user_templates->begin(), in_out_user_templates->end(),
+			       [&](const sm_overlay_template_def_t &t) { return t.id == template_id; });
+	if (it == in_out_user_templates->end()) {
+		if (out_error)
+			*out_error = "Custom template not found";
+		return false;
+	}
+	if (it->is_builtin) {
+		if (out_error)
+			*out_error = "Built-in templates cannot be deleted";
+		return false;
+	}
+
+	const std::string html_path = it->html_path;
+	in_out_user_templates->erase(it);
+
+	if (delete_managed_file && !html_path.empty() && !user_templates_dir_utf8.empty() &&
+	    sm_template_is_path_inside_dir(html_path, user_templates_dir_utf8)) {
+		std::error_code ec;
+		if (std::filesystem::remove(path_from_utf8(html_path), ec) && out_deleted_file)
+			*out_deleted_file = true;
+	}
+	return true;
+}
+
 } // namespace sm

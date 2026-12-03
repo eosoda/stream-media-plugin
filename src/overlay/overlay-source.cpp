@@ -433,6 +433,22 @@ public:
 		return ok;
 	}
 
+	bool reload_if_using_template(const std::string &template_id)
+	{
+		if (template_id.empty())
+			return false;
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			if (browser_cfg_.overlay_mode != sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE ||
+			    browser_cfg_.template_id != template_id)
+				return false;
+		}
+		apply_browser_state(true);
+		browser_.reload();
+		dispatch_template_event(true);
+		return true;
+	}
+
 	bool update_config(sm_overlay_mode_t mode, const std::string &template_id, const std::string &url,
 			   const std::string &local_file, bool is_local_file, bool audio_enabled,
 			   const sm_template_data_t &data)
@@ -995,6 +1011,34 @@ bool sm_overlay_reload(const std::string &uuid)
 	(void)uuid;
 #endif
 	return false;
+}
+
+int sm_overlay_reload_all_using_template(const std::string &template_id)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	if (template_id.empty())
+		return 0;
+	std::vector<std::string> uuids;
+	{
+		std::lock_guard<std::mutex> lock(g_overlay_map_mutex);
+		uuids.reserve(g_overlay_map.size());
+		for (const auto &kv : g_overlay_map)
+			uuids.push_back(kv.first);
+	}
+	int reloaded = 0;
+	for (const std::string &uuid : uuids) {
+		if (sm_overlay_lease_t lease = acquire_overlay_lease(uuid)) {
+			if (lease->reload_if_using_template(template_id))
+				++reloaded;
+		}
+	}
+	if (reloaded > 0)
+		schedule_overlay_ui_refresh();
+	return reloaded;
+#else
+	(void)template_id;
+	return 0;
+#endif
 }
 
 bool sm_overlay_update_config(const std::string &uuid, sm_overlay_mode_t mode, const std::string &template_id,
