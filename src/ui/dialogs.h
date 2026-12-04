@@ -53,6 +53,7 @@ private:
 	int64_t current_trim_in_ms() const;
 	int64_t current_trim_out_ms() const;
 	int64_t current_cue_remaining_ms() const;
+	sm_playlist_item_t build_live_overlay_item_snapshot() const;
 #if defined(SM_ENABLE_CUE_PREVIEW)
 	void load_trim_preview_if_ready();
 #endif
@@ -137,6 +138,9 @@ private:
 	QLineEdit *ov_url_edit_ = nullptr;
 	QLineEdit *ov_file_edit_ = nullptr;
 	QPushButton *ov_open_html_btn_ = nullptr;
+	QComboBox *ov_br_start_combo_ = nullptr;
+	QCheckBox *ov_br_delay_inherit_check_ = nullptr;
+	QDoubleSpinBox *ov_br_delay_spin_ = nullptr;
 };
 
 class sm_batch_edit_dialog_t : public QDialog {
@@ -232,6 +236,8 @@ private:
 	QCheckBox *br_local_check_ = nullptr;
 	QLineEdit *br_url_edit_ = nullptr;
 	QLineEdit *br_file_edit_ = nullptr;
+	QComboBox *br_br_start_combo_ = nullptr;
+	QDoubleSpinBox *br_br_delay_spin_ = nullptr;
 	QCheckBox *br_auto_res_check_ = nullptr;
 	QSpinBox *br_width_spin_ = nullptr;
 	QSpinBox *br_height_spin_ = nullptr;

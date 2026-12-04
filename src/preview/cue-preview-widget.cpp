@@ -5,7 +5,9 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #include "preview/cue-preview-widget.h"
 
+#include "browser/browser-layer.h"
 #include "canvas/canvas-manager.h"
+#include "overlay/overlay-template.h"
 #include "video/video-engine.h"
 
 #include <algorithm>
@@ -14,6 +16,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <utility>
 
 #if defined(SM_HAS_OBS) && defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
+#include "stream-media.h"
 #include "ui/theme.h"
 
 #include <graphics/graphics.h>
@@ -103,6 +106,13 @@ public:
 	{
 		std::lock_guard<std::mutex> lock(source_mutex_);
 		source_ = src;
+	}
+
+	void set_overlay_source(obs_source_t *ovl, bool visible)
+	{
+		std::lock_guard<std::mutex> lock(source_mutex_);
+		overlay_source_ = ovl;
+		overlay_visible_ = visible;
 	}
 
 	void ensure_display()
@@ -207,39 +217,264 @@ private:
 			return;
 
 		obs_source_t *src = nullptr;
+		obs_source_t *ovl = nullptr;
+		bool ovl_visible = false;
 		{
 			std::lock_guard<std::mutex> lock(self->source_mutex_);
 			if (self->source_)
 				src = obs_source_get_ref(self->source_);
+			if (self->overlay_source_ && self->overlay_visible_) {
+				ovl = obs_source_get_ref(self->overlay_source_);
+				ovl_visible = true;
+			}
 		}
-		if (!src)
+		if (!src && !ovl)
 			return;
 
-		const uint32_t src_w = obs_source_get_width(src);
-		const uint32_t src_h = obs_source_get_height(src);
-		if (src_w > 0 && src_h > 0) {
-			const sm_transform_rect_t tr =
-				sm_canvas_compute_transform(cx, cy, src_w, src_h, sm_scale_mode_t::SM_SCALE_FIT);
-			gs_viewport_push();
-			gs_projection_push();
-			gs_ortho(0.0f, static_cast<float>(src_w), 0.0f, static_cast<float>(src_h), -100.0f, 100.0f);
-			gs_set_viewport(static_cast<int>(std::lround(tr.x)), static_cast<int>(std::lround(tr.y)),
-					std::max(1, static_cast<int>(std::lround(tr.draw_width))),
-					std::max(1, static_cast<int>(std::lround(tr.draw_height))));
-			obs_source_video_render(src);
-			gs_projection_pop();
-			gs_viewport_pop();
+		if (src) {
+			const uint32_t src_w = obs_source_get_width(src);
+			const uint32_t src_h = obs_source_get_height(src);
+			if (src_w > 0 && src_h > 0) {
+				const sm_transform_rect_t tr =
+					sm_canvas_compute_transform(cx, cy, src_w, src_h, sm_scale_mode_t::SM_SCALE_FIT);
+				gs_viewport_push();
+				gs_projection_push();
+				gs_ortho(0.0f, static_cast<float>(src_w), 0.0f, static_cast<float>(src_h), -100.0f,
+					 100.0f);
+				gs_set_viewport(static_cast<int>(std::lround(tr.x)), static_cast<int>(std::lround(tr.y)),
+						std::max(1, static_cast<int>(std::lround(tr.draw_width))),
+						std::max(1, static_cast<int>(std::lround(tr.draw_height))));
+				obs_source_video_render(src);
+				gs_projection_pop();
+				gs_viewport_pop();
+			}
+			obs_source_release(src);
 		}
 
-		obs_source_release(src);
+		if (ovl && ovl_visible) {
+			const uint32_t ow = obs_source_get_width(ovl);
+			const uint32_t oh = obs_source_get_height(ovl);
+			if (ow > 0 && oh > 0) {
+				const sm_transform_rect_t otr =
+					sm_canvas_compute_transform(cx, cy, ow, oh, sm_scale_mode_t::SM_SCALE_FIT);
+				gs_viewport_push();
+				gs_projection_push();
+				gs_ortho(0.0f, static_cast<float>(ow), 0.0f, static_cast<float>(oh), -100.0f, 100.0f);
+				gs_set_viewport(static_cast<int>(std::lround(otr.x)),
+						static_cast<int>(std::lround(otr.y)),
+						std::max(1, static_cast<int>(std::lround(otr.draw_width))),
+						std::max(1, static_cast<int>(std::lround(otr.draw_height))));
+				obs_source_video_render(ovl);
+				gs_projection_pop();
+				gs_viewport_pop();
+			}
+			obs_source_release(ovl);
+		} else if (ovl) {
+			obs_source_release(ovl);
+		}
 	}
 
 	std::mutex source_mutex_;
 	obs_source_t *source_ = nullptr;
+	obs_source_t *overlay_source_ = nullptr;
+	bool overlay_visible_ = false;
 	obs_display_t *display_ = nullptr;
 	bool auto_aspect_16_9_ = false;
 	int last_auto_height_ = 136;
 	std::function<void()> on_click_cb_;
+};
+
+// Shared isolated transparent browser_source manager for Cue & Trim GPU previews.
+// Safety invariant: audio_mixers == 0 and muted == true so preview overlays never leak audio.
+class sm_preview_overlay_helper_t {
+public:
+	~sm_preview_overlay_helper_t() { release(nullptr); }
+
+	bool has_overlay() const { return ovl_source_ != nullptr; }
+	bool needs_replay() const { return replay_ticks_left_ > 0 && !template_payload_.empty(); }
+	bool is_visible() const { return visible_; }
+
+	void set_visible(sm_obs_preview_canvas_t *canvas, bool visible)
+	{
+		visible_ = visible;
+		if (canvas)
+			canvas->set_overlay_source(ovl_source_, visible_ && ovl_source_ != nullptr);
+	}
+
+	void apply(const sm_playlist_item_t *item, const sm_browser_settings_t *source_browser,
+		   sm_obs_preview_canvas_t *canvas)
+	{
+		release(canvas);
+		if (!item)
+			return;
+
+		sm_browser_settings_t bs;
+		if (source_browser)
+			bs = *source_browser;
+
+		bool use_browser = false;
+		bool is_template = false;
+		std::string tpl_id;
+		switch (item->overlay_mode) {
+		case sm_item_overlay_mode_t::SM_ITEM_OVERLAY_DISABLED:
+			return;
+		case sm_item_overlay_mode_t::SM_ITEM_OVERLAY_BROWSER:
+			if (!item->overlay_visible ||
+			    (item->overlay_url.empty() && item->overlay_local_file.empty()))
+				return;
+			use_browser = true;
+			bs.is_local_file = item->overlay_is_local_file;
+			bs.url = item->overlay_url;
+			bs.local_file = item->overlay_local_file;
+			break;
+		case sm_item_overlay_mode_t::SM_ITEM_OVERLAY_TEMPLATE:
+			is_template = true;
+			tpl_id = !item->overlay_template_id.empty() ? item->overlay_template_id : bs.template_id;
+			break;
+		case sm_item_overlay_mode_t::SM_ITEM_OVERLAY_INHERIT:
+		default:
+			if (item->use_custom_overlay) {
+				if (!item->overlay_visible ||
+				    (item->overlay_url.empty() && item->overlay_local_file.empty()))
+					return;
+				use_browser = true;
+				bs.is_local_file = item->overlay_is_local_file;
+				bs.url = item->overlay_url;
+				bs.local_file = item->overlay_local_file;
+			} else if (!source_browser || !bs.enabled) {
+				return;
+			} else if (bs.overlay_mode == sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE) {
+				is_template = true;
+				tpl_id = bs.template_id;
+			} else if (bs.visible && (!bs.url.empty() || !bs.local_file.empty())) {
+				use_browser = true;
+			}
+			break;
+		}
+
+		if (is_template) {
+			if (tpl_id.empty())
+				return;
+			const auto reg = sm_get_all_overlay_templates();
+			const sm_overlay_template_def_t *tpl_def = sm_template_find_by_id(reg, tpl_id);
+			if (!tpl_def || tpl_def->html_path.empty())
+				return;
+			const bool item_has_entries = sm_template_data_total_entries(item->overlay_template_data) > 0;
+			const bool src_has_entries =
+				source_browser && sm_template_data_total_entries(source_browser->template_data) > 0;
+			if (!item_has_entries && !src_has_entries)
+				return;
+			sm_template_data_t preview_data =
+				item_has_entries ? item->overlay_template_data : source_browser->template_data;
+			sm_template_show_armed_or_first(&preview_data, preview_data.links_enabled);
+			const auto opts = sm_template_resolve_options(
+				tpl_def, source_browser ? &source_browser->template_data : nullptr,
+				&item->overlay_template_data);
+			template_payload_ = sm_template_build_js_event_json(
+				1, tpl_def->id, item->id, true, false, tpl_def, preview_data, opts);
+			bs.is_local_file = true;
+			bs.local_file = tpl_def->html_path;
+			use_browser = true;
+		} else {
+			template_payload_.clear();
+		}
+
+		if (!use_browser)
+			return;
+		if (bs.is_local_file && bs.local_file.empty())
+			return;
+		if (!bs.is_local_file && bs.url.empty())
+			return;
+
+		const uint32_t target_w = bs.auto_resolution ? SM_DEFAULT_CANVAS_WIDTH
+							     : std::max<uint32_t>(16, bs.width);
+		const uint32_t target_h = bs.auto_resolution ? SM_DEFAULT_CANVAS_HEIGHT
+							     : std::max<uint32_t>(16, bs.height);
+
+		obs_data_t *s = obs_data_create();
+		obs_data_set_bool(s, "is_local_file", bs.is_local_file);
+		obs_data_set_string(s, "url", bs.url.empty() ? "about:blank" : bs.url.c_str());
+		obs_data_set_string(s, "local_file", bs.local_file.c_str());
+		obs_data_set_int(s, "width", target_w);
+		obs_data_set_int(s, "height", target_h);
+		obs_data_set_bool(s, "fps_custom", true);
+		obs_data_set_int(s, "fps", sm_clamp_fps(bs.fps));
+		obs_data_set_string(s, "css", sm_browser_build_css(true).c_str());
+		obs_data_set_bool(s, "shutdown", false);
+		obs_data_set_bool(s, "restart_when_active", false);
+		obs_data_set_bool(s, "reroute_audio", false);
+		ovl_source_ = obs_source_create_private("browser_source", "StreamMedia Preview Overlay", s);
+		obs_data_release(s);
+		if (!ovl_source_)
+			return;
+
+		obs_source_set_audio_mixers(ovl_source_, 0);
+		obs_source_set_muted(ovl_source_, true);
+		obs_source_set_monitoring_type(ovl_source_, OBS_MONITORING_TYPE_NONE);
+
+		obs_source_inc_showing(ovl_source_);
+		showing_inc_ = true;
+		obs_source_inc_active(ovl_source_);
+		active_inc_ = true;
+
+		if (!template_payload_.empty()) {
+			dispatch_template_js();
+			replay_ticks_left_ = 6;
+		}
+		if (canvas)
+			canvas->set_overlay_source(ovl_source_, visible_);
+	}
+
+	void tick_replay()
+	{
+		if (replay_ticks_left_ <= 0 || !ovl_source_ || template_payload_.empty())
+			return;
+		--replay_ticks_left_;
+		dispatch_template_js();
+	}
+
+	void release(sm_obs_preview_canvas_t *canvas)
+	{
+		if (canvas)
+			canvas->set_overlay_source(nullptr, false);
+		replay_ticks_left_ = 0;
+		template_payload_.clear();
+		if (!ovl_source_)
+			return;
+		obs_source_set_monitoring_type(ovl_source_, OBS_MONITORING_TYPE_NONE);
+		if (active_inc_) {
+			obs_source_dec_active(ovl_source_);
+			active_inc_ = false;
+		}
+		if (showing_inc_) {
+			obs_source_dec_showing(ovl_source_);
+			showing_inc_ = false;
+		}
+		obs_source_release(ovl_source_);
+		ovl_source_ = nullptr;
+	}
+
+private:
+	void dispatch_template_js()
+	{
+		if (!ovl_source_ || template_payload_.empty())
+			return;
+		proc_handler_t *ph = obs_source_get_proc_handler(ovl_source_);
+		if (!ph)
+			return;
+		calldata_t cd{};
+		calldata_set_string(&cd, "eventName", "streammedia:template");
+		calldata_set_string(&cd, "jsonString", template_payload_.c_str());
+		proc_handler_call(ph, "javascript_event", &cd);
+		calldata_free(&cd);
+	}
+
+	obs_source_t *ovl_source_ = nullptr;
+	bool showing_inc_ = false;
+	bool active_inc_ = false;
+	bool visible_ = true;
+	int replay_ticks_left_ = 0;
+	std::string template_payload_;
 };
 
 } // namespace
@@ -247,6 +482,7 @@ private:
 struct sm_cue_preview_panel_t::impl_t {
 	QPointer<QFrame> card;
 	QPointer<QLabel> badge_label;
+	QPointer<QPushButton> gc_toggle_btn;
 	QPointer<sm_obs_preview_canvas_t> canvas;
 	QPointer<QLabel> title_label;
 	QPointer<QPushButton> close_btn;
@@ -264,6 +500,7 @@ struct sm_cue_preview_panel_t::impl_t {
 	QPointer<QTimer> poll_timer;
 
 	obs_source_t *cue_source = nullptr;
+	sm_preview_overlay_helper_t overlay;
 	bool is_image_item = false;
 	bool showing_incremented = false;
 	bool active_incremented = false;
@@ -385,6 +622,16 @@ struct sm_cue_preview_panel_t::impl_t {
 					"QPushButton:hover { background-color: %2; }")
 					.arg(sm_qs(th.accent), sm_qs(th.accent_hover)));
 		}
+		if (gc_toggle_btn) {
+			const bool gc_on = overlay.is_visible();
+			gc_toggle_btn->setStyleSheet(
+				QString("QPushButton { padding: 1px 6px; min-width: 0px; min-height: 0px; "
+					"border-radius: 3px; font-size: 10px; font-weight: 700; "
+					"background-color: %1; border: 1px solid %2; color: %3; }")
+					.arg(sm_qs(gc_on ? th.accent_bg : th.surface_pill),
+					     sm_qs(gc_on ? th.accent_border : th.border_subtle),
+					     sm_qs(gc_on ? th.accent_text : th.text_muted)));
+		}
 		update_monitor_btn_style();
 	}
 
@@ -403,6 +650,7 @@ struct sm_cue_preview_panel_t::impl_t {
 
 	void release_source()
 	{
+		overlay.release(canvas);
 		if (canvas)
 			canvas->set_source(nullptr);
 		if (!cue_source)
@@ -425,7 +673,13 @@ struct sm_cue_preview_panel_t::impl_t {
 
 	void poll_tick()
 	{
-		if (!cue_source || is_image_item || !card || !card->isVisible())
+		overlay.tick_replay();
+		if (is_image_item) {
+			if (!overlay.needs_replay() && poll_timer && poll_timer->isActive())
+				poll_timer->stop();
+			return;
+		}
+		if (!cue_source || !card || !card->isVisible())
 			return;
 
 		const enum obs_media_state st = obs_source_media_get_state(cue_source);
@@ -488,6 +742,21 @@ sm_cue_preview_panel_t::sm_cue_preview_panel_t(QWidget *parent) : impl_(new impl
 
 	impl_->badge_label = new QLabel(QString::fromUtf8(obs_module_text("DockCueBadge")), card);
 	hdr->addWidget(impl_->badge_label);
+
+	impl_->gc_toggle_btn = new QPushButton("GC", card);
+	impl_->gc_toggle_btn->setCheckable(true);
+	impl_->gc_toggle_btn->setChecked(true);
+	impl_->gc_toggle_btn->setFixedHeight(18);
+	impl_->gc_toggle_btn->setCursor(Qt::PointingHandCursor);
+	impl_->gc_toggle_btn->setToolTip(QString::fromUtf8(obs_module_text("DockCueOverlayToggleTooltip")));
+	impl_->gc_toggle_btn->setVisible(false);
+	QObject::connect(impl_->gc_toggle_btn, &QPushButton::toggled, [this](bool checked) {
+		if (!impl_)
+			return;
+		impl_->overlay.set_visible(impl_->canvas, checked);
+		impl_->apply_theme();
+	});
+	hdr->addWidget(impl_->gc_toggle_btn);
 
 	impl_->title_label = new QLabel("", card);
 	impl_->title_label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -670,7 +939,7 @@ void sm_cue_preview_panel_t::refresh_theme()
 		impl_->apply_theme();
 }
 
-void sm_cue_preview_panel_t::load_item(const sm_playlist_item_t &item)
+void sm_cue_preview_panel_t::load_item(const sm_playlist_item_t &item, const sm_browser_settings_t *source_browser)
 {
 	if (!impl_ || impl_->shut_down || item.file_path.empty())
 		return;
@@ -751,6 +1020,17 @@ void sm_cue_preview_panel_t::load_item(const sm_playlist_item_t &item)
 	obs_source_inc_active(impl_->cue_source);
 	impl_->active_incremented = true;
 
+	impl_->overlay.set_visible(impl_->canvas, true);
+	impl_->overlay.apply(&item, source_browser, impl_->canvas);
+	if (impl_->gc_toggle_btn) {
+		const bool has_ovl = impl_->overlay.has_overlay();
+		impl_->gc_toggle_btn->blockSignals(true);
+		impl_->gc_toggle_btn->setChecked(true);
+		impl_->gc_toggle_btn->blockSignals(false);
+		impl_->gc_toggle_btn->setVisible(has_ovl);
+	}
+	impl_->apply_theme();
+
 	if (impl_->card)
 		impl_->card->setVisible(true);
 	if (impl_->canvas) {
@@ -770,6 +1050,9 @@ void sm_cue_preview_panel_t::load_item(const sm_playlist_item_t &item)
 
 	if (!impl_->is_image_item) {
 		obs_source_media_restart(impl_->cue_source);
+		if (impl_->poll_timer && !impl_->poll_timer->isActive())
+			impl_->poll_timer->start();
+	} else if (impl_->overlay.needs_replay()) {
 		if (impl_->poll_timer && !impl_->poll_timer->isActive())
 			impl_->poll_timer->start();
 	} else if (impl_->poll_timer && impl_->poll_timer->isActive()) {
@@ -827,6 +1110,7 @@ struct sm_trim_preview_panel_t::impl_t {
 	QPointer<QTimer> poll_timer;
 
 	obs_source_t *source = nullptr;
+	sm_preview_overlay_helper_t overlay;
 	bool showing_incremented = false;
 	bool active_incremented = false;
 	std::string loaded_file;
@@ -958,6 +1242,7 @@ struct sm_trim_preview_panel_t::impl_t {
 
 	void release_source()
 	{
+		overlay.release(canvas);
 		if (canvas)
 			canvas->set_source(nullptr);
 		if (!source)
@@ -979,6 +1264,7 @@ struct sm_trim_preview_panel_t::impl_t {
 
 	void poll_tick()
 	{
+		overlay.tick_replay();
 		if (!source || !card || !card->isVisible())
 			return;
 
@@ -1227,7 +1513,8 @@ void sm_trim_preview_panel_t::refresh_theme()
 }
 
 void sm_trim_preview_panel_t::load_file(const std::string &file_path, int64_t trim_in_ms, int64_t trim_out_ms,
-					int64_t cue_remaining_ms)
+					int64_t cue_remaining_ms, const sm_playlist_item_t *overlay_item,
+					const sm_browser_settings_t *source_browser)
 {
 	if (!impl_)
 		return;
@@ -1245,6 +1532,7 @@ void sm_trim_preview_panel_t::load_file(const std::string &file_path, int64_t tr
 	}
 
 	if (impl_->source && impl_->loaded_file == file_path) {
+		impl_->overlay.apply(overlay_item, source_browser, impl_->canvas);
 		if (impl_->canvas)
 			impl_->canvas->ensure_display();
 		if (impl_->poll_timer && !impl_->poll_timer->isActive())
@@ -1294,6 +1582,8 @@ void sm_trim_preview_panel_t::load_file(const std::string &file_path, int64_t tr
 	obs_source_inc_active(impl_->source);
 	impl_->active_incremented = true;
 
+	impl_->overlay.apply(overlay_item, source_browser, impl_->canvas);
+
 	if (impl_->canvas) {
 		impl_->canvas->set_source(impl_->source);
 		impl_->canvas->ensure_display();
@@ -1305,6 +1595,14 @@ void sm_trim_preview_panel_t::load_file(const std::string &file_path, int64_t tr
 
 	if (impl_->poll_timer && !impl_->poll_timer->isActive())
 		impl_->poll_timer->start();
+}
+
+void sm_trim_preview_panel_t::set_overlay_preview(const sm_playlist_item_t *overlay_item,
+						  const sm_browser_settings_t *source_browser)
+{
+	if (!impl_)
+		return;
+	impl_->overlay.apply(overlay_item, source_browser, impl_->canvas);
 }
 
 void sm_trim_preview_panel_t::update_trim_bounds(int64_t trim_in_ms, int64_t trim_out_ms, int64_t cue_remaining_ms)

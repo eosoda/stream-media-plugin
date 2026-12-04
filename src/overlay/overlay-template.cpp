@@ -924,6 +924,11 @@ bool parse_template_data_at(const std::string &s, size_t &pos, sm_template_data_
 					return false;
 				out->start_behavior = sm_template_start_behavior_from_int(iv);
 			}
+		} else if (key == "start_delay_ms" || key == "startDelayMs") {
+			int iv = -1;
+			if (!parse_json_int(s, pos, &iv))
+				return false;
+			out->start_delay_ms = (iv < 0) ? -1 : std::clamp(iv, 0, 60000);
 		} else if (key == "auto_hide_sec" || key == "autoHideSec") {
 			int iv = -1;
 			if (!parse_json_int(s, pos, &iv))
@@ -2110,6 +2115,17 @@ sm_template_start_behavior_t sm_template_resolve_start_behavior(const sm_overlay
 	return sm_template_start_behavior_t::SM_TPL_START_MANUAL;
 }
 
+int sm_template_resolve_start_delay_ms(const sm_overlay_template_def_t *tpl_def,
+				       const sm_template_data_t *source_data, const sm_template_data_t *item_data)
+{
+	(void)tpl_def;
+	if (item_data && item_data->start_delay_ms >= 0)
+		return std::clamp(item_data->start_delay_ms, 0, 60000);
+	if (source_data && source_data->start_delay_ms >= 0)
+		return std::clamp(source_data->start_delay_ms, 0, 60000);
+	return SM_TPL_DEFAULT_START_DELAY_MS;
+}
+
 int sm_template_resolve_auto_hide_sec(const sm_overlay_template_def_t *tpl_def, const sm_template_data_t *source_data,
 				      const sm_template_data_t *item_data)
 {
@@ -2243,6 +2259,7 @@ std::string sm_template_data_to_json(const sm_template_data_t &data)
 	oss << "{"
 	    << "\"links_enabled\":" << (data.links_enabled ? "true" : "false") << ","
 	    << "\"start_behavior\":" << static_cast<int>(data.start_behavior) << ","
+	    << "\"start_delay_ms\":" << data.start_delay_ms << ","
 	    << "\"auto_hide_sec\":" << data.auto_hide_sec << ","
 	    << "\"override_hide_on_stop\":" << (data.override_hide_on_stop ? "true" : "false") << ","
 	    << "\"hide_on_stop\":" << (data.hide_on_stop ? "true" : "false") << ","
@@ -2402,8 +2419,8 @@ std::string sm_template_data_signature(const sm_template_data_t &data)
 {
 	std::ostringstream oss;
 	oss << (data.links_enabled ? '1' : '0') << '|' << static_cast<int>(data.start_behavior) << '|'
-	    << data.auto_hide_sec << '|' << (data.override_hide_on_stop ? '1' : '0') << (data.hide_on_stop ? '1' : '0')
-	    << '|';
+	    << data.start_delay_ms << '|' << data.auto_hide_sec << '|' << (data.override_hide_on_stop ? '1' : '0')
+	    << (data.hide_on_stop ? '1' : '0') << '|';
 	for (const auto &ov : data.option_values)
 		oss << ov.first << '=' << ov.second << ',';
 	oss << '|';

@@ -16,6 +16,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -25,10 +26,13 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QTextCursor>
+#include <QTextOption>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QVBoxLayout>
@@ -814,8 +818,10 @@ sm_template_data_editor_widget_t::sm_template_data_editor_widget_t(bool is_sourc
 
 	beh_group_ = new QGroupBox(
 		sm_tr(is_source_level_ ? "OverlaySourceBehaviorGroup" : "OverlayItemBehaviorGroup"), adv_container_);
+	beh_group_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 	auto *beh_form = new QFormLayout(beh_group_);
 	beh_form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+	beh_form->setVerticalSpacing(7);
 
 	start_behavior_combo_ = new QComboBox(beh_group_);
 	if (!is_source_level_) {
@@ -829,6 +835,29 @@ sm_template_data_editor_widget_t::sm_template_data_editor_widget_t(bool is_sourc
 	start_behavior_combo_->addItem(sm_tr("OverlayStartOnCue"),
 				       static_cast<int>(sm_template_start_behavior_t::SM_TPL_START_ON_CUE));
 	beh_form->addRow(sm_tr("OverlayStartBehaviorLabel"), start_behavior_combo_);
+
+	start_delay_label_ = new QLabel(sm_tr("OverlayStartDelayLabel"), beh_group_);
+	start_delay_row_ = new QWidget(beh_group_);
+	auto *delay_row = new QHBoxLayout(start_delay_row_);
+	delay_row->setContentsMargins(0, 0, 0, 0);
+	delay_row->setSpacing(6);
+	if (!is_source_level_) {
+		delay_inherit_check_ = new QCheckBox(sm_tr("OverlayInheritFromSource"), start_delay_row_);
+		QObject::connect(delay_inherit_check_, &QCheckBox::toggled,
+				 [this](bool) { update_behavior_controls_enabled(); });
+		delay_row->addWidget(delay_inherit_check_);
+	}
+	start_delay_spin_ = new QDoubleSpinBox(start_delay_row_);
+	start_delay_spin_->setRange(0.0, 60.0);
+	start_delay_spin_->setSingleStep(0.5);
+	start_delay_spin_->setDecimals(1);
+	start_delay_spin_->setSuffix(" s");
+	start_delay_spin_->setSpecialValueText(sm_tr("OverlayStartDelayImmediate"));
+	start_delay_spin_->setToolTip(sm_tr("OverlayStartDelayTooltip"));
+	start_delay_spin_->setValue(static_cast<double>(SM_TPL_DEFAULT_START_DELAY_MS) / 1000.0);
+	delay_row->addWidget(start_delay_spin_);
+	delay_row->addStretch(1);
+	beh_form->addRow(start_delay_label_, start_delay_row_);
 
 	auto *hide_row = new QHBoxLayout();
 	if (!is_source_level_) {
@@ -864,6 +893,7 @@ sm_template_data_editor_widget_t::sm_template_data_editor_widget_t(bool is_sourc
 
 	options_group_ = new QGroupBox(
 		sm_tr(is_source_level_ ? "OverlaySourceVisualOptionsGroup" : "OverlayItemVisualOptionsGroup"), adv_container_);
+	options_group_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 	options_layout_ = new QVBoxLayout(options_group_);
 	options_layout_->setSpacing(6);
 	adv_layout->addWidget(options_group_);
@@ -888,8 +918,18 @@ void sm_template_data_editor_widget_t::set_advanced_collapsed(bool collapsed)
 					 sm_tr("OverlayTemplateAdvancedSettings"));
 }
 
+void sm_template_data_editor_widget_t::set_video_start_delay_visible(bool visible)
+{
+	if (start_delay_label_)
+		start_delay_label_->setVisible(visible);
+	if (start_delay_row_)
+		start_delay_row_->setVisible(visible);
+}
+
 void sm_template_data_editor_widget_t::update_behavior_controls_enabled()
 {
+	if (start_delay_spin_)
+		start_delay_spin_->setEnabled(!delay_inherit_check_ || !delay_inherit_check_->isChecked());
 	if (auto_hide_spin_ && auto_hide_inherit_check_)
 		auto_hide_spin_->setEnabled(!auto_hide_inherit_check_->isChecked());
 	if (hide_on_stop_check_ && hide_on_stop_inherit_check_)
@@ -906,16 +946,28 @@ void sm_template_data_editor_widget_t::set_template_and_data(const sm_overlay_te
 	// Sync behavior widgets
 	int target_sb = static_cast<int>(data_.start_behavior);
 	if (is_source_level_ && target_sb < 0)
-		target_sb = static_cast<int>(sm_template_start_behavior_t::SM_TPL_START_MANUAL);
+		target_sb = static_cast<int>(sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW);
 	const int sb_idx = start_behavior_combo_->findData(target_sb);
 	if (sb_idx >= 0)
 		start_behavior_combo_->setCurrentIndex(sb_idx);
 
 	if (is_source_level_) {
+		const int eff_delay_ms = (data_.start_delay_ms < 0) ? SM_TPL_DEFAULT_START_DELAY_MS
+								    : std::clamp(data_.start_delay_ms, 0, 60000);
+		if (start_delay_spin_)
+			start_delay_spin_->setValue(static_cast<double>(eff_delay_ms) / 1000.0);
 		auto_hide_spin_->setValue(std::max(0, data_.auto_hide_sec));
 		hide_on_stop_check_->setChecked(data_.override_hide_on_stop ? data_.hide_on_stop
 									    : tpl_def_.default_hide_on_stop);
 	} else {
+		if (delay_inherit_check_)
+			delay_inherit_check_->setChecked(data_.start_delay_ms < 0);
+		if (start_delay_spin_) {
+			const int shown_delay_ms = (data_.start_delay_ms < 0)
+							   ? SM_TPL_DEFAULT_START_DELAY_MS
+							   : std::clamp(data_.start_delay_ms, 0, 60000);
+			start_delay_spin_->setValue(static_cast<double>(shown_delay_ms) / 1000.0);
+		}
 		auto_hide_inherit_check_->setChecked(data_.auto_hide_sec < 0);
 		auto_hide_spin_->setValue(std::max(0, data_.auto_hide_sec));
 		hide_on_stop_inherit_check_->setChecked(!data_.override_hide_on_stop);
@@ -961,12 +1013,17 @@ void sm_template_data_editor_widget_t::rebuild_slots_ui()
 	for (const auto &slot_def : tpl_def_.slot_list) {
 		auto *grp = new QGroupBox(QString::fromUtf8(slot_def.label.c_str()).replace("&", "&&"),
 					  slots_container_);
+		grp->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 		auto *v = new QVBoxLayout(grp);
 		v->setSpacing(6);
 
 		auto *list = new QListWidget(grp);
-		list->setMinimumHeight(86);
-		list->setMaximumHeight(140);
+		list->setMinimumHeight(92);
+		list->setMaximumHeight(150);
+		list->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		list->setWordWrap(true);
+		list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		list->setSpacing(2);
 		v->addWidget(list);
 
 		auto *btn_row = new QHBoxLayout();
@@ -1211,6 +1268,8 @@ void sm_template_data_editor_widget_t::rebuild_options_ui()
 	auto *form = new QFormLayout(form_holder);
 	form->setContentsMargins(0, 0, 0, 0);
 	form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+	form->setVerticalSpacing(6);
+	form->setHorizontalSpacing(10);
 
 	auto find_saved = [&](const std::string &key) -> std::string {
 		for (const auto &kv : data_.option_values) {
@@ -1278,6 +1337,8 @@ void sm_template_data_editor_widget_t::rebuild_options_ui()
 			form->addRow(QString(), ui.check);
 		} else {
 			ui.line_edit = new QLineEdit(QString::fromUtf8(shown.c_str()), form_holder);
+			ui.line_edit->setCursorPosition(0);
+			ui.line_edit->setToolTip(QString::fromUtf8(shown.c_str()));
 			ui.line_edit->setPlaceholderText(
 				is_source_level_ ? QString::fromUtf8(opt.default_value.c_str())
 						 : sm_tr("OverlayInheritFromSource"));
@@ -1293,11 +1354,16 @@ sm_template_data_t sm_template_data_editor_widget_t::collect_data() const
 {
 	sm_template_data_t out = data_;
 	out.start_behavior = sm_template_start_behavior_from_int(start_behavior_combo_->currentData().toInt());
+	const int delay_ms_val =
+		start_delay_spin_ ? std::clamp(static_cast<int>(std::llround(start_delay_spin_->value() * 1000.0)), 0, 60000)
+				  : SM_TPL_DEFAULT_START_DELAY_MS;
 	if (is_source_level_) {
+		out.start_delay_ms = delay_ms_val;
 		out.auto_hide_sec = auto_hide_spin_->value();
 		out.override_hide_on_stop = true;
 		out.hide_on_stop = hide_on_stop_check_->isChecked();
 	} else {
+		out.start_delay_ms = (delay_inherit_check_ && delay_inherit_check_->isChecked()) ? -1 : delay_ms_val;
 		out.auto_hide_sec = auto_hide_inherit_check_->isChecked() ? -1 : auto_hide_spin_->value();
 		out.override_hide_on_stop = !hide_on_stop_inherit_check_->isChecked();
 		out.hide_on_stop = hide_on_stop_check_->isChecked();
@@ -1350,79 +1416,87 @@ bool sm_open_template_studio(QWidget *parent, const std::string &template_id, bo
 sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : QDialog(parent)
 {
 	setWindowTitle(sm_tr("OverlayTemplatesMgrTitle"));
-	setMinimumSize(820, 520);
+	setMinimumSize(900, 560);
+	resize(940, 620);
 
 	const sm_theme_tokens_t th = sm_theme_from_widget(this);
 
 	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(12, 12, 12, 12);
 	root->setSpacing(10);
 
 	auto *hint = new QLabel(sm_tr("OverlayTemplatesMgrHint"), this);
 	hint->setWordWrap(true);
-	hint->setStyleSheet("color: #94a3b8; font-size: 11px;");
+	hint->setStyleSheet(QString("color: %1; font-size: 11px;").arg(sm_qs(th.text_muted)));
 	root->addWidget(hint);
 
 	auto *split = new QSplitter(Qt::Horizontal, this);
+	split->setChildrenCollapsible(false);
 
-	// Left pane: list + action buttons (max 2 wide buttons per row, Yami-safe widths)
+	// Left pane: template library + clean paired action grid
 	auto *left = new QWidget(split);
-	left->setMinimumWidth(300);
+	left->setMinimumWidth(316);
 	auto *left_v = new QVBoxLayout(left);
-	left_v->setContentsMargins(0, 0, 0, 0);
+	left_v->setContentsMargins(0, 0, 6, 0);
 	left_v->setSpacing(6);
 
 	tpl_list_ = new QListWidget(left);
+	tpl_list_->setSpacing(2);
 	left_v->addWidget(tpl_list_, 1);
 
 	auto *left_btns_1 = new QHBoxLayout();
 	left_btns_1->setSpacing(6);
-	register_btn_ = new QPushButton(sm_tr("OverlayTemplatesRegisterBtn"), left);
-	configure_compact_text_btn(register_btn_, th, 26, 11, 10, false);
-	clone_btn_ = new QPushButton(sm_tr("OverlayTemplatesCloneBtn"), left);
-	configure_compact_text_btn(clone_btn_, th, 26, 11, 10, false);
-	left_btns_1->addWidget(register_btn_, 1);
-	left_btns_1->addWidget(clone_btn_, 1);
-	left_v->addLayout(left_btns_1);
-
-	auto *left_btns_2 = new QHBoxLayout();
-	left_btns_2->setSpacing(6);
-	reload_manifest_btn_ = new QPushButton(sm_tr("OverlayTemplatesReloadManifestBtn"), left);
-	configure_compact_text_btn(reload_manifest_btn_, th, 26, 11, 10, false);
-	preview_btn_ = new QPushButton(sm_tr("OverlayTemplatesPreviewBtn"), left);
-	configure_compact_text_btn(preview_btn_, th, 26, 11, 10, false);
-	left_btns_2->addWidget(reload_manifest_btn_, 1);
-	left_btns_2->addWidget(preview_btn_, 1);
-	left_v->addLayout(left_btns_2);
-
-	auto *left_btns_3 = new QHBoxLayout();
-	left_btns_3->setSpacing(6);
 	create_studio_btn_ = new QPushButton(sm_tr("OverlayTemplatesCreateStudioBtn"), left);
 	configure_compact_text_btn(create_studio_btn_, th, 26, 11, 10, true);
 	edit_studio_btn_ = new QPushButton(sm_tr("OverlayTemplatesEditStudioBtn"), left);
 	configure_compact_text_btn(edit_studio_btn_, th, 26, 11, 10, false);
-	left_btns_3->addWidget(create_studio_btn_, 1);
-	left_btns_3->addWidget(edit_studio_btn_, 1);
+	left_btns_1->addWidget(create_studio_btn_, 1);
+	left_btns_1->addWidget(edit_studio_btn_, 1);
+	left_v->addLayout(left_btns_1);
+
+	auto *left_btns_2 = new QHBoxLayout();
+	left_btns_2->setSpacing(6);
+	register_btn_ = new QPushButton(sm_tr("OverlayTemplatesRegisterBtn"), left);
+	configure_compact_text_btn(register_btn_, th, 26, 11, 10, false);
+	clone_btn_ = new QPushButton(sm_tr("OverlayTemplatesCloneBtn"), left);
+	configure_compact_text_btn(clone_btn_, th, 26, 11, 10, false);
+	left_btns_2->addWidget(register_btn_, 1);
+	left_btns_2->addWidget(clone_btn_, 1);
+	left_v->addLayout(left_btns_2);
+
+	auto *left_btns_3 = new QHBoxLayout();
+	left_btns_3->setSpacing(6);
+	reload_manifest_btn_ = new QPushButton(sm_tr("OverlayTemplatesReloadManifestBtn"), left);
+	configure_compact_text_btn(reload_manifest_btn_, th, 26, 11, 10, false);
+	preview_btn_ = new QPushButton(sm_tr("OverlayTemplatesPreviewBtn"), left);
+	configure_compact_text_btn(preview_btn_, th, 26, 11, 10, false);
+	left_btns_3->addWidget(reload_manifest_btn_, 1);
+	left_btns_3->addWidget(preview_btn_, 1);
 	left_v->addLayout(left_btns_3);
 
 	auto *left_btns_4 = new QHBoxLayout();
 	left_btns_4->setSpacing(6);
 	remove_btn_ = new QPushButton(sm_tr("DockBtnRemove"), left);
-	configure_compact_text_btn(remove_btn_, th, 26, 11, 10, false);
-	left_btns_4->addWidget(remove_btn_, 1);
+	configure_compact_text_btn(remove_btn_, th, 26, 11, 12, false);
+	left_btns_4->addStretch(1);
+	left_btns_4->addWidget(remove_btn_);
 	left_v->addLayout(left_btns_4);
 
 	// Right pane: details & slot schema editor
 	auto *right = new QWidget(split);
 	auto *right_v = new QVBoxLayout(right);
-	right_v->setContentsMargins(6, 0, 0, 0);
+	right_v->setContentsMargins(8, 0, 0, 0);
 	right_v->setSpacing(8);
 
 	badge_lbl_ = new QLabel(right);
+	badge_lbl_->setWordWrap(true);
 	badge_lbl_->setStyleSheet("font-weight: 700; font-size: 12px;");
 	right_v->addWidget(badge_lbl_);
 
 	auto *meta_form = new QFormLayout();
 	meta_form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+	meta_form->setVerticalSpacing(7);
+	meta_form->setHorizontalSpacing(10);
 	name_edit_ = new QLineEdit(right);
 	auto *path_row = new QHBoxLayout();
 	path_row->setSpacing(6);
@@ -1431,7 +1505,11 @@ sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : 
 	configure_compact_text_btn(browse_path_btn_, th, 26, 11, 10, false);
 	path_row->addWidget(path_edit_, 1);
 	path_row->addWidget(browse_path_btn_);
-	desc_edit_ = new QLineEdit(right);
+	desc_edit_ = new QPlainTextEdit(right);
+	desc_edit_->setFixedHeight(54);
+	desc_edit_->setWordWrapMode(QTextOption::WordWrap);
+	desc_edit_->setTabChangesFocus(true);
+	desc_edit_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
 	meta_form->addRow(sm_tr("OverlayTemplateNameLabel"), name_edit_);
 	meta_form->addRow(sm_tr("OverlayTemplateHtmlPathLabel"), path_row);
@@ -1440,7 +1518,12 @@ sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : 
 
 	auto *slots_grp = new QGroupBox(sm_tr("OverlayTemplateSlotsGroup"), right);
 	auto *slots_v = new QVBoxLayout(slots_grp);
+	slots_v->setSpacing(6);
 	slots_list_ = new QListWidget(slots_grp);
+	slots_list_->setMinimumHeight(130);
+	slots_list_->setWordWrap(true);
+	slots_list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	slots_list_->setSpacing(2);
 	slots_v->addWidget(slots_list_, 1);
 	auto *slot_btns = new QHBoxLayout();
 	slot_btns->setSpacing(6);
@@ -1457,22 +1540,23 @@ sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : 
 	slots_v->addLayout(slot_btns);
 	right_v->addWidget(slots_grp, 1);
 
-	auto *save_row = new QHBoxLayout();
-	save_row->addStretch(1);
-	save_tpl_btn_ = new QPushButton(sm_tr("OverlayTemplateSaveChangesBtn"), right);
-	configure_compact_text_btn(save_tpl_btn_, th, 28, 11, 14, true);
-	save_row->addWidget(save_tpl_btn_);
-	right_v->addLayout(save_row);
-
 	split->addWidget(left);
 	split->addWidget(right);
 	split->setStretchFactor(0, 2);
 	split->setStretchFactor(1, 3);
 	root->addWidget(split, 1);
 
-	auto *footer = new QDialogButtonBox(QDialogButtonBox::Close, this);
-	QObject::connect(footer, &QDialogButtonBox::rejected, this, &QDialog::accept);
-	root->addWidget(footer);
+	auto *footer_row = new QHBoxLayout();
+	footer_row->setSpacing(8);
+	footer_row->addStretch(1);
+	save_tpl_btn_ = new QPushButton(sm_tr("OverlayTemplateSaveChangesBtn"), this);
+	configure_compact_text_btn(save_tpl_btn_, th, 28, 11, 14, true);
+	footer_row->addWidget(save_tpl_btn_);
+	auto *close_btn = new QPushButton(sm_tr("SettingsCloseBtn"), this);
+	configure_compact_text_btn(close_btn, th, 28, 11, 14, false);
+	QObject::connect(close_btn, &QPushButton::clicked, this, &QDialog::accept);
+	footer_row->addWidget(close_btn);
+	root->addLayout(footer_row);
 
 	QObject::connect(tpl_list_, &QListWidget::currentRowChanged, [this](int row) {
 		current_row_ = row;
@@ -1562,9 +1646,18 @@ void sm_overlay_templates_dialog_t::load_selected_into_editor()
 
 	badge_lbl_->setText(editing_def_.is_builtin ? sm_tr("OverlayTemplateBuiltinReadonlyHint")
 						    : sm_tr("OverlayTemplateCustomEditableHint"));
-	name_edit_->setText(QString::fromUtf8(editing_def_.name.c_str()));
-	path_edit_->setText(QString::fromUtf8(editing_def_.html_path.c_str()));
-	desc_edit_->setText(QString::fromUtf8(editing_def_.description.c_str()));
+	const QString tpl_name = QString::fromUtf8(editing_def_.name.c_str());
+	const QString tpl_path = QString::fromUtf8(editing_def_.html_path.c_str());
+	const QString tpl_desc = QString::fromUtf8(editing_def_.description.c_str());
+	name_edit_->setText(tpl_name);
+	name_edit_->setCursorPosition(0);
+	name_edit_->setToolTip(tpl_name);
+	path_edit_->setText(tpl_path);
+	path_edit_->setCursorPosition(0);
+	path_edit_->setToolTip(tpl_path);
+	desc_edit_->setPlainText(tpl_desc);
+	desc_edit_->moveCursor(QTextCursor::Start);
+	desc_edit_->setToolTip(tpl_desc);
 
 	name_edit_->setReadOnly(!editing_is_custom_);
 	path_edit_->setReadOnly(!editing_is_custom_);
@@ -1748,7 +1841,7 @@ void sm_overlay_templates_dialog_t::save_current_custom_template()
 		return;
 	editing_def_.name = name_edit_->text().trimmed().toUtf8().toStdString();
 	editing_def_.html_path = path_edit_->text().trimmed().toUtf8().toStdString();
-	editing_def_.description = desc_edit_->text().trimmed().toUtf8().toStdString();
+	editing_def_.description = desc_edit_->toPlainText().trimmed().toUtf8().toStdString();
 
 	sm_global_config_t cfg = sm_global_config_get();
 	for (auto &t : cfg.overlay_templates) {

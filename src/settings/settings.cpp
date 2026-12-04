@@ -2618,10 +2618,16 @@ sm_source_settings_t sm_settings_load_from_data(obs_data_t *settings)
 	const char *tpl_id = obs_data_get_string(settings, "browser_template_id");
 	out.browser.template_id = (tpl_id && tpl_id[0] != '\0') ? tpl_id : "";
 	const char *tpl_data_json = obs_data_get_string(settings, "browser_template_data_json");
-	if (tpl_data_json && tpl_data_json[0] != '\0')
+	if (tpl_data_json && tpl_data_json[0] != '\0') {
 		sm_template_data_from_json(tpl_data_json, &out.browser.template_data);
-	else
-		out.browser.template_data.start_behavior = sm_template_start_behavior_t::SM_TPL_START_MANUAL;
+		if (out.browser.template_data.start_behavior == sm_template_start_behavior_t::SM_TPL_START_INHERIT)
+			out.browser.template_data.start_behavior = sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW;
+		if (out.browser.template_data.start_delay_ms < 0)
+			out.browser.template_data.start_delay_ms = SM_TPL_DEFAULT_START_DELAY_MS;
+	} else {
+		out.browser.template_data.start_behavior = sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW;
+		out.browser.template_data.start_delay_ms = SM_TPL_DEFAULT_START_DELAY_MS;
+	}
 	out.browser.auto_resolution = obs_data_get_bool(settings, "browser_auto_resolution");
 	out.browser.width = static_cast<uint32_t>(
 		std::max<long long>(16, obs_data_get_int(settings, "browser_width")));

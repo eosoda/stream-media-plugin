@@ -14,6 +14,7 @@ namespace sm {
 
 inline constexpr const char *SM_BUILTIN_NEWS_GC_TEMPLATE_ID = "builtin_news_gc_lower_third";
 inline constexpr const char *SM_BUILTIN_NEWS_GC_REL_PATH = "templates/news-gc-lower-third.html";
+inline constexpr int SM_TPL_DEFAULT_START_DELAY_MS = 1000;
 
 enum class sm_overlay_mode_t : int {
 	SM_OVERLAY_MODE_TEMPLATE = 0, // Default: Overlay Template (Lower Third / GC)
@@ -107,7 +108,8 @@ struct sm_template_data_t {
 	std::vector<std::pair<std::string, std::string>> option_values; // local visual option overrides
 	bool links_enabled = true;
 	sm_template_start_behavior_t start_behavior = sm_template_start_behavior_t::SM_TPL_START_INHERIT;
-	int auto_hide_sec = -1; // -1 = inherit from Source/Template; 0 = hold; >0 = auto-hide seconds
+	int start_delay_ms = -1; // -1 = inherit from Source (default 1000 ms); 0..60000 ms explicit Program delay
+	int auto_hide_sec = -1;  // -1 = inherit from Source/Template; 0 = hold; >0 = auto-hide seconds
 	bool override_hide_on_stop = false;
 	bool hide_on_stop = true;
 };
@@ -194,6 +196,8 @@ sm_template_resolve_options(const sm_overlay_template_def_t *tpl_def, const sm_t
 sm_template_start_behavior_t sm_template_resolve_start_behavior(const sm_overlay_template_def_t *tpl_def,
 								const sm_template_data_t *source_data,
 								const sm_template_data_t *item_data);
+int sm_template_resolve_start_delay_ms(const sm_overlay_template_def_t *tpl_def,
+				       const sm_template_data_t *source_data, const sm_template_data_t *item_data);
 int sm_template_resolve_auto_hide_sec(const sm_overlay_template_def_t *tpl_def, const sm_template_data_t *source_data,
 				      const sm_template_data_t *item_data);
 bool sm_template_resolve_hide_on_stop(const sm_overlay_template_def_t *tpl_def, const sm_template_data_t *source_data,

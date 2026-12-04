@@ -737,6 +737,46 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 	ov_tpl_row->addWidget(ov_open_html_btn_);
 	ov_tpl_row->addStretch(1);
 	ov_form->addRow("", ov_tpl_row);
+
+	ov_br_start_combo_ = new QComboBox(overlay_group_);
+	ov_br_start_combo_->addItem(QString::fromUtf8(obs_module_text("OverlayStartInherit")),
+				    static_cast<int>(sm_template_start_behavior_t::SM_TPL_START_INHERIT));
+	ov_br_start_combo_->addItem(QString::fromUtf8(obs_module_text("OverlayStartAutoShow")),
+				    static_cast<int>(sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW));
+	ov_br_start_combo_->addItem(QString::fromUtf8(obs_module_text("OverlayStartManual")),
+				    static_cast<int>(sm_template_start_behavior_t::SM_TPL_START_MANUAL));
+	if (const int bidx = ov_br_start_combo_->findData(
+		    static_cast<int>(item_.overlay_template_data.start_behavior));
+	    bidx >= 0) {
+		ov_br_start_combo_->setCurrentIndex(bidx);
+	}
+	ov_form->addRow(QString::fromUtf8(obs_module_text("OverlayStartBehaviorLabel")), ov_br_start_combo_);
+
+	auto *ov_br_delay_row = new QHBoxLayout();
+	ov_br_delay_row->setSpacing(6);
+	ov_br_delay_inherit_check_ = new QCheckBox(QString::fromUtf8(obs_module_text("OverlayStartInherit")),
+						   overlay_group_);
+	ov_br_delay_spin_ = new QDoubleSpinBox(overlay_group_);
+	ov_br_delay_spin_->setRange(0.0, 60.0);
+	ov_br_delay_spin_->setSingleStep(0.5);
+	ov_br_delay_spin_->setDecimals(1);
+	ov_br_delay_spin_->setSuffix(" s");
+	ov_br_delay_spin_->setSpecialValueText(QString::fromUtf8(obs_module_text("OverlayStartDelayImmediate")));
+	ov_br_delay_spin_->setToolTip(QString::fromUtf8(obs_module_text("OverlayStartDelayTooltip")));
+	{
+		const bool inherit_delay = (item_.overlay_template_data.start_delay_ms < 0);
+		ov_br_delay_inherit_check_->setChecked(inherit_delay);
+		const int ms = inherit_delay ? SM_TPL_DEFAULT_START_DELAY_MS
+					     : item_.overlay_template_data.start_delay_ms;
+		ov_br_delay_spin_->setValue(static_cast<double>(ms) / 1000.0);
+		ov_br_delay_spin_->setEnabled(!inherit_delay);
+	}
+	QObject::connect(ov_br_delay_inherit_check_, &QCheckBox::toggled,
+			 [this](bool inherit) { ov_br_delay_spin_->setEnabled(!inherit); });
+	ov_br_delay_row->addWidget(ov_br_delay_inherit_check_);
+	ov_br_delay_row->addWidget(ov_br_delay_spin_, 1);
+	ov_form->addRow(QString::fromUtf8(obs_module_text("OverlayStartDelayLabel")), ov_br_delay_row);
+
 	ov_br_v->addWidget(overlay_group_);
 	adv_layout->addWidget(ov_browser_panel_);
 
@@ -930,6 +970,38 @@ int64_t sm_playlist_item_dialog_t::current_cue_remaining_ms() const
 	return std::max<int64_t>(0, static_cast<int64_t>(std::llround(cue_remaining_spin_->value() * 1000.0)));
 }
 
+sm_playlist_item_t sm_playlist_item_dialog_t::build_live_overlay_item_snapshot() const
+{
+	sm_playlist_item_t out = item_;
+	out.overlay_mode = ov_mode_combo_ ? sm_item_overlay_mode_from_int(ov_mode_combo_->currentData().toInt())
+					  : sm_item_overlay_mode_t::SM_ITEM_OVERLAY_INHERIT;
+	out.use_custom_overlay = (out.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_BROWSER);
+	out.overlay_visible = ov_visible_check_ ? ov_visible_check_->isChecked() : item_.overlay_visible;
+	out.overlay_is_local_file = ov_local_check_ ? ov_local_check_->isChecked() : item_.overlay_is_local_file;
+	out.overlay_url = ov_url_edit_ ? ov_url_edit_->text().trimmed().toUtf8().constData() : item_.overlay_url;
+	out.overlay_local_file = ov_file_edit_ ? ov_file_edit_->text().trimmed().toUtf8().constData()
+					       : item_.overlay_local_file;
+	if (out.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_TEMPLATE && ov_tpl_combo_)
+		out.overlay_template_id = ov_tpl_combo_->currentData().toString().toUtf8().toStdString();
+	else
+		out.overlay_template_id.clear();
+	if (ov_tpl_editor_ && out.overlay_mode != sm_item_overlay_mode_t::SM_ITEM_OVERLAY_BROWSER) {
+		out.overlay_template_data = ov_tpl_editor_->collect_data();
+	} else if (out.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_BROWSER) {
+		if (ov_br_start_combo_) {
+			out.overlay_template_data.start_behavior =
+				sm_template_start_behavior_from_int(ov_br_start_combo_->currentData().toInt());
+		}
+		if (ov_br_delay_inherit_check_ && ov_br_delay_inherit_check_->isChecked()) {
+			out.overlay_template_data.start_delay_ms = -1;
+		} else if (ov_br_delay_spin_) {
+			out.overlay_template_data.start_delay_ms =
+				static_cast<int>(std::lround(ov_br_delay_spin_->value() * 1000.0));
+		}
+	}
+	return out;
+}
+
 #if defined(SM_ENABLE_CUE_PREVIEW)
 void sm_playlist_item_dialog_t::load_trim_preview_if_ready()
 {
@@ -937,8 +1009,9 @@ void sm_playlist_item_dialog_t::load_trim_preview_if_ready()
 		return;
 	const std::string path = file_edit_->text().trimmed().toUtf8().constData();
 	if (sm_drop_is_compatible_video_file(path) && QFileInfo::exists(QString::fromUtf8(path.c_str()))) {
+		const sm_playlist_item_t live_ov = build_live_overlay_item_snapshot();
 		trim_preview_->load_file(path, current_trim_in_ms(), current_trim_out_ms(),
-					 current_cue_remaining_ms());
+					 current_cue_remaining_ms(), &live_ov, &source_browser_);
 	} else {
 		trim_preview_->stop_and_release();
 	}
@@ -1258,19 +1331,15 @@ bool sm_playlist_item_dialog_t::validate_and_collect()
 		std::max<int64_t>(0, static_cast<int64_t>(std::llround(cue_remaining_spin_->value() * 1000.0)));
 	item_.cue_show_overlay = cue_overlay_check_->isChecked();
 
-	item_.overlay_mode = ov_mode_combo_ ? sm_item_overlay_mode_from_int(ov_mode_combo_->currentData().toInt())
-					    : sm_item_overlay_mode_t::SM_ITEM_OVERLAY_INHERIT;
-	item_.use_custom_overlay = (item_.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_BROWSER);
-	item_.overlay_visible = ov_visible_check_->isChecked();
-	item_.overlay_is_local_file = ov_local_check_->isChecked();
-	item_.overlay_url = ov_url_edit_->text().trimmed().toUtf8().constData();
-	item_.overlay_local_file = ov_file_edit_->text().trimmed().toUtf8().constData();
-	if (item_.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_TEMPLATE && ov_tpl_combo_)
-		item_.overlay_template_id = ov_tpl_combo_->currentData().toString().toUtf8().toStdString();
-	else
-		item_.overlay_template_id.clear();
-	if (ov_tpl_editor_)
-		item_.overlay_template_data = ov_tpl_editor_->collect_data();
+	const sm_playlist_item_t ov_snap = build_live_overlay_item_snapshot();
+	item_.overlay_mode = ov_snap.overlay_mode;
+	item_.use_custom_overlay = ov_snap.use_custom_overlay;
+	item_.overlay_visible = ov_snap.overlay_visible;
+	item_.overlay_is_local_file = ov_snap.overlay_is_local_file;
+	item_.overlay_url = ov_snap.overlay_url;
+	item_.overlay_local_file = ov_snap.overlay_local_file;
+	item_.overlay_template_id = ov_snap.overlay_template_id;
+	item_.overlay_template_data = ov_snap.overlay_template_data;
 	return true;
 }
 
@@ -1471,6 +1540,22 @@ void sm_playlist_item_dialog_t::load_item_into_ui(const sm_playlist_item_t &next
 	ov_local_check_->setChecked(item_.overlay_is_local_file);
 	ov_url_edit_->setText(QString::fromUtf8(item_.overlay_url.c_str()));
 	ov_file_edit_->setText(QString::fromUtf8(item_.overlay_local_file.c_str()));
+	if (ov_br_start_combo_) {
+		const QSignalBlocker sb(ov_br_start_combo_);
+		const int bidx = ov_br_start_combo_->findData(
+			static_cast<int>(item_.overlay_template_data.start_behavior));
+		ov_br_start_combo_->setCurrentIndex(bidx >= 0 ? bidx : 0);
+	}
+	if (ov_br_delay_inherit_check_ && ov_br_delay_spin_) {
+		const QSignalBlocker b1(ov_br_delay_inherit_check_);
+		const QSignalBlocker b2(ov_br_delay_spin_);
+		const bool inherit_delay = (item_.overlay_template_data.start_delay_ms < 0);
+		ov_br_delay_inherit_check_->setChecked(inherit_delay);
+		const int ms = inherit_delay ? SM_TPL_DEFAULT_START_DELAY_MS
+					     : item_.overlay_template_data.start_delay_ms;
+		ov_br_delay_spin_->setValue(static_cast<double>(ms) / 1000.0);
+		ov_br_delay_spin_->setEnabled(!inherit_delay);
+	}
 	if (ov_tpl_editor_) {
 		const std::string eff_tid =
 			(next_ov_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_TEMPLATE &&
@@ -2352,6 +2437,7 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 	tpl_v->addLayout(tpl_pick_row);
 
 	br_tpl_editor_ = new sm_template_data_editor_widget_t(true, br_tpl_panel_);
+	br_tpl_editor_->set_advanced_collapsed(false);
 	tpl_v->addWidget(br_tpl_editor_);
 	br_root->addWidget(br_tpl_panel_);
 
@@ -2479,6 +2565,36 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 	br_tpl_row->addWidget(br_open_html_btn);
 	br_tpl_row->addStretch(1);
 	br_form->addRow(QString(), br_tpl_row);
+
+	br_br_start_combo_ = new QComboBox(br_browser_panel_);
+	br_br_start_combo_->addItem(QString::fromUtf8(obs_module_text("OverlayStartAutoShow")),
+				    static_cast<int>(sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW));
+	br_br_start_combo_->addItem(QString::fromUtf8(obs_module_text("OverlayStartManual")),
+				    static_cast<int>(sm_template_start_behavior_t::SM_TPL_START_MANUAL));
+	if (initial.browser.template_data.start_behavior == sm_template_start_behavior_t::SM_TPL_START_MANUAL) {
+		if (const int bidx = br_br_start_combo_->findData(
+			    static_cast<int>(sm_template_start_behavior_t::SM_TPL_START_MANUAL));
+		    bidx >= 0) {
+			br_br_start_combo_->setCurrentIndex(bidx);
+		}
+	}
+	br_form->addRow(QString::fromUtf8(obs_module_text("OverlayStartBehaviorLabel")), br_br_start_combo_);
+
+	br_br_delay_spin_ = new QDoubleSpinBox(br_browser_panel_);
+	br_br_delay_spin_->setRange(0.0, 60.0);
+	br_br_delay_spin_->setSingleStep(0.5);
+	br_br_delay_spin_->setDecimals(1);
+	br_br_delay_spin_->setSuffix(" s");
+	br_br_delay_spin_->setSpecialValueText(QString::fromUtf8(obs_module_text("OverlayStartDelayImmediate")));
+	br_br_delay_spin_->setToolTip(QString::fromUtf8(obs_module_text("OverlayStartDelayTooltip")));
+	{
+		const int ms = initial.browser.template_data.start_delay_ms >= 0
+				       ? initial.browser.template_data.start_delay_ms
+				       : SM_TPL_DEFAULT_START_DELAY_MS;
+		br_br_delay_spin_->setValue(static_cast<double>(ms) / 1000.0);
+	}
+	br_form->addRow(QString::fromUtf8(obs_module_text("OverlayStartDelayLabel")), br_br_delay_spin_);
+
 	br_root->addWidget(br_browser_panel_);
 
 	// Shared Browser Layer canvas/render controls (visibility, resolution, FPS, transparency, audio, reload)
@@ -2628,8 +2744,20 @@ sm_source_profile_t sm_source_profile_dialog_t::result_profile() const
 						: sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE;
 	if (br_tpl_combo_ && br_tpl_combo_->count() > 0)
 		p.browser.template_id = br_tpl_combo_->currentData().toString().toUtf8().toStdString();
-	if (br_tpl_editor_)
-		p.browser.template_data = br_tpl_editor_->collect_data();
+	if (p.browser.overlay_mode == sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE) {
+		if (br_tpl_editor_)
+			p.browser.template_data = br_tpl_editor_->collect_data();
+	} else {
+		p.browser.template_data = profile_.browser.template_data;
+		if (br_br_start_combo_) {
+			p.browser.template_data.start_behavior =
+				sm_template_start_behavior_from_int(br_br_start_combo_->currentData().toInt());
+		}
+		if (br_br_delay_spin_) {
+			p.browser.template_data.start_delay_ms =
+				static_cast<int>(std::lround(br_br_delay_spin_->value() * 1000.0));
+		}
+	}
 	p.browser.visible = br_visible_check_ ? br_visible_check_->isChecked() : true;
 	p.browser.is_local_file = br_local_check_ ? br_local_check_->isChecked() : false;
 	p.browser.url = br_url_edit_ ? br_url_edit_->text().trimmed().toUtf8().constData() : std::string();

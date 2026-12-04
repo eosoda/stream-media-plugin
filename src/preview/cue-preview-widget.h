@@ -47,7 +47,7 @@ public:
 
 	void set_on_take_callback(std::function<void(const std::string &item_id)> cb);
 	void set_on_take_at_callback(std::function<void(const std::string &item_id, int64_t position_ms)> cb);
-	void load_item(const sm_playlist_item_t &item);
+	void load_item(const sm_playlist_item_t &item, const sm_browser_settings_t *source_browser = nullptr);
 	void clear_and_hide();
 	void shutdown();
 	bool is_open() const;
@@ -75,7 +75,10 @@ public:
 	void set_on_duration_known(std::function<void(int64_t duration_ms)> cb);
 
 	void load_file(const std::string &file_path, int64_t trim_in_ms, int64_t trim_out_ms,
-		       int64_t cue_remaining_ms = 0);
+		       int64_t cue_remaining_ms = 0, const sm_playlist_item_t *overlay_item = nullptr,
+		       const sm_browser_settings_t *source_browser = nullptr);
+	void set_overlay_preview(const sm_playlist_item_t *overlay_item,
+				 const sm_browser_settings_t *source_browser = nullptr);
 	void update_trim_bounds(int64_t trim_in_ms, int64_t trim_out_ms, int64_t cue_remaining_ms = 0);
 	void test_trim_segment();
 	void jump_to_in();

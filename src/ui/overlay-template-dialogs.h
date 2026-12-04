@@ -18,10 +18,12 @@ Copyright (C) 2026 StreamMedia Contributors
 
 class QCheckBox;
 class QComboBox;
+class QDoubleSpinBox;
 class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
 class QTabWidget;
@@ -38,6 +40,7 @@ public:
 	void set_template_and_data(const sm_overlay_template_def_t *tpl_def, const sm_template_data_t &data);
 	sm_template_data_t collect_data() const;
 	void set_advanced_collapsed(bool collapsed);
+	void set_video_start_delay_visible(bool visible);
 
 private:
 	void rebuild_slots_ui();
@@ -61,6 +64,10 @@ private:
 	QCheckBox *auto_link_check_ = nullptr;
 
 	QComboBox *start_behavior_combo_ = nullptr;
+	QLabel *start_delay_label_ = nullptr;
+	QWidget *start_delay_row_ = nullptr;
+	QCheckBox *delay_inherit_check_ = nullptr;
+	QDoubleSpinBox *start_delay_spin_ = nullptr;
 	QCheckBox *auto_hide_inherit_check_ = nullptr;
 	QSpinBox *auto_hide_spin_ = nullptr;
 	QCheckBox *hide_on_stop_inherit_check_ = nullptr;
@@ -149,7 +156,7 @@ private:
 	QLineEdit *name_edit_ = nullptr;
 	QLineEdit *path_edit_ = nullptr;
 	QPushButton *browse_path_btn_ = nullptr;
-	QLineEdit *desc_edit_ = nullptr;
+	QPlainTextEdit *desc_edit_ = nullptr;
 	QListWidget *slots_list_ = nullptr;
 	QPushButton *add_slot_btn_ = nullptr;
 	QPushButton *edit_slot_btn_ = nullptr;

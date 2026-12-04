@@ -288,8 +288,8 @@ bool sm_open_overlay_source_editor_dialog(const std::string &overlay_uuid, QWidg
 	QDialog dlg(parent);
 	dlg.setWindowTitle(QString("%1 — %2").arg(sm_ovl_tr("OverlayDockEditTitle"),
 						  QString::fromUtf8(snap.source_name.c_str())));
-	dlg.setMinimumSize(600, 560);
-	dlg.resize(680, 640);
+	dlg.setMinimumSize(640, 560);
+	dlg.resize(740, 720);
 
 	const sm_theme_tokens_t th = sm_theme_from_widget(parent ? parent : &dlg);
 
@@ -337,12 +337,22 @@ bool sm_open_overlay_source_editor_dialog(const std::string &overlay_uuid, QWidg
 	top_form->addRow(QString(), audio_chk);
 	root->addLayout(top_form);
 
-	auto *editor = new sm_template_data_editor_widget_t(true, &dlg);
+	auto *scroll = new QScrollArea(&dlg);
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	auto *scroll_body = new QWidget(scroll);
+	auto *body_lay = new QVBoxLayout(scroll_body);
+	body_lay->setContentsMargins(0, 0, 6, 0);
+	body_lay->setSpacing(10);
+
+	auto *editor = new sm_template_data_editor_widget_t(true, scroll_body);
+	editor->set_video_start_delay_visible(false);
 	const auto *initial_def = sm_template_find_by_id(templates, snap.template_id);
 	if (!initial_def && !templates.empty())
 		initial_def = &templates.front();
 	editor->set_template_and_data(initial_def, snap.template_data);
-	root->addWidget(editor, 1);
+	body_lay->addWidget(editor);
 
 	QObject::connect(tpl_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), [&](int idx) {
 		if (idx < 0 || idx >= static_cast<int>(templates.size()))
@@ -370,7 +380,7 @@ bool sm_open_overlay_source_editor_dialog(const std::string &overlay_uuid, QWidg
 
 	QListWidget *excluded_list = nullptr;
 	if (snap.is_global) {
-		auto *excl_toggle = new QPushButton(&dlg);
+		auto *excl_toggle = new QPushButton(scroll_body);
 		excl_toggle->setFlat(true);
 		excl_toggle->setFocusPolicy(Qt::NoFocus);
 		excl_toggle->setCursor(Qt::PointingHandCursor);
@@ -379,7 +389,8 @@ bool sm_open_overlay_source_editor_dialog(const std::string &overlay_uuid, QWidg
 				"border: none; padding: 4px 2px; margin: 0px; min-width: 0px; }")
 				.arg(sm_qs(th.text_secondary)));
 
-		auto *excl_box = new QFrame(&dlg);
+		auto *excl_box = new QFrame(scroll_body);
+		excl_box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 		excl_box->setObjectName("smExcludedScenesBox");
 		excl_box->setStyleSheet(
 			QString("QFrame#smExcludedScenesBox { background-color: %1; border: 1px solid %2; "
@@ -396,7 +407,8 @@ bool sm_open_overlay_source_editor_dialog(const std::string &overlay_uuid, QWidg
 		excl_lay->addWidget(hint);
 
 		excluded_list = new QListWidget(excl_box);
-		excluded_list->setMaximumHeight(120);
+		excluded_list->setMinimumHeight(110);
+		excluded_list->setMaximumHeight(160);
 		excluded_list->setStyleSheet(
 			QString("QListWidget { background-color: %1; border: 1px solid %2; border-radius: 4px; "
 				"font-size: 11px; }")
@@ -443,9 +455,13 @@ bool sm_open_overlay_source_editor_dialog(const std::string &overlay_uuid, QWidg
 		QObject::connect(excluded_list, &QListWidget::itemChanged,
 				 [update_toggle_text](QListWidgetItem *) { update_toggle_text(); });
 
-		root->addWidget(excl_toggle);
-		root->addWidget(excl_box);
+		body_lay->addWidget(excl_toggle);
+		body_lay->addWidget(excl_box);
 	}
+
+	body_lay->addStretch(1);
+	scroll->setWidget(scroll_body);
+	root->addWidget(scroll, 1);
 
 	auto *btns = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dlg);
 	QObject::connect(btns, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);

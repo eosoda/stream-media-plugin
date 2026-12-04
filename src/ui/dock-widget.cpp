@@ -2681,9 +2681,14 @@ void sm_drop_dock_widget_t::open_item_editor_by_id(std::string id, int initial_t
 #if defined(SM_ENABLE_CUE_PREVIEW)
 void sm_drop_dock_widget_t::cue_preview_item_by_id(std::string id)
 {
-	sm_playlist_item_t item;
-	if (cue_preview_ && find_playlist_item(id, item) && item.item_type != sm_item_type_t::SM_ITEM_HEADER)
-		cue_preview_->load_item(item);
+	const sm_scene_dock_snapshot_t snap = sm_target_get_snapshot(current_target());
+	for (const auto &it : snap.playlist) {
+		if (it.id == id && it.item_type != sm_item_type_t::SM_ITEM_HEADER) {
+			if (cue_preview_)
+				cue_preview_->load_item(it, &snap.base_browser);
+			break;
+		}
+	}
 }
 #endif
 

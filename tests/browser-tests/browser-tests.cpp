@@ -268,6 +268,19 @@ int main()
 		const std::string sig_before = sm_template_data_signature(csv_data);
 		csv_data.option_values.push_back({"accentColor", "#ff0000"});
 		SM_CHECK(sm_template_data_signature(csv_data) != sig_before);
+
+		// Program start_delay_ms inheritance (item -> source -> 1000ms default) & signature check
+		sm_template_data_t src_delay_data;
+		sm_template_data_t item_delay_data;
+		SM_CHECK(sm_template_resolve_start_delay_ms(news, &src_delay_data, &item_delay_data) ==
+			 SM_TPL_DEFAULT_START_DELAY_MS);
+		src_delay_data.start_delay_ms = 2500;
+		SM_CHECK(sm_template_resolve_start_delay_ms(news, &src_delay_data, &item_delay_data) == 2500);
+		item_delay_data.start_delay_ms = 0; // explicit immediate override on item
+		SM_CHECK(sm_template_resolve_start_delay_ms(news, &src_delay_data, &item_delay_data) == 0);
+		const std::string delay_sig_before = sm_template_data_signature(item_delay_data);
+		item_delay_data.start_delay_ms = 1500;
+		SM_CHECK(sm_template_data_signature(item_delay_data) != delay_sig_before);
 	}
 
 	// 9. Dynamic slot entries, label formatting, optional bidirectional links, toggle off & pre-arm
