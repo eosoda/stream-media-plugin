@@ -21,6 +21,7 @@ namespace sm {
 
 inline constexpr const char *SM_SOURCE_ID = "stream_media";
 inline constexpr const char *SM_SOURCE_DISPLAY_NAME = "StreamMedia";
+inline constexpr const char *SM_DOCK_TITLE = "SM Media";
 inline constexpr const char *SM_VENDOR_NAME = "stream_media";
 inline constexpr const char *SM_DOCK_ID = "stream_media_dock";
 inline constexpr const char *SM_TARGET_SCENE_PREVIOUS = "__previous_scene__";
@@ -341,6 +342,9 @@ struct sm_global_config_t {
 	std::vector<sm_block_template_t> block_templates;
 	std::vector<sm_overlay_template_def_t> overlay_templates;
 	bool overlay_auto_link_on_create = false;
+	std::vector<std::string> overlay_dock_order;
+	std::vector<std::string> overlay_dock_pinned;
+	std::vector<std::string> overlay_dock_collapsed;
 };
 
 inline std::filesystem::path sm_path_from_utf8(const std::string &utf8)
@@ -386,6 +390,13 @@ const char *sm_block_end_action_to_string(sm_block_end_action_t action);
 sm_dock_mode_t sm_dock_mode_from_int(int value);
 bool sm_dock_tabs_reorder(std::vector<sm_dock_tab_t> *tabs, const std::string &dragged_id, const std::string &target_id,
 			  bool insert_after);
+bool sm_overlay_dock_contains_uuid(const std::vector<std::string> &list, const std::string &uuid);
+bool sm_overlay_dock_toggle_uuid(std::vector<std::string> *list, const std::string &uuid);
+std::vector<size_t> sm_overlay_dock_sort_indices(const std::vector<std::string> &uuids,
+						 const std::vector<std::string> &order,
+						 const std::vector<std::string> &pinned);
+bool sm_overlay_dock_move_order(std::vector<std::string> *order, const std::vector<std::string> &visible_ordered_uuids,
+				const std::vector<std::string> &pinned, const std::string &uuid, int delta);
 sm_audio_norm_mode_t sm_audio_norm_mode_from_int(int value);
 void sm_resolve_item_audio_policy(const sm_playlist_item_t &item, const sm_global_config_t &gcfg, double *out_gain_db,
 				  bool *out_norm_enabled, double *out_target_lufs, double *out_max_gain_db,

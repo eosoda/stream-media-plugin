@@ -6,6 +6,36 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ---
 
+## [1.7.1] — 2026-12-04
+
+### Adicionado & Melhorado
+- **Template Studio — Redesign Canvas-First (`data/studio/index.html`)**:
+  - Nova organização focada no palco `1920 × 1080`: Topbar enxuta de 1 linha (`44 px`), painéis laterais recolhíveis e redimensionáveis (`Camadas` padrão à esquerda + Inspetor em 3 abas `Design | Animação | Dados` à direita), atalho **`Tab`** para **Modo Foco 100% Canvas** e Simulador recolhido em **mini-barra (`36 px`)** na base com chips rápidos de visibilidade e expansão/redimensionamento sob demanda.
+  - **Canvas infinito com Pan & Zoom livres** (`Ctrl+Scroll`, `Espaço + Arrastar` ou botão do meio, `Shift+1` Ajustar, `Shift+0` 100%, backdrop dot-grid) + HUD flutuante discreto na base do canvas (`Zoom`, `Fundo`, `Safe Area`, `Snap`, `Editar`, `▶ Animação`) e botão flutuante **`+ Inserir`** no topo esquerdo.
+  - **Edição direta completa no Canvas sem lag (60 FPS)**: seleção direta tanto de Slots quanto de elementos internos (`.el-hitbox`), arraste e redimensionamento nas duas laterais com atualização direta no DOM (sem recarregar iframe a cada pixel), snap slot-com-slot (linhas magenta) + Safe Area/centro, **edição inline de texto por duplo clique**, barra flutuante contextual sobre a seleção (`#canvasQuickbar`), menu de clique direito no canvas, seletor visual de **Âncora 3×3 (9 pontos)** com suporte a `center-left`/`center`/`center-right`, cascata visual de *Stagger* e atalhos de teclado (`Setas`/`Shift+Setas`, `Ctrl+D`, `Delete`, `Esc`).
+- **Overlays Globais (DSK — Sem Fontes nas Cenas) (`src/overlay/overlay-source.{h,cpp}`, `src/plugin-main.cpp`, `src/ui/overlay-dock-widget.cpp`, `data/remote/index.html`)**:
+  - Novo modo padrão **Global (Todas as cenas)** no diálogo `+ Novo Overlay`: renderiza múltiplos overlays simultaneamente sobre qualquer cena e transição do OBS sem adicionar nenhuma fonte às cenas nem poluir o painel Fontes/Mixer de Áudio, usando uma cena privada (`__sm_global_dsk__`) montada em canal de saída livre (`63..7`).
+  - Persistência automática **por Coleção de Cenas** do OBS (`obs_frontend_add_save_callback` na chave `"stream_media_global_overlays"`), Z-order sincronizado com a ordem dos cards na Dock (`Fixar`, `Mover para cima/baixo`), suporte opcional ao áudio do navegador mixado nativamente no Program e compatibilidade total com todos os comandos WebSocket 5.x, Web Remote (badges `GLOBAL` / `PAUSADO`) e Template Studio Live Preview.
+  - Regra opcional de **Cenas excluídas (ocultar automaticamente)** em *Edit Overlay* para suprimir automaticamente um Overlay Global em cenas específicas (como Vinhetas/Intervalos) sem perder os itens armados, restaurando ao retornar ao ar.
+- **Dock `SM Overlays` — Organização & Operação Multi-Overlay (`src/ui/overlay-dock-widget.{h,cpp}`)**:
+  - Nova barra de controle rápida com filtros **`Todos | Global | Cena | No Ar (N)`**, badges **`GLOBAL`** e **`PAUSADO`**, busca instantânea (filtra por nome da fonte, template e texto das entradas), botão **Recolher / Expandir todos** e banner condicional **`Ocultar Todos`** quando houver overlays no ar.
+  - Cards recolhíveis (clicando no chevron `▸`/`▾`) mantendo sempre visível no cabeçalho o estado **`NO AR`/`PGM`/`PRV`**, resumo da entrada ativa e botões `Links` + `Exibir`/`Ocultar`.
+  - Favoritos fixáveis no topo (`★`), reordenação salva (`Mover para cima/baixo`), botão **`+`** direto em cada slot do card para criar entradas em 1 clique, **menu de clique direito nos chips** (*Exibir/Ocultar*, *Editar entrada…*, *Duplicar entrada*, *Remover entrada*) e menu **`⋯`** completo no card (*Editar*, *Renomear fonte*, *Fixar*, *Subir/Descer*, *Recarregar HTML*, *Abrir no Studio*, *Remover da cena*).
+  - Diálogo guiado **`+ Novo Overlay`**: lista selecionável de templates com badge, descrição e resumo de campos (`Slots`), auto-sugestão de nome (`SM Placar`, `SM Notícias`, `SM Overlay`, etc.), opção de abrir o editor em seguida e atalho **Criar template no Studio**.
+  - Chips e controles ao vivo de placar/cronômetro organizados com `sm_flow_layout_t` responsivo (quebra automática de linha em docks estreitas, sem cortes horizontais e com texto completo no tooltip).
+- **Nomenclatura Compacta nas Abas e Fontes (`settings.h`, `overlay-source.h`)**:
+  - Abas das docks renomeadas para **`SM Overlays`** e **`SM Media`** e nome padrão das novas fontes de overlay para **`SM Overlay`** (preservando todos os IDs internos `stream_media`, `stream_media_overlay`, `stream_media_dock` e `stream_media_overlay_dock`).
+- **Janela `Edit Overlay` & Gerenciador de Templates (`overlay-template-dialogs.cpp`)**:
+  - Atalhos rápidos **`[Templates...]`** e **`[Studio]`** ao lado do seletor de template em *Edit Overlay*, barra de vínculos e CSV separada em 2 linhas, ícones vetoriais `↑`/`↓` (`26×26`) e painel esquerdo do Gerenciador de Templates ampliado (`820×520`).
+
+### Corrigido
+- **Chave de idioma ausente (`data/locale/*.ini`)**: adicionada `OverlayTemplateLabel="Template:"` em `pt-BR.ini` e `en-US.ini`.
+- **Prevenção global de cortes de texto no tema OBS `Yami` (`theme.{h,cpp}`, `dialogs.cpp`, `dock-widget.cpp`)**:
+  - Inclusão de `margin: 0px;` em todas as fábricas de QSS e criação de `configure_compact_text_btn` / `fit_text_button_width` (cálculo via `QFontMetrics` + `setMinimumWidth`), eliminando cortes de texto nos botões de *Edit Overlay*, *Gerenciador de Templates*, *Editar Pares*, *Editor de Vídeo*, *Edição em Lote*, *Perfil da Fonte*, *Configurações Globais* e ambas as Docks, além do ajuste vertical do botão *Configurações avançadas do template*.
+- **Build standalone Linux (`src/video/video-engine.cpp`)**: corrigido warning `-Werror=unused-but-set-variable` na variável `prev_scale` quando compilado com `SM_STANDALONE_TESTS`.
+
+---
+
 ## [1.7.0] — 2026-12-03
 
 ### Adicionado & Melhorado

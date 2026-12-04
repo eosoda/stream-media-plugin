@@ -87,7 +87,7 @@ void style_color_swatch(QPushButton *btn, const QString &hex)
 	const QColor c(hex);
 	const QString bg = c.isValid() ? c.name() : QString("#2563eb");
 	btn->setStyleSheet(QString("QPushButton { background-color: %1; border: 1px solid rgba(255,255,255,0.28); "
-				   "border-radius: 4px; padding: 0px; min-width: 0px; min-height: 0px; }")
+				   "border-radius: 4px; padding: 0px; margin: 0px; min-width: 0px; min-height: 0px; }")
 				   .arg(bg));
 }
 
@@ -183,6 +183,8 @@ public:
 					fw.line = new QLineEdit(QString::fromUtf8(cur.c_str()), fields_group);
 					fw.line->setPlaceholderText(QString::fromUtf8(sf.placeholder.c_str()));
 					auto *browse = new QPushButton(sm_tr("ItemBrowseBtn"), fields_group);
+					configure_compact_text_btn(browse, sm_theme_from_widget(fields_group), 26, 11, 10,
+								   false);
 					QObject::connect(browse, &QPushButton::clicked, [this, le = fw.line]() {
 						const QString f = QFileDialog::getOpenFileName(
 							this, sm_tr("OverlayBrowseImageTitle"), le->text(),
@@ -469,11 +471,15 @@ public:
 		}
 		root->addLayout(hdr_row);
 
+		const sm_theme_tokens_t pairs_th = sm_theme_from_widget(this);
 		auto *tb_row = new QHBoxLayout();
 		tb_row->setSpacing(6);
 		auto *add_btn = new QPushButton(sm_tr("OverlayPairsAddBtn"), this);
+		configure_compact_text_btn(add_btn, pairs_th, 26, 11, 10, true);
 		auto *order_btn = new QPushButton(sm_tr("OverlayLinkByOrderBtn"), this);
+		configure_compact_text_btn(order_btn, pairs_th, 26, 11, 10, false);
 		auto *clr_btn = new QPushButton(sm_tr("OverlayClearLinksBtn"), this);
+		configure_compact_text_btn(clr_btn, pairs_th, 26, 11, 10, false);
 		tb_row->addWidget(add_btn);
 		tb_row->addWidget(order_btn);
 		tb_row->addWidget(clr_btn);
@@ -642,27 +648,53 @@ private:
 
 } // namespace
 
+bool sm_open_template_entry_editor_dialog(const sm_overlay_template_def_t &tpl_def,
+					  const std::string &slot_key,
+					  const sm_template_entry_t &initial_entry,
+					  const sm_template_data_t &all_data,
+					  sm_template_entry_t *out_entry,
+					  std::vector<std::pair<std::string, std::string>> *out_links,
+					  QWidget *parent)
+{
+	if (!out_entry)
+		return false;
+	sm_template_entry_editor_dialog_t dlg(tpl_def, slot_key, initial_entry, all_data, parent);
+	if (dlg.exec() != QDialog::Accepted)
+		return false;
+	*out_entry = dlg.result_entry();
+	if (out_links)
+		*out_links = dlg.selected_links();
+	return true;
+}
+
 sm_template_data_editor_widget_t::sm_template_data_editor_widget_t(bool is_source_level, QWidget *parent)
 	: QWidget(parent), is_source_level_(is_source_level)
 {
+	const sm_theme_tokens_t th = sm_theme_from_widget(this);
+
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(0, 0, 0, 0);
 	root->setSpacing(8);
 
-	// 1. Linking toolbar above slots
+	// 1. Linking & CSV 2-row toolbar above slots (prevents Yami horizontal clipping)
 	links_bar_ = new QWidget(this);
-	auto *lb_layout = new QHBoxLayout(links_bar_);
+	auto *tb_col = new QVBoxLayout(links_bar_);
+	tb_col->setContentsMargins(0, 0, 0, 0);
+	tb_col->setSpacing(6);
+
+	links_row_ = new QWidget(links_bar_);
+	auto *lb_layout = new QHBoxLayout(links_row_);
 	lb_layout->setContentsMargins(0, 0, 0, 0);
 	lb_layout->setSpacing(6);
 
-	link_by_order_btn_ = new QPushButton(sm_tr("OverlayLinkByOrderBtn"), links_bar_);
-	link_by_order_btn_->setStyleSheet("QPushButton { padding: 3px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
-	edit_pairs_btn_ = new QPushButton(sm_tr("OverlayEditPairsBtn"), links_bar_);
-	edit_pairs_btn_->setStyleSheet("QPushButton { padding: 3px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
-	clear_links_btn_ = new QPushButton(sm_tr("OverlayClearLinksBtn"), links_bar_);
-	clear_links_btn_->setStyleSheet("QPushButton { padding: 3px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
+	link_by_order_btn_ = new QPushButton(sm_tr("OverlayLinkByOrderBtn"), links_row_);
+	configure_compact_text_btn(link_by_order_btn_, th, 26, 11, 10, false);
+	edit_pairs_btn_ = new QPushButton(sm_tr("OverlayEditPairsBtn"), links_row_);
+	configure_compact_text_btn(edit_pairs_btn_, th, 26, 11, 10, false);
+	clear_links_btn_ = new QPushButton(sm_tr("OverlayClearLinksBtn"), links_row_);
+	configure_compact_text_btn(clear_links_btn_, th, 26, 11, 10, false);
 
-	auto_link_check_ = new QCheckBox(sm_tr("OverlayAutoLinkCheck"), links_bar_);
+	auto_link_check_ = new QCheckBox(sm_tr("OverlayAutoLinkCheck"), links_row_);
 	auto_link_check_->setChecked(sm_global_config_get().overlay_auto_link_on_create);
 	QObject::connect(auto_link_check_, &QCheckBox::toggled, [](bool checked) {
 		sm_global_config_t cfg = sm_global_config_get();
@@ -698,11 +730,18 @@ sm_template_data_editor_widget_t::sm_template_data_editor_widget_t(bool is_sourc
 	lb_layout->addWidget(link_by_order_btn_);
 	lb_layout->addWidget(edit_pairs_btn_);
 	lb_layout->addWidget(clear_links_btn_);
-	lb_layout->addSpacing(10);
+	lb_layout->addSpacing(8);
 	lb_layout->addWidget(auto_link_check_);
 	lb_layout->addStretch(1);
+	tb_col->addWidget(links_row_);
 
-	auto *import_csv_btn = new QPushButton(sm_tr("OverlayImportCsvBtn"), links_bar_);
+	csv_row_ = new QWidget(links_bar_);
+	auto *csv_layout = new QHBoxLayout(csv_row_);
+	csv_layout->setContentsMargins(0, 0, 0, 0);
+	csv_layout->setSpacing(6);
+
+	auto *import_csv_btn = new QPushButton(sm_tr("OverlayImportCsvBtn"), csv_row_);
+	configure_compact_text_btn(import_csv_btn, th, 26, 11, 10, false);
 	import_csv_btn->setToolTip(sm_tr("OverlayImportCsvTooltip"));
 	QObject::connect(import_csv_btn, &QPushButton::clicked, [this]() {
 		if (!has_tpl_def_)
@@ -722,7 +761,8 @@ sm_template_data_editor_widget_t::sm_template_data_editor_widget_t(bool is_sourc
 				refresh_slot_list(u.slot_key);
 		}
 	});
-	auto *export_csv_btn = new QPushButton(sm_tr("OverlayExportCsvBtn"), links_bar_);
+	auto *export_csv_btn = new QPushButton(sm_tr("OverlayExportCsvBtn"), csv_row_);
+	configure_compact_text_btn(export_csv_btn, th, 26, 11, 10, false);
 	export_csv_btn->setToolTip(sm_tr("OverlayExportCsvTooltip"));
 	QObject::connect(export_csv_btn, &QPushButton::clicked, [this]() {
 		if (!has_tpl_def_)
@@ -737,8 +777,11 @@ sm_template_data_editor_widget_t::sm_template_data_editor_widget_t(bool is_sourc
 			f.write(csv_text.data(), static_cast<qint64>(csv_text.size()));
 		}
 	});
-	lb_layout->addWidget(import_csv_btn);
-	lb_layout->addWidget(export_csv_btn);
+	csv_layout->addWidget(import_csv_btn);
+	csv_layout->addWidget(export_csv_btn);
+	csv_layout->addStretch(1);
+	tb_col->addWidget(csv_row_);
+
 	root->addWidget(links_bar_);
 	links_bar_->setVisible(false);
 
@@ -751,8 +794,16 @@ sm_template_data_editor_widget_t::sm_template_data_editor_widget_t(bool is_sourc
 
 	// 3. Collapsible Advanced Settings (Behavior + Options)
 	adv_toggle_btn_ = new QPushButton(QString::fromUtf8("▸ ") + sm_tr("OverlayTemplateAdvancedSettings"), this);
-	adv_toggle_btn_->setFlat(true);
-	adv_toggle_btn_->setStyleSheet("QPushButton { text-align: left; font-weight: bold; border: none; padding: 4px 0px; font-size: 11px; }");
+	adv_toggle_btn_->setMinimumHeight(28);
+	adv_toggle_btn_->setCursor(Qt::PointingHandCursor);
+	adv_toggle_btn_->setFocusPolicy(Qt::NoFocus);
+	adv_toggle_btn_->setStyleSheet(
+		QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
+			"color: %3; text-align: left; font-weight: 700; padding: 4px 10px; margin: 0px; "
+			"min-height: 28px; font-size: 11px; }"
+			"QPushButton:hover { background-color: %4; border-color: %5; }")
+			.arg(sm_qs(th.surface_card_alt), sm_qs(th.border_subtle), sm_qs(th.text_primary),
+			     sm_qs(th.surface_pill_hover), sm_qs(th.border_hover)));
 	root->addWidget(adv_toggle_btn_);
 	adv_toggle_btn_->setVisible(false);
 
@@ -874,7 +925,11 @@ void sm_template_data_editor_widget_t::set_template_and_data(const sm_overlay_te
 	update_behavior_controls_enabled();
 
 	if (links_bar_)
-		links_bar_->setVisible(has_tpl_def_ && tpl_def_.slot_list.size() >= 2);
+		links_bar_->setVisible(has_tpl_def_);
+	if (links_row_)
+		links_row_->setVisible(has_tpl_def_ && tpl_def_.slot_list.size() >= 2);
+	if (csv_row_)
+		csv_row_->setVisible(has_tpl_def_);
 	if (auto_link_check_)
 		auto_link_check_->setChecked(sm_global_config_get().overlay_auto_link_on_create);
 	if (adv_toggle_btn_)
@@ -921,24 +976,30 @@ void sm_template_data_editor_widget_t::rebuild_slots_ui()
 		auto *edit_btn = new QPushButton(sm_tr("OverlayEntryEditBtn"), grp);
 		auto *arm_btn = new QPushButton(sm_tr("OverlayEntryDefaultBtn"), grp);
 		arm_btn->setToolTip(sm_tr("OverlayEntryDefaultTooltip"));
-		auto *up_btn = new QPushButton(QString::fromUtf8("↑"), grp);
-		up_btn->setFixedWidth(28);
-		auto *down_btn = new QPushButton(QString::fromUtf8("↓"), grp);
-		down_btn->setFixedWidth(28);
+		auto *up_btn = new QPushButton(grp);
+		up_btn->setFixedSize(26, 26);
+		up_btn->setIcon(make_dock_icon(sm_dock_icon_t::Up, QColor(sm_qs(th.text_secondary)), 12));
+		up_btn->setIconSize(QSize(12, 12));
+		up_btn->setToolTip(sm_tr("OverlayMoveUpTooltip"));
+		up_btn->setFocusPolicy(Qt::NoFocus);
+		up_btn->setCursor(Qt::PointingHandCursor);
+		up_btn->setStyleSheet(make_compact_icon_btn_style(th));
+
+		auto *down_btn = new QPushButton(grp);
+		down_btn->setFixedSize(26, 26);
+		down_btn->setIcon(make_dock_icon(sm_dock_icon_t::Down, QColor(sm_qs(th.text_secondary)), 12));
+		down_btn->setIconSize(QSize(12, 12));
+		down_btn->setToolTip(sm_tr("OverlayMoveDownTooltip"));
+		down_btn->setFocusPolicy(Qt::NoFocus);
+		down_btn->setCursor(Qt::PointingHandCursor);
+		down_btn->setStyleSheet(make_compact_icon_btn_style(th));
+
 		auto *del_btn = new QPushButton(sm_tr("DockBtnRemove"), grp);
 
-		const QString compact_css =
-			QString("QPushButton { padding: 2px 8px; min-width: 0px; min-height: 0px; font-size: 11px; }");
-		add_btn->setStyleSheet(
-			QString("QPushButton { background-color: %1; color: #ffffff; border: none; border-radius: 4px; "
-				"padding: 3px 10px; min-width: 0px; min-height: 0px; font-weight: 600; font-size: 11px; }"
-				"QPushButton:hover { background-color: %2; }")
-				.arg(sm_qs(th.accent), sm_qs(th.accent_hover)));
-		edit_btn->setStyleSheet(compact_css);
-		arm_btn->setStyleSheet(compact_css);
-		up_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; }");
-		down_btn->setStyleSheet("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; }");
-		del_btn->setStyleSheet(compact_css);
+		configure_compact_text_btn(add_btn, th, 26, 11, 10, true);
+		configure_compact_text_btn(edit_btn, th, 26, 11, 10, false);
+		configure_compact_text_btn(arm_btn, th, 26, 11, 10, false);
+		configure_compact_text_btn(del_btn, th, 26, 11, 10, false);
 
 		btn_row->addWidget(add_btn);
 		btn_row->addWidget(edit_btn);
@@ -1289,7 +1350,9 @@ bool sm_open_template_studio(QWidget *parent, const std::string &template_id, bo
 sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : QDialog(parent)
 {
 	setWindowTitle(sm_tr("OverlayTemplatesMgrTitle"));
-	setMinimumSize(760, 500);
+	setMinimumSize(820, 520);
+
+	const sm_theme_tokens_t th = sm_theme_from_widget(this);
 
 	auto *root = new QVBoxLayout(this);
 	root->setSpacing(10);
@@ -1301,8 +1364,9 @@ sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : 
 
 	auto *split = new QSplitter(Qt::Horizontal, this);
 
-	// Left pane: list + action buttons
+	// Left pane: list + action buttons (max 2 wide buttons per row, Yami-safe widths)
 	auto *left = new QWidget(split);
+	left->setMinimumWidth(300);
 	auto *left_v = new QVBoxLayout(left);
 	left_v->setContentsMargins(0, 0, 0, 0);
 	left_v->setSpacing(6);
@@ -1311,27 +1375,41 @@ sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : 
 	left_v->addWidget(tpl_list_, 1);
 
 	auto *left_btns_1 = new QHBoxLayout();
+	left_btns_1->setSpacing(6);
 	register_btn_ = new QPushButton(sm_tr("OverlayTemplatesRegisterBtn"), left);
+	configure_compact_text_btn(register_btn_, th, 26, 11, 10, false);
 	clone_btn_ = new QPushButton(sm_tr("OverlayTemplatesCloneBtn"), left);
-	left_btns_1->addWidget(register_btn_);
-	left_btns_1->addWidget(clone_btn_);
+	configure_compact_text_btn(clone_btn_, th, 26, 11, 10, false);
+	left_btns_1->addWidget(register_btn_, 1);
+	left_btns_1->addWidget(clone_btn_, 1);
 	left_v->addLayout(left_btns_1);
 
 	auto *left_btns_2 = new QHBoxLayout();
+	left_btns_2->setSpacing(6);
 	reload_manifest_btn_ = new QPushButton(sm_tr("OverlayTemplatesReloadManifestBtn"), left);
+	configure_compact_text_btn(reload_manifest_btn_, th, 26, 11, 10, false);
 	preview_btn_ = new QPushButton(sm_tr("OverlayTemplatesPreviewBtn"), left);
-	remove_btn_ = new QPushButton(sm_tr("DockBtnRemove"), left);
-	left_btns_2->addWidget(reload_manifest_btn_);
-	left_btns_2->addWidget(preview_btn_);
-	left_btns_2->addWidget(remove_btn_);
+	configure_compact_text_btn(preview_btn_, th, 26, 11, 10, false);
+	left_btns_2->addWidget(reload_manifest_btn_, 1);
+	left_btns_2->addWidget(preview_btn_, 1);
 	left_v->addLayout(left_btns_2);
 
 	auto *left_btns_3 = new QHBoxLayout();
+	left_btns_3->setSpacing(6);
 	create_studio_btn_ = new QPushButton(sm_tr("OverlayTemplatesCreateStudioBtn"), left);
+	configure_compact_text_btn(create_studio_btn_, th, 26, 11, 10, true);
 	edit_studio_btn_ = new QPushButton(sm_tr("OverlayTemplatesEditStudioBtn"), left);
-	left_btns_3->addWidget(create_studio_btn_);
-	left_btns_3->addWidget(edit_studio_btn_);
+	configure_compact_text_btn(edit_studio_btn_, th, 26, 11, 10, false);
+	left_btns_3->addWidget(create_studio_btn_, 1);
+	left_btns_3->addWidget(edit_studio_btn_, 1);
 	left_v->addLayout(left_btns_3);
+
+	auto *left_btns_4 = new QHBoxLayout();
+	left_btns_4->setSpacing(6);
+	remove_btn_ = new QPushButton(sm_tr("DockBtnRemove"), left);
+	configure_compact_text_btn(remove_btn_, th, 26, 11, 10, false);
+	left_btns_4->addWidget(remove_btn_, 1);
+	left_v->addLayout(left_btns_4);
 
 	// Right pane: details & slot schema editor
 	auto *right = new QWidget(split);
@@ -1347,8 +1425,10 @@ sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : 
 	meta_form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
 	name_edit_ = new QLineEdit(right);
 	auto *path_row = new QHBoxLayout();
+	path_row->setSpacing(6);
 	path_edit_ = new QLineEdit(right);
 	browse_path_btn_ = new QPushButton(sm_tr("ItemBrowseBtn"), right);
+	configure_compact_text_btn(browse_path_btn_, th, 26, 11, 10, false);
 	path_row->addWidget(path_edit_, 1);
 	path_row->addWidget(browse_path_btn_);
 	desc_edit_ = new QLineEdit(right);
@@ -1363,9 +1443,13 @@ sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : 
 	slots_list_ = new QListWidget(slots_grp);
 	slots_v->addWidget(slots_list_, 1);
 	auto *slot_btns = new QHBoxLayout();
+	slot_btns->setSpacing(6);
 	add_slot_btn_ = new QPushButton(sm_tr("OverlaySlotAddBtn"), slots_grp);
+	configure_compact_text_btn(add_slot_btn_, th, 26, 11, 10, false);
 	edit_slot_btn_ = new QPushButton(sm_tr("OverlayEntryEditBtn"), slots_grp);
+	configure_compact_text_btn(edit_slot_btn_, th, 26, 11, 10, false);
 	del_slot_btn_ = new QPushButton(sm_tr("DockBtnRemove"), slots_grp);
+	configure_compact_text_btn(del_slot_btn_, th, 26, 11, 10, false);
 	slot_btns->addWidget(add_slot_btn_);
 	slot_btns->addWidget(edit_slot_btn_);
 	slot_btns->addWidget(del_slot_btn_);
@@ -1376,6 +1460,7 @@ sm_overlay_templates_dialog_t::sm_overlay_templates_dialog_t(QWidget *parent) : 
 	auto *save_row = new QHBoxLayout();
 	save_row->addStretch(1);
 	save_tpl_btn_ = new QPushButton(sm_tr("OverlayTemplateSaveChangesBtn"), right);
+	configure_compact_text_btn(save_tpl_btn_, th, 28, 11, 14, true);
 	save_row->addWidget(save_tpl_btn_);
 	right_v->addLayout(save_row);
 

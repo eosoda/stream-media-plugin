@@ -2,6 +2,34 @@
   StreamMedia Engine — Histórico de Versões (Changelog)
 ====================================================================
 
+[v1.7.1] — Template Studio Canvas-First, Overlays Globais (DSK) & Dock SM Overlays
+--------------------------------------------------------------------
+* Template Studio Redesenhado (Foco Total no Canvas 1920x1080):
+  - Topbar em 1 linha, painéis recolhíveis/redimensionáveis (Tab para Modo Foco),
+    Inspetor em 3 abas (Design | Animação | Dados) com âncora 9 pontos e
+    Simulador recolhido como mini-barra na base por padrão.
+  - Edição direta 60 FPS no Canvas: seleção de slots e elementos internos,
+    duplo clique para editar texto no lugar, barra flutuante contextual, menu
+    de clique direito, "+ Inserir" rápido, Pan & Zoom livres e snap entre slots.
+* Overlays Globais sem Fontes nas Cenas (DSK):
+  - Novo modo padrão "Global (Todas as cenas)" no "+ Novo": exibe
+    múltiplos overlays em qualquer cena/transição sem precisar
+    adicionar fontes em cada cena nem poluir a lista de Fontes do OBS.
+  - Salvo automaticamente por Coleção de Cenas, com Z-order pela Dock,
+    áudio opcional e lista de "Cenas excluídas" para ocultar sozinho.
+* Dock "SM Overlays" & Organização Multi-Overlay:
+  - Filtros rápidos Todos | Global | Cena | No Ar (N), busca instantânea
+    por nome/texto, Recolher/Expandir todos e Ocultar Todos no ar.
+  - Cards recolhíveis, favoritos fixados no topo (★), reordenação salva,
+    menu de ações do card (⋯), botão + direto em cada slot para criar entrada
+    e clique direito nos chips (Exibir, Editar, Duplicar, Remover).
+  - Diálogo "+ Novo Overlay" guiado com lista de templates e nome sugerido.
+* Nomes Compactos & Prevenção Global de Cortes no OBS (Tema Yami):
+  - Abas das docks encurtadas para "SM Overlays" e "SM Media" e nova fonte
+    de overlay criada como "SM Overlay".
+  - Corrigida chave OverlayTemplateLabel, toolbar em 2 linhas no Edit Overlay,
+    atalhos para Templates/Studio e botões sem corte em todas as janelas.
+
 [v1.7.0] — Áudio Broadcast (LUFS + Fade-Out), Template Studio v2 & Abas da Dock
 --------------------------------------------------------------------
 * Áudio Broadcast Configurável (Global + Por Vídeo):

@@ -193,7 +193,7 @@ Para instalar manualmente a partir do build local no OBS Studio 33+ sem modifica
 - [`AGENTS.md`](AGENTS.md) (e [`CLAUDE.md`](CLAUDE.md)) — Guia de entrada, invariantes obrigatórias e comandos de verificação para agentes de codificação (Claude Code, Codex, Antigravity, Cursor, etc.).
 - [`docs/architecture.md`](docs/architecture.md) — Arquitetura dos 9 módulos, double-buffering, pré-carregamento, shader GPU, áudio, modelo de threads e Modo Estúdio.
 - [`docs/standards.md`](docs/standards.md) — Padrões de nomenclatura, armadilhas de `libobs`/Qt6/`Yami`, regras `/WX` e checklist de revisão.
-- [`docs/api-and-integrations.md`](docs/api-and-integrations.md) — Referência completa da WebSocket API 5.x (45 comandos), eventos JavaScript no Browser Layer, 17 Hotkeys nativas e schemas JSON.
+- [`docs/api-and-integrations.md`](docs/api-and-integrations.md) — Referência completa da WebSocket API 5.x (55 comandos), eventos JavaScript no Browser Layer, 17 Hotkeys nativas e schemas JSON.
 - [`docs/overlay-templates.md`](docs/overlay-templates.md) — Especificação completa de Templates de Overlay (GC / Lower Thirds), schema `sm-template-manifest`, evento `streammedia:template` e guia de criação/clonagem offline.
-- [`docs/build-packaging-and-ci.md`](docs/build-packaging-and-ci.md) — Build local, suítes CTest, instalador/atualizador Inno Setup 6, pacote `.zip` OBS 33+, assinatura Authenticode e GitHub Actions CI.
-- [`docs/changelog.md`](docs/changelog.md) — Histórico completo de funcionalidades e correções (`v1.0.0` → `v1.6.0`).
+- [`docs/build-packaging-and-ci.md`](docs/build-packaging-and-ci.md) — Build local, suítes CTest, instalador/atualizador Inno Setup 6, pacote `.zip` OBS 33+, assinatura Authenticode e política local de releases.
+- [`docs/changelog.md`](docs/changelog.md) — Histórico completo de funcionalidades e correções (`v1.0.0` → `v1.7.1`).

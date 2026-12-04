@@ -5,6 +5,7 @@ StreamMedia Engine - Drop Handler Unit Tests
 #include "dragdrop/drop-handler.h"
 #include "media/media-probe-cache.h"
 #include "media/watch-folder.h"
+#include "overlay/overlay-source.h"
 #include "settings/settings.h"
 #include "ui/theme.h"
 #include "ui/undo-stack.h"
@@ -876,6 +877,144 @@ int main()
 		SM_CHECK(order[0].id == "tab-2" && order[1].id == "tab-3" && order[2].id == "tab-1");
 		SM_CHECK(sm_dock_tabs_reorder(&order, "tab-1", "tab-2", false));
 		SM_CHECK(order[0].id == "tab-1" && order[1].id == "tab-2" && order[2].id == "tab-3");
+	}
+
+	// 28. Overlay Dock order/pinned/collapsed helpers & global config JSON round-trip
+	{
+		sm_global_config_t ov_cfg = sm_global_config_get();
+		ov_cfg.overlay_dock_order = {"ov-2", "ov-1", "ov-3"};
+		ov_cfg.overlay_dock_pinned = {"ov-3"};
+		ov_cfg.overlay_dock_collapsed = {"ov-1"};
+		const std::string json = sm_global_config_serialize_json(ov_cfg);
+		sm_global_config_t parsed;
+		SM_CHECK(sm_global_config_deserialize_json(json, &parsed));
+		SM_CHECK(parsed.overlay_dock_order.size() == 3);
+		SM_CHECK(parsed.overlay_dock_order[0] == "ov-2" && parsed.overlay_dock_order[2] == "ov-3");
+		SM_CHECK(parsed.overlay_dock_pinned.size() == 1 && parsed.overlay_dock_pinned[0] == "ov-3");
+		SM_CHECK(parsed.overlay_dock_collapsed.size() == 1 && parsed.overlay_dock_collapsed[0] == "ov-1");
+
+		// Legacy JSON without overlay_dock_* fields keeps empty defaults
+		sm_global_config_t legacy;
+		SM_CHECK(sm_global_config_deserialize_json("{\"drop_mode\":0}", &legacy));
+		SM_CHECK(legacy.overlay_dock_order.empty());
+		SM_CHECK(legacy.overlay_dock_pinned.empty());
+		SM_CHECK(legacy.overlay_dock_collapsed.empty());
+
+		// Toggle UUID on/off
+		std::vector<std::string> set_list;
+		SM_CHECK(sm_overlay_dock_toggle_uuid(&set_list, "ov-a"));
+		SM_CHECK(sm_overlay_dock_contains_uuid(set_list, "ov-a"));
+		SM_CHECK(!sm_overlay_dock_toggle_uuid(&set_list, "ov-a"));
+		SM_CHECK(!sm_overlay_dock_contains_uuid(set_list, "ov-a"));
+
+		// Sort puts pinned first, then respects saved order, then fallback index
+		const std::vector<std::string> raw_uuids = {"u1", "u2", "u3", "u4"};
+		std::vector<std::string> order = {"u3", "u1"};
+		std::vector<std::string> pinned = {"u4"};
+		const std::vector<size_t> sorted = sm_overlay_dock_sort_indices(raw_uuids, order, pinned);
+		// Expected display order: u4 (pinned, idx 3), u3 (order 0, idx 2), u1 (order 1, idx 0), u2 (unlisted, idx 1)
+		SM_CHECK(sorted.size() == 4);
+		SM_CHECK(raw_uuids[sorted[0]] == "u4");
+		SM_CHECK(raw_uuids[sorted[1]] == "u3");
+		SM_CHECK(raw_uuids[sorted[2]] == "u1");
+		SM_CHECK(raw_uuids[sorted[3]] == "u2");
+
+		// Move within unpinned group: u1 up swaps with u3; moving pinned u4 out of boundary fails
+		const std::vector<std::string> vis = {"u4", "u3", "u1", "u2"};
+		SM_CHECK(!sm_overlay_dock_move_order(&order, vis, pinned, "u4", -1));
+		SM_CHECK(!sm_overlay_dock_move_order(&order, vis, pinned, "u3", -1)); // top of unpinned group
+		SM_CHECK(sm_overlay_dock_move_order(&order, vis, pinned, "u1", -1));
+		const std::vector<size_t> sorted_after = sm_overlay_dock_sort_indices(raw_uuids, order, pinned);
+		SM_CHECK(raw_uuids[sorted_after[0]] == "u4");
+		SM_CHECK(raw_uuids[sorted_after[1]] == "u1");
+		SM_CHECK(raw_uuids[sorted_after[2]] == "u3");
+		SM_CHECK(raw_uuids[sorted_after[3]] == "u2");
+	}
+
+	// Global Overlays (DSK): scene exclusions, Scene Collection JSON round-trip & snapshot JSON
+	{
+		const std::vector<std::string> excl = {"Vinheta", "Câmera Estúdio", "Intervalo"};
+		SM_CHECK(!sm_overlay_is_scene_excluded({}, "Vinheta"));
+		SM_CHECK(!sm_overlay_is_scene_excluded(excl, ""));
+		SM_CHECK(sm_overlay_is_scene_excluded(excl, "Vinheta"));
+		SM_CHECK(sm_overlay_is_scene_excluded(excl, "Câmera Estúdio"));
+		SM_CHECK(!sm_overlay_is_scene_excluded(excl, "Principal"));
+
+		std::vector<sm_global_overlay_record_t> empty_recs;
+		const std::string empty_json = sm_global_overlays_serialize_json(empty_recs);
+		std::vector<sm_global_overlay_record_t> empty_parsed;
+		SM_CHECK(sm_global_overlays_deserialize_json(empty_json, &empty_parsed));
+		SM_CHECK(empty_parsed.empty());
+
+		sm_global_overlay_record_t r1;
+		r1.uuid = "glob-1";
+		r1.name = "SM Plantão \"Ao Vivo\" \\ Studio";
+		r1.template_id = "builtin_breaking_news";
+		r1.audio_enabled = true;
+		r1.visible = true;
+		r1.excluded_scenes = {"Vinheta", "Câmera Estúdio"};
+
+		sm_template_slot_data_t slot;
+		slot.slot_key = "headline";
+		slot.visible = true;
+		slot.active_entry_id = "e1";
+		sm_template_entry_t entry;
+		entry.id = "e1";
+		entry.label_override = "Última Hora";
+		entry.values = {{"title", "Transmissão especial"}, {"subtitle", "Canal 1"}};
+		slot.entries.push_back(entry);
+		r1.template_data.links_enabled = false;
+		r1.template_data.slot_list.push_back(slot);
+
+		sm_global_overlay_record_t r2;
+		r2.uuid = "glob-2";
+		r2.name = "SM Placar";
+		r2.template_id = "builtin_scoreboard";
+		r2.audio_enabled = false;
+		r2.visible = false;
+
+		const std::string serialized = sm_global_overlays_serialize_json({r1, r2});
+		std::vector<sm_global_overlay_record_t> parsed;
+		SM_CHECK(sm_global_overlays_deserialize_json(serialized, &parsed));
+		SM_CHECK(parsed.size() == 2);
+		SM_CHECK(parsed[0].uuid == "glob-1");
+		SM_CHECK(parsed[0].name == r1.name);
+		SM_CHECK(parsed[0].template_id == "builtin_breaking_news");
+		SM_CHECK(parsed[0].audio_enabled == true);
+		SM_CHECK(parsed[0].visible == true);
+		SM_CHECK(parsed[0].excluded_scenes.size() == 2);
+		SM_CHECK(parsed[0].excluded_scenes[0] == "Vinheta");
+		SM_CHECK(parsed[0].excluded_scenes[1] == "Câmera Estúdio");
+		SM_CHECK(parsed[0].template_data.links_enabled == false);
+		SM_CHECK(parsed[0].template_data.slot_list.size() == 1);
+		SM_CHECK(parsed[0].template_data.slot_list[0].slot_key == "headline");
+		SM_CHECK(parsed[0].template_data.slot_list[0].visible == true);
+		SM_CHECK(parsed[0].template_data.slot_list[0].active_entry_id == "e1");
+		SM_CHECK(parsed[0].template_data.slot_list[0].entries.size() == 1);
+		SM_CHECK(parsed[0].template_data.slot_list[0].entries[0].label_override == "Última Hora");
+
+		SM_CHECK(parsed[1].uuid == "glob-2");
+		SM_CHECK(parsed[1].name == "SM Placar");
+		SM_CHECK(parsed[1].audio_enabled == false);
+		SM_CHECK(parsed[1].visible == false);
+		SM_CHECK(parsed[1].excluded_scenes.empty());
+
+		std::vector<sm_global_overlay_record_t> bad_out;
+		SM_CHECK(!sm_global_overlays_deserialize_json("{not valid json", &bad_out));
+		SM_CHECK(!sm_global_overlays_deserialize_json("{\"version\":1}", &bad_out));
+		SM_CHECK(!sm_global_overlays_deserialize_json(serialized, nullptr));
+
+		sm_overlay_source_snapshot_t snap;
+		snap.found = true;
+		snap.uuid = "glob-1";
+		snap.source_name = "SM Plantão";
+		snap.is_global = true;
+		snap.suppressed_by_scene = true;
+		snap.excluded_scenes = {"Vinheta", "Intervalo"};
+		const std::string snap_json = sm_overlay_snapshot_to_json(snap, {});
+		SM_CHECK(snap_json.find("\"isGlobal\":true") != std::string::npos);
+		SM_CHECK(snap_json.find("\"suppressedByScene\":true") != std::string::npos);
+		SM_CHECK(snap_json.find("\"excludedScenes\":[\"Vinheta\",\"Intervalo\"]") != std::string::npos);
 	}
 
 	std::error_code ec;

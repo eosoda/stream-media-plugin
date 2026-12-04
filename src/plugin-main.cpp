@@ -330,8 +330,10 @@ void sm_record_current_program_scene()
 	if (!prog)
 		return;
 	const char *name = obs_source_get_name(prog);
-	if (name && name[0] != '\0')
+	if (name && name[0] != '\0') {
 		sm::sm_automation_record_program_scene(name);
+		sm::sm_overlay_on_program_scene_changed(name);
+	}
 	obs_source_release(prog);
 }
 
@@ -341,6 +343,13 @@ void sm_frontend_event_cb(enum obs_frontend_event event, void *)
 		sm_record_current_program_scene();
 		if (g_drop_handler)
 			g_drop_handler->initialize_ui();
+		return;
+	}
+
+	if (event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CLEANUP) {
+		sm::sm_overlay_global_shutdown();
+		if (g_drop_handler)
+			g_drop_handler->refresh_scene_playlist();
 		return;
 	}
 
@@ -364,6 +373,7 @@ void sm_frontend_event_cb(enum obs_frontend_event event, void *)
 
 	if (event == OBS_FRONTEND_EVENT_EXIT) {
 		g_frontend_shutting_down = true;
+		sm::sm_overlay_global_shutdown();
 		if (g_drop_handler)
 			g_drop_handler->shutdown_ui(true);
 	}
@@ -413,6 +423,7 @@ bool obs_module_load(void)
 	sm::sm_websocket_router_t::instance().set_overlay_source_hooks(make_overlay_source_hooks());
 
 	obs_frontend_add_event_callback(sm_frontend_event_cb, nullptr);
+	obs_frontend_add_save_callback(sm::sm_overlay_global_save_callback, nullptr);
 
 	obs_log(LOG_INFO, "StreamMedia Engine loaded successfully (version %s)", PLUGIN_VERSION);
 	return true;
@@ -441,8 +452,12 @@ void obs_module_unload(void)
 	sm::sm_refresh_drop_ui_callback_set(nullptr);
 	sm::sm_overlay_refresh_ui_callback_set(nullptr);
 
-	if (!g_frontend_shutting_down)
+	sm::sm_overlay_global_shutdown();
+
+	if (!g_frontend_shutting_down) {
+		obs_frontend_remove_save_callback(sm::sm_overlay_global_save_callback, nullptr);
 		obs_frontend_remove_event_callback(sm_frontend_event_cb, nullptr);
+	}
 
 	sm::sm_media_probe_cache_t::instance().shutdown();
 

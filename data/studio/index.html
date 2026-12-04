@@ -6,29 +6,36 @@
 <title>StreamMedia — Template Studio</title>
 <style>
   :root {
-    --bg: #14171f;
-    --surface: #1b202b;
-    --surface-2: #232a38;
-    --surface-3: #2b3446;
-    --border: rgba(255, 255, 255, 0.09);
-    --border-strong: rgba(255, 255, 255, 0.18);
+    --bg: #0f1117;
+    --canvas-bg: #0a0c11;
+    --surface: #161922;
+    --surface-2: #1e2330;
+    --surface-3: #272e3f;
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.17);
     --text: #eef2f7;
-    --muted: #93a0b4;
+    --muted: #8f9bb0;
     --blue: #3b82f6;
     --blue-hover: #2563eb;
+    --cyan: #38bdf8;
+    --pink: #f472b6;
     --pgm: #d94336;
     --prv: #2f9e5a;
     --amber: #e5a93c;
     --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.28) transparent; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.24); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.44); }
   html, body {
     width: 100%;
     height: 100%;
     background: var(--bg);
     color: var(--text);
     font-family: "Segoe UI", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-    font-size: 13px;
+    font-size: 12px;
     line-height: 1.35;
     overflow: hidden;
   }
@@ -38,39 +45,61 @@
     width: 100%;
     height: 100%;
   }
+
+  /* ---- Topbar (Single compact row) ---- */
   .topbar {
-    min-height: 46px;
+    height: 44px;
     flex-shrink: 0;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 5px 10px;
+    padding: 0 10px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
+    overflow: hidden;
   }
   .topbar-group {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
+    gap: 5px;
     min-width: 0;
   }
-  .topbar button { padding: 5px 8px; }
+  .topbar button { padding: 5px 8px; height: 28px; }
+  .icon-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0 !important;
+    flex-shrink: 0;
+  }
   .brand {
     display: flex;
     align-items: center;
     gap: 6px;
     font-weight: 800;
     font-size: 13px;
+    letter-spacing: -0.01em;
     white-space: nowrap;
+  }
+  .brand-mark {
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 900;
+    flex-shrink: 0;
   }
   .status-pill {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
+    gap: 5px;
+    height: 26px;
+    padding: 0 9px;
     border-radius: 999px;
     background: var(--surface-2);
     border: 1px solid var(--border);
@@ -80,35 +109,46 @@
     white-space: nowrap;
   }
   .status-dot {
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     background: #64748b;
   }
   .status-dot.connected { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
   .status-dot.error { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
   .mode-badge {
-    padding: 3px 8px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 8px;
     border-radius: 5px;
     font-size: 11px;
     font-weight: 700;
-    background: rgba(59, 130, 246, 0.16);
-    border: 1px solid rgba(59, 130, 246, 0.45);
+    background: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(59, 130, 246, 0.4);
     color: #bfdbfe;
     white-space: nowrap;
-    max-width: 165px;
+    max-width: 155px;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .mode-badge.builtin {
-    background: rgba(229, 169, 60, 0.16);
-    border-color: rgba(229, 169, 60, 0.45);
+    background: rgba(229, 169, 60, 0.14);
+    border-color: rgba(229, 169, 60, 0.4);
     color: #fde68a;
   }
   .mode-badge.external {
-    background: rgba(168, 85, 247, 0.16);
-    border-color: rgba(168, 85, 247, 0.45);
+    background: rgba(168, 85, 247, 0.14);
+    border-color: rgba(168, 85, 247, 0.4);
     color: #e9d5ff;
+  }
+  .dirty-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--amber);
+    display: inline-block;
+    flex-shrink: 0;
   }
   .segmented {
     display: inline-flex;
@@ -121,8 +161,9 @@
   .segmented button {
     border: none;
     background: transparent;
-    padding: 4px 10px;
-    font-size: 12px;
+    padding: 3px 9px;
+    height: 24px;
+    font-size: 11px;
     border-radius: 5px;
     color: var(--muted);
   }
@@ -136,42 +177,69 @@
     background: var(--surface-2);
     color: var(--text);
     border-radius: 6px;
-    padding: 5px 10px;
+    padding: 5px 9px;
     font-size: 12px;
     font-weight: 600;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 5px;
-    transition: background-color 120ms ease, border-color 120ms ease;
+    transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
     white-space: nowrap;
   }
   button:hover:not(:disabled) { background: var(--surface-3); border-color: var(--border-strong); }
-  button:disabled { opacity: 0.42; cursor: not-allowed; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button svg { width: 14px; height: 14px; flex-shrink: 0; }
   .btn-primary { background: var(--blue); border-color: transparent; color: #fff; }
   .btn-primary:hover:not(:disabled) { background: var(--blue-hover); }
   .btn-success { background: var(--prv); border-color: transparent; color: #fff; }
   .btn-success:hover:not(:disabled) { background: #26864c; }
   .btn-danger { background: rgba(217, 67, 54, 0.16); border-color: rgba(217, 67, 54, 0.45); color: #fecaca; }
   .btn-danger:hover:not(:disabled) { background: rgba(217, 67, 54, 0.3); }
-  .btn-ghost { background: transparent; }
-  .btn-xs { padding: 3px 7px; font-size: 11px; }
-  .btn-active { background: rgba(59, 130, 246, 0.25); border-color: rgba(96, 165, 250, 0.6); color: #dbeafe; }
+  .btn-ghost { background: transparent; border-color: transparent; }
+  .btn-ghost:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border); }
+  .btn-xs { padding: 2px 7px; height: 22px; font-size: 11px; }
+  .btn-active { background: rgba(59, 130, 246, 0.24); border-color: rgba(96, 165, 250, 0.6); color: #dbeafe; }
 
   input[type="text"], input[type="number"], input[type="password"], select, textarea {
     width: 100%;
+    min-width: 0;
     background: var(--bg);
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 5px 8px;
+    padding: 4px 7px;
     font-size: 12px;
     outline: none;
     font-family: inherit;
   }
-  input[type="color"] {
-    width: 34px;
+  select {
     height: 28px;
+    line-height: 26px;
+    padding: 0 8px;
+    vertical-align: middle;
+    cursor: pointer;
+    background-color: var(--bg);
+  }
+  select option {
+    background: var(--surface);
+    color: var(--text);
+  }
+  .panel-right input[type="text"],
+  .panel-right input[type="number"] {
+    height: 26px;
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+  .panel-right select {
+    height: 26px;
+    line-height: 24px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  input[type="color"] {
+    width: 26px;
+    height: 26px;
     padding: 2px;
     border: 1px solid var(--border);
     border-radius: 5px;
@@ -181,14 +249,16 @@
   }
   input:focus, select:focus, textarea:focus { border-color: var(--blue); }
 
+  /* ---- Main Workspace & Collapsible/Resizable Panels ---- */
   .workspace {
     flex: 1;
     min-height: 0;
     display: flex;
     overflow: hidden;
+    position: relative;
   }
   .panel-left {
-    width: 292px;
+    width: 256px;
     flex-shrink: 0;
     background: var(--surface);
     border-right: 1px solid var(--border);
@@ -197,7 +267,7 @@
     min-height: 0;
   }
   .panel-right {
-    width: 332px;
+    width: 292px;
     flex-shrink: 0;
     background: var(--surface);
     border-left: 1px solid var(--border);
@@ -205,18 +275,33 @@
     flex-direction: column;
     min-height: 0;
   }
+  .panel-left.collapsed, .panel-right.collapsed {
+    display: none !important;
+  }
+  .panel-resizer {
+    width: 4px;
+    flex-shrink: 0;
+    cursor: col-resize;
+    background: transparent;
+    transition: background-color 120ms ease;
+    z-index: 12;
+  }
+  .panel-resizer:hover, .panel-resizer.active {
+    background: var(--blue);
+  }
   .center-col {
     flex: 1;
     min-width: 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    background: #0d1016;
+    background: var(--canvas-bg);
+    position: relative;
   }
   .tab-bar {
     display: flex;
     border-bottom: 1px solid var(--border);
-    background: rgba(0, 0, 0, 0.14);
+    background: rgba(0, 0, 0, 0.16);
     flex-shrink: 0;
   }
   .tab-bar button {
@@ -226,6 +311,7 @@
     background: transparent;
     color: var(--muted);
     padding: 8px 4px;
+    height: 32px;
     font-size: 11px;
     font-weight: 700;
     border-bottom: 2px solid transparent;
@@ -235,42 +321,161 @@
     background: rgba(255, 255, 255, 0.03);
     border-bottom-color: var(--blue);
   }
+  .inspector-crumb {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(0, 0, 0, 0.22);
+    font-size: 11px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .crumb-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 2px 5px;
+    height: auto;
+    font-size: 11px;
+    font-weight: 700;
+    border-radius: 4px;
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .crumb-btn:hover { background: var(--surface-2); color: var(--text); }
+  .crumb-btn.current { color: var(--text); background: rgba(59, 130, 246, 0.16); }
   .scroll-pane {
     flex: 1;
     min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
-    padding: 10px;
+    padding: 8px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 7px;
   }
   .section-box {
     background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 9px;
+    padding: 8px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
   }
+  details.section-box > summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    user-select: none;
+  }
+  details.section-box > summary::after { content: "▸"; font-size: 11px; }
+  details.section-box[open] > summary::after { content: "▾"; }
+  details.section-box[open] > summary { margin-bottom: 6px; }
   .section-title {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 800;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     color: var(--muted);
   }
-  .field-row { display: flex; flex-direction: column; gap: 3px; }
-  .field-row label { font-size: 11px; color: var(--muted); font-weight: 600; }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
-  .inline-color { display: flex; align-items: center; gap: 6px; }
-  .check-line { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; user-select: none; }
+  .section-title > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .field-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .field-row label { font-size: 11px; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+  .inline-color { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .inline-color input[type="text"] { min-width: 0; font-family: var(--mono); font-size: 11px; padding: 3px 6px; }
+  .check-line { display: flex; align-items: center; gap: 6px; font-size: 11px; cursor: pointer; user-select: none; }
   .check-line input { width: auto; accent-color: var(--blue); }
+  .pill-toggle-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .pill-toggle-row button { flex: 1; min-width: 0; }
+
+  /* 9-point visual anchor selector */
+  .anchor-wrap {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .anchor-col {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .anchor-col-lbl { font-size: 10px; color: var(--muted); font-weight: 600; }
+  .anchor-grid-9 {
+    display: grid;
+    grid-template-columns: repeat(3, 20px);
+    grid-template-rows: repeat(3, 20px);
+    gap: 3px;
+    padding: 4px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+  .anchor-cell {
+    width: 20px;
+    height: 20px;
+    padding: 0 !important;
+    border-radius: 3px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.04);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .anchor-cell::after {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .anchor-cell.active {
+    background: rgba(59, 130, 246, 0.25);
+    border-color: var(--blue);
+  }
+  .anchor-cell.active::after {
+    width: 7px;
+    height: 7px;
+    background: #60a5fa;
+  }
+  .swatch-strip {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .swatch-dot {
+    width: 16px;
+    height: 16px;
+    padding: 0 !important;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    flex-shrink: 0;
+  }
 
   .lib-item {
     display: flex;
@@ -325,25 +530,34 @@
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    padding: 5px 8px 5px 18px;
+    padding: 4px 6px 4px 12px;
     border-top: 1px solid rgba(255, 255, 255, 0.04);
     font-size: 11px;
     cursor: pointer;
+    min-width: 0;
   }
   .tree-el:hover { background: rgba(255, 255, 255, 0.04); }
-  .tree-el.selected { background: rgba(59, 130, 246, 0.18); color: #dbeafe; }
-
-  .stage-toolbar {
-    height: 38px;
-    flex-shrink: 0;
+  .tree-el.selected { background: rgba(59, 130, 246, 0.2); color: #dbeafe; }
+  .tree-el-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tree-el-actions {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 0 10px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
+    gap: 2px;
+    flex-shrink: 0;
+    opacity: 0.35;
+    transition: opacity 100ms ease;
   }
+  .tree-el:hover .tree-el-actions,
+  .tree-el.selected .tree-el-actions { opacity: 1; }
+  .tree-el-actions button { width: 20px; height: 20px; padding: 0; font-size: 10px; }
+
+  /* ---- Infinite Canvas Area & Floating HUDs ---- */
   .stage-area {
     flex: 1;
     min-height: 0;
@@ -355,35 +569,40 @@
     flex: 1;
     min-width: 0;
     min-height: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: auto;
-    padding: 16px;
     position: relative;
-  }
-  .stage-scaler {
-    position: relative;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
-    border: 1px solid var(--border-strong);
-    flex-shrink: 0;
     overflow: hidden;
+    user-select: none;
+    background-color: var(--canvas-bg);
+    background-image: radial-gradient(rgba(255, 255, 255, 0.085) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .stage-viewport.pan-ready { cursor: grab; }
+  .stage-viewport.pan-dragging { cursor: grabbing; }
+  .stage-camera {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1920px;
+    height: 1080px;
+    transform-origin: 0 0;
+    will-change: transform;
   }
   .stage-canvas-1920 {
     width: 1920px;
     height: 1080px;
-    transform-origin: top left;
     position: relative;
+    box-shadow: 0 24px 72px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.14);
+    overflow: hidden;
   }
   .bg-checker {
-    background-color: #1c222d;
+    background-color: #161b24;
     background-image:
-      linear-gradient(45deg, #252d3b 25%, transparent 25%),
-      linear-gradient(-45deg, #252d3b 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, #252d3b 75%),
-      linear-gradient(-45deg, transparent 75%, #252d3b 75%);
-    background-size: 32px 32px;
-    background-position: 0 0, 0 16px, 16px -16px, -16px 0;
+      linear-gradient(45deg, #1f2633 25%, transparent 25%),
+      linear-gradient(-45deg, #1f2633 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #1f2633 75%),
+      linear-gradient(-45deg, transparent 75%, #1f2633 75%);
+    background-size: 36px 36px;
+    background-position: 0 0, 0 18px, 18px -18px, -18px 0;
   }
   .bg-broadcast {
     background:
@@ -411,12 +630,12 @@
   .safe-box-5 {
     position: absolute;
     left: 96px; right: 96px; top: 54px; bottom: 54px;
-    border: 1px dashed rgba(250, 204, 21, 0.45);
+    border: 1px dashed rgba(250, 204, 21, 0.4);
   }
   .safe-box-10 {
     position: absolute;
     left: 192px; right: 192px; top: 108px; bottom: 108px;
-    border: 1px dashed rgba(56, 189, 248, 0.45);
+    border: 1px dashed rgba(56, 189, 248, 0.4);
   }
   .safe-center-v {
     position: absolute; left: 960px; top: 0; bottom: 0; width: 1px;
@@ -428,14 +647,16 @@
   }
   .snap-line-v, .snap-line-h {
     position: absolute;
-    background: #38bdf8;
-    z-index: 20;
+    background: var(--cyan);
+    z-index: 25;
     pointer-events: none;
     display: none;
   }
   .snap-line-v { top: 0; bottom: 0; width: 2px; }
   .snap-line-h { left: 0; right: 0; height: 2px; }
+  .snap-line-v.slot-snap, .snap-line-h.slot-snap { background: var(--pink); }
 
+  /* Direct Canvas Selection & Hitboxes */
   .interaction-layer {
     position: absolute;
     inset: 0;
@@ -443,33 +664,33 @@
   }
   .slot-handle {
     position: absolute;
-    border: 2px dashed rgba(255, 255, 255, 0.25);
-    border-radius: 6px;
+    border: 2px dashed rgba(255, 255, 255, 0.22);
+    border-radius: 7px;
     cursor: move;
-    transition: border-color 100ms ease;
+    transition: border-color 90ms ease;
   }
-  .slot-handle:hover { border-color: rgba(96, 165, 250, 0.8); }
+  .slot-handle:hover { border-color: rgba(96, 165, 250, 0.78); }
   .slot-handle.selected {
     border: 2px solid #3b82f6;
-    background: rgba(59, 130, 246, 0.06);
+    background: rgba(59, 130, 246, 0.045);
   }
   .slot-handle-tag {
     position: absolute;
-    top: -26px;
+    top: -28px;
     left: 0;
-    background: #3b82f6;
+    background: #2563eb;
     color: #fff;
     font-size: 13px;
     font-weight: 800;
-    padding: 2px 8px;
-    border-radius: 4px;
+    padding: 2px 9px;
+    border-radius: 5px;
     white-space: nowrap;
     pointer-events: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   }
   .slot-resize-grip {
     position: absolute;
     top: 50%;
-    right: -8px;
     width: 14px;
     height: 36px;
     margin-top: -18px;
@@ -477,6 +698,188 @@
     border: 2px solid #fff;
     border-radius: 4px;
     cursor: ew-resize;
+    z-index: 4;
+  }
+  .slot-resize-grip.right { right: -8px; }
+  .slot-resize-grip.left { left: -8px; }
+
+  .el-hitbox {
+    position: absolute;
+    border: 2px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+    z-index: 2;
+  }
+  .el-hitbox:hover {
+    border-color: rgba(56, 189, 248, 0.78);
+    background: rgba(56, 189, 248, 0.06);
+  }
+  .el-hitbox.selected {
+    border-color: var(--cyan);
+    background: rgba(56, 189, 248, 0.08);
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.7);
+  }
+  .inline-text-editor {
+    position: absolute;
+    z-index: 30;
+    background: rgba(15, 23, 42, 0.94);
+    color: #fff;
+    border: 2px solid var(--cyan);
+    border-radius: 5px;
+    padding: 2px 8px;
+    outline: none;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  }
+
+  /* Floating Canvas UI Pills */
+  .canvas-insert-wrap {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 60;
+  }
+  .canvas-fab {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: rgba(22, 25, 34, 0.9);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .canvas-hud-dock {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    z-index: 35;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .canvas-hud {
+    pointer-events: auto;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px 7px;
+    border-radius: 16px;
+    background: rgba(22, 25, 34, 0.92);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    max-width: 100%;
+  }
+  .align-grid-5 {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .align-grid-5 button {
+    padding: 2px 3px;
+    font-size: 10px;
+    min-width: 0;
+  }
+  .canvas-hud button { height: 24px; border-radius: 999px; padding: 0 7px; font-size: 11px; }
+  .canvas-hud select {
+    width: auto;
+    height: 24px;
+    line-height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background-color: var(--bg);
+  }
+  .hud-sep { width: 1px; height: 14px; background: var(--border-strong); margin: 0 2px; flex-shrink: 0; }
+
+  .canvas-quickbar {
+    position: absolute;
+    z-index: 36;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px;
+    padding: 4px 6px;
+    border-radius: 8px;
+    max-width: calc(100% - 16px);
+    background: rgba(22, 25, 34, 0.95);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  }
+  .canvas-quickbar button { height: 24px; padding: 0 6px; font-size: 11px; }
+  .canvas-quickbar input[type="color"] { width: 22px; height: 22px; }
+
+  .drag-hud-pill {
+    position: absolute;
+    z-index: 38;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: #0f172a;
+    border: 1px solid var(--cyan);
+    color: #e0f2fe;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    pointer-events: none;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  }
+
+  .canvas-ctx-menu {
+    position: fixed;
+    z-index: 160;
+    min-width: 196px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 4px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .canvas-ctx-menu button {
+    width: 100%;
+    justify-content: space-between;
+    border: none;
+    background: transparent;
+    padding: 6px 10px;
+    height: auto;
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: 5px;
+  }
+  .canvas-ctx-menu button:hover { background: var(--surface-3); }
+  .ctx-sep { height: 1px; background: var(--border); margin: 3px 4px; }
+
+  /* Stagger visual bars in Animation inspector */
+  .stagger-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .stagger-bar-track {
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+  }
+  .stagger-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--blue);
   }
 
   .code-pane, .manifest-pane {
@@ -512,22 +915,51 @@
   }
   .split-code { width: 46%; border-right: 1px solid var(--border); }
 
+  /* ---- Collapsible Simulator Drawer ---- */
   .sim-dock {
-    height: 186px;
+    height: 244px;
     flex-shrink: 0;
     background: var(--surface);
     border-top: 1px solid var(--border);
     display: flex;
     flex-direction: column;
+    position: relative;
+  }
+  .sim-dock.collapsed {
+    height: 36px !important;
+  }
+  .sim-resizer {
+    height: 4px;
+    cursor: row-resize;
+    flex-shrink: 0;
+    background: transparent;
+  }
+  .sim-resizer:hover { background: var(--blue); }
+  .sim-dock.collapsed .sim-resizer,
+  .sim-dock.collapsed .sim-body {
+    display: none !important;
   }
   .sim-header {
+    height: 32px;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 4px 10px;
+    padding: 0 10px;
     border-bottom: 1px solid var(--border);
     background: rgba(0, 0, 0, 0.14);
-    gap: 10px;
+    gap: 8px;
+  }
+  .sim-dock.collapsed .sim-header {
+    height: 36px;
+    border-bottom: none;
+  }
+  .sim-mini-slots {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    min-width: 0;
   }
   .sim-body {
     flex: 1;
@@ -537,23 +969,95 @@
     padding: 8px 10px;
     display: flex;
     gap: 10px;
-    align-items: stretch;
+    align-items: flex-start;
+  }
+  .sim-body select {
+    height: 26px;
+    line-height: 24px;
+    padding: 0 7px;
+    font-size: 11px;
   }
   .sim-slot-card {
-    min-width: 245px;
-    max-width: 290px;
+    min-width: 248px;
+    max-width: 320px;
+    flex: 0 1 285px;
     background: var(--surface-2);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: 8px;
     padding: 7px 9px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
+  }
+  .sim-slot-card > *,
+  .sim-video-card > * {
+    flex-shrink: 0;
+  }
+  .sim-slot-card.sim-has-widgets {
+    min-width: 344px;
+    max-width: 440px;
+    flex: 0 1 392px;
+  }
+  .sim-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .sim-card-title {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sim-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    flex-shrink: 0;
+  }
+  .sim-status-pill.live {
+    background: rgba(47, 158, 90, 0.22);
+    border-color: rgba(74, 222, 128, 0.55);
+    color: #bbf7d0;
+  }
+  .sim-status-pill.off {
+    background: var(--bg);
+    border-color: var(--border);
+    color: var(--muted);
   }
   .sim-entry-row {
     display: flex;
+    flex-wrap: wrap;
     gap: 5px;
     align-items: center;
+  }
+  .sim-entry-btn {
+    flex: 1 1 88px;
+    min-width: 0;
+    height: 24px;
+    padding: 0 8px;
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sim-quick-input {
+    height: 26px;
+    padding: 0 8px !important;
+    font-size: 11px !important;
   }
   .sim-btn-live {
     background: rgba(47, 158, 90, 0.22);
@@ -561,31 +1065,28 @@
     color: #bbf7d0;
   }
 
+  .external-banner, .builtin-banner {
+    padding: 6px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    flex-shrink: 0;
+  }
   .external-banner {
-    padding: 7px 12px;
     background: rgba(168, 85, 247, 0.14);
     border-bottom: 1px solid rgba(168, 85, 247, 0.35);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    font-size: 12px;
   }
   .builtin-banner {
-    padding: 7px 12px;
     background: rgba(229, 169, 60, 0.14);
     border-bottom: 1px solid rgba(229, 169, 60, 0.35);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    font-size: 12px;
   }
 
   .modal-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.66);
+    background: rgba(0, 0, 0, 0.68);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -624,14 +1125,14 @@
   .preset-card:hover { border-color: var(--blue); background: rgba(59, 130, 246, 0.1); }
   .toast {
     position: fixed;
-    bottom: 200px;
+    top: 54px;
     left: 50%;
-    transform: translateX(-50%) translateY(10px);
+    transform: translateX(-50%) translateY(-8px);
     background: #0f172a;
     color: #f8fafc;
     border: 1px solid rgba(59, 130, 246, 0.55);
     border-radius: 8px;
-    padding: 8px 14px;
+    padding: 7px 14px;
     font-size: 12px;
     font-weight: 700;
     opacity: 0;
@@ -642,9 +1143,9 @@
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   .preview-popover {
     position: fixed;
-    top: 56px;
+    top: 50px;
     left: 12px;
-    width: 320px;
+    width: 310px;
     background: var(--surface);
     border: 1px solid var(--border-strong);
     border-radius: 10px;
@@ -655,6 +1156,31 @@
     flex-direction: column;
     gap: 8px;
   }
+  .dropdown-menu {
+    position: fixed;
+    top: 48px;
+    right: 12px;
+    min-width: 190px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 5px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+    z-index: 150;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .dropdown-menu button {
+    width: 100%;
+    justify-content: flex-start;
+    border: none;
+    background: transparent;
+    padding: 6px 10px;
+    height: auto;
+    border-radius: 5px;
+  }
+  .dropdown-menu button:hover { background: var(--surface-3); }
   .brand-swatch-row {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
@@ -693,63 +1219,238 @@
     border-radius: 6px;
     font-size: 11px;
   }
-  .sim-widget-box {
-    background: rgba(15, 23, 42, 0.55);
+  .sim-widgets-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .sim-widget-tile {
+    background: rgba(11, 16, 27, 0.68);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 5px 6px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .sim-widget-row {
+    padding: 4px 6px;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sim-widget-tile.full {
+    grid-column: 1 / -1;
+  }
+  .sim-widget-lbl {
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 600;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sim-widget-controls {
+    display: inline-flex;
+    align-items: center;
     gap: 4px;
+    flex-shrink: 0;
   }
   .sim-widget-val {
-    font-family: "Cascadia Mono", "Consolas", monospace;
+    font-family: var(--mono);
     font-size: 12px;
     font-weight: 800;
-    min-width: 44px;
+    min-width: 28px;
     text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
   }
+  .sim-opt-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sim-opt-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+  .sim-opt-lbl {
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 600;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sim-opt-ctrl {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    max-width: 58%;
+  }
+  .sim-opt-hex {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .sim-video-card {
+    flex: 1 1 320px;
+    min-width: 300px;
+    min-height: 152px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .sim-state-seg {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .sim-state-seg button {
+    border: none;
+    background: transparent;
+    border-radius: 5px;
+    height: 24px;
+    padding: 0 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .sim-state-seg button:hover { color: var(--text); background: var(--surface-2); }
+  .sim-state-seg button.active { background: var(--blue); color: #fff; }
+  .sim-video-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .sim-timecode {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sim-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.22);
+    outline: none;
+    cursor: pointer;
+    margin: 4px 0;
+  }
+  .sim-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--blue);
+    border: 2px solid #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    cursor: pointer;
+  }
+  .sim-range::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--blue);
+    border: 2px solid #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    cursor: pointer;
+  }
+  .kbd {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: var(--bg);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+  }
+
+  /* ---- Responsive Breakpoints (prevent clipping at <=1260 / <=1080 / <=920) ---- */
+  @media (max-width: 1260px) {
+    .brand > span:last-child { display: none; }
+    .topbar { gap: 5px; padding: 0 8px; }
+    .topbar-group { gap: 4px; }
+    .topbar button { padding: 4px 7px; font-size: 11px; }
+    .mode-badge { max-width: 110px; }
+  }
+  @media (max-width: 1080px) {
+    #docModeBadge, #wsText { display: none; }
+    .status-pill { padding: 0 7px; }
+    .segmented button { padding: 3px 7px; }
+  }
+  @media (max-width: 920px) {
+    .panel-left { max-width: 210px; }
+    .panel-right { max-width: 248px; }
+    .hud-sep { display: none; }
+  }
+
   .hidden { display: none !important; }
   .muted { color: var(--muted); font-size: 11px; }
 </style>
 </head>
 <body>
 <div class="studio-shell">
-  <!-- Topbar -->
+  <!-- Topbar (Single compact row) -->
   <header class="topbar">
     <div class="topbar-group">
-      <div class="brand">
-        <span>StreamMedia Template Studio</span>
+      <button id="toggleLeftBtn" type="button" class="icon-btn btn-active" title="Mostrar/Ocultar Biblioteca e Camadas">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+      </button>
+      <div class="brand" title="StreamMedia Template Studio">
+        <span class="brand-mark">SM</span>
+        <span>Studio</span>
       </div>
       <div id="wsStatusPill" class="status-pill" title="Configurar conexão obs-websocket">
         <span id="wsDot" class="status-dot"></span>
         <span id="wsText">Offline</span>
       </div>
       <span id="docModeBadge" class="mode-badge">Visual (Novo)</span>
-      <span id="dirtyBadge" class="muted hidden" style="white-space:nowrap;">● Editado</span>
+      <span id="dirtyBadge" class="dirty-dot hidden" title="Alterações não salvas"></span>
     </div>
 
     <div class="topbar-group">
       <div class="segmented" id="viewModeSwitch">
         <button type="button" data-view="visual" class="active">Visual</button>
-        <button type="button" data-view="manifest">Manifesto</button>
         <button type="button" data-view="code">Código</button>
         <button type="button" data-view="split">Dividido</button>
+        <button type="button" data-view="manifest">Manifesto</button>
       </div>
     </div>
 
     <div class="topbar-group">
-      <button id="undoBtn" type="button" class="btn-ghost" title="Desfazer (Ctrl+Z)" disabled>↶</button>
-      <button id="redoBtn" type="button" class="btn-ghost" title="Refazer (Ctrl+Y)" disabled>↷</button>
+      <button id="undoBtn" type="button" class="icon-btn btn-ghost" title="Desfazer (Ctrl+Z)" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+      </button>
+      <button id="redoBtn" type="button" class="icon-btn btn-ghost" title="Refazer (Ctrl+Y)" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+      </button>
       <button id="brandKitBtn" type="button" title="Paletas, Logos e Fontes Offline">Brand Kit</button>
       <div style="position:relative;display:inline-flex;align-items:center;">
-        <button id="obsPreviewBtn" type="button" title="Preview ao vivo direto na cena do OBS sem salvar">Preview no OBS <span id="obsPreviewBadge" class="hidden" style="color:#4ade80;">●</span></button>
+        <button id="obsPreviewBtn" type="button" title="Preview ao vivo direto na cena do OBS sem salvar">Preview OBS <span id="obsPreviewBadge" class="hidden" style="color:#4ade80;">●</span></button>
         <div id="obsPreviewPopover" class="preview-popover hidden">
           <div class="section-title">
             <span>Preview Ao Vivo no OBS</span>
@@ -770,11 +1471,24 @@
           <div id="obsPreviewStatus" class="muted">Conecte ao OBS para testar na cena sem salvar.</div>
         </div>
       </div>
-      <button id="newPresetBtn" type="button">+ Novo / Presets</button>
-      <button id="openFileBtn" type="button">Abrir .html</button>
-      <input id="openFileInput" type="file" accept=".html,.htm" class="hidden">
-      <button id="exportHtmlBtn" type="button">Exportar .html</button>
+      <button id="newPresetBtn" type="button">+ Novo</button>
+      <div style="position:relative;display:inline-flex;align-items:center;">
+        <button id="moreActionsBtn" type="button" class="icon-btn" title="Arquivo e Atalhos">
+          <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+        </button>
+        <div id="moreActionsMenu" class="dropdown-menu hidden">
+          <button id="openFileBtn" type="button">Abrir arquivo .html...</button>
+          <button id="exportHtmlBtn" type="button">Exportar .html...</button>
+          <div class="ctx-sep"></div>
+          <button id="focusModeMenuBtn" type="button">Modo Foco 100% Canvas <span class="kbd">Tab</span></button>
+          <button id="shortcutsBtn" type="button">Atalhos do Studio...</button>
+        </div>
+        <input id="openFileInput" type="file" accept=".html,.htm" class="hidden">
+      </div>
       <button id="saveObsBtn" type="button" class="btn-success" title="Salvar no OBS e recarregar fontes (Ctrl+S)">Salvar no OBS</button>
+      <button id="toggleRightBtn" type="button" class="icon-btn btn-active" title="Mostrar/Ocultar Inspetor">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+      </button>
     </div>
   </header>
 
@@ -788,45 +1502,22 @@
     <button id="convertExternalBtn" type="button" class="btn-xs btn-primary">Converter para Editor Visual (Preset)</button>
   </div>
 
-  <!-- Main 3-column Workspace -->
+  <!-- Main Workspace -->
   <div class="workspace">
     <!-- Left Sidebar -->
-    <aside class="panel-left">
+    <aside id="leftPanel" class="panel-left">
       <div class="tab-bar" id="leftTabs">
-        <button type="button" data-tab="library" class="active">Biblioteca</button>
-        <button type="button" data-tab="layers">Camadas</button>
+        <button type="button" data-tab="layers" class="active">Camadas</button>
+        <button type="button" data-tab="library">Biblioteca</button>
         <button type="button" data-tab="options">Opções</button>
         <button type="button" data-tab="validator">Validador</button>
       </div>
       <div id="leftBody" class="scroll-pane"></div>
     </aside>
+    <div id="leftResizer" class="panel-resizer" title="Arraste para redimensionar"></div>
 
     <!-- Center Stage -->
     <main class="center-col">
-      <div class="stage-toolbar">
-        <div class="topbar-group">
-          <span class="muted">Zoom:</span>
-          <select id="zoomSelect" style="width:auto;">
-            <option value="fit">Ajustar</option>
-            <option value="0.5">50%</option>
-            <option value="0.75">75%</option>
-            <option value="1">100%</option>
-          </select>
-          <span class="muted">Fundo:</span>
-          <select id="bgSelect" style="width:auto;">
-            <option value="checker">Transparente</option>
-            <option value="broadcast">Broadcast</option>
-            <option value="chroma">Chroma Verde</option>
-            <option value="dark">Escuro</option>
-          </select>
-        </div>
-        <div class="topbar-group">
-          <button id="safeAreaBtn" type="button" class="btn-xs btn-active">Safe Area</button>
-          <button id="snapBtn" type="button" class="btn-xs btn-active">Snap 8px</button>
-          <button id="interactModeBtn" type="button" class="btn-xs btn-active">Editar Layout</button>
-        </div>
-      </div>
-
       <div class="stage-area">
         <!-- Code / Split Left -->
         <div id="codePane" class="code-pane hidden">
@@ -842,9 +1533,9 @@
         <!-- Manifest Form View -->
         <div id="manifestPane" class="manifest-pane scroll-pane hidden"></div>
 
-        <!-- Visual 1920x1080 Viewport -->
+        <!-- Infinite Canvas Viewport -->
         <div id="stageViewport" class="stage-viewport">
-          <div id="stageScaler" class="stage-scaler">
+          <div id="stageCamera" class="stage-camera">
             <div id="stageCanvas" class="stage-canvas-1920 bg-checker">
               <iframe id="previewFrame" class="stage-frame" title="Preview 1920x1080"></iframe>
               <div id="safeGuides" class="safe-guides">
@@ -854,8 +1545,53 @@
                 <div class="safe-center-h"></div>
                 <div id="snapLineV" class="snap-line-v"></div>
                 <div id="snapLineH" class="snap-line-h"></div>
+                <div id="snapLineV2" class="snap-line-v slot-snap"></div>
+                <div id="snapLineH2" class="snap-line-h slot-snap"></div>
               </div>
               <div id="interactionLayer" class="interaction-layer"></div>
+            </div>
+          </div>
+
+          <!-- Top-Left Floating Insert Trigger -->
+          <div id="canvasInsertWrap" class="canvas-insert-wrap">
+            <button id="insertFabBtn" type="button" class="canvas-fab" title="Inserir Slot ou Elemento no Canvas">+ Inserir</button>
+            <div id="insertPopover" class="dropdown-menu hidden" style="position:absolute;top:38px;left:0;right:auto;min-width:200px;">
+              <button type="button" data-insert="slot"><strong>+ Novo Slot (Grupo)</strong></button>
+              <div class="ctx-sep"></div>
+              <button type="button" data-insert="text">+ Texto no Slot ativo</button>
+              <button type="button" data-insert="pill">+ Etiqueta / Badge Pill</button>
+              <button type="button" data-insert="image">+ Logo / Imagem</button>
+              <button type="button" data-insert="pulse">+ Pulso AO VIVO</button>
+              <button type="button" data-insert="clock">+ Relógio</button>
+              <button type="button" data-insert="progress">+ Barra de Progresso</button>
+              <button type="button" data-insert="divider">+ Separador</button>
+            </div>
+          </div>
+
+          <!-- Contextual Quick Toolbar -->
+          <div id="canvasQuickbar" class="canvas-quickbar hidden"></div>
+
+          <!-- Live Drag/Resize Coordinate HUD -->
+          <div id="dragHudPill" class="drag-hud-pill hidden"></div>
+
+          <!-- Bottom-Center Floating Canvas HUD -->
+          <div id="canvasHudDock" class="canvas-hud-dock">
+            <div id="canvasHud" class="canvas-hud">
+              <button id="zoomOutBtn" type="button" class="btn-ghost" title="Diminuir Zoom (-)">−</button>
+              <button id="zoomReadoutBtn" type="button" class="btn-ghost" title="Alternar Ajustar (Shift+1) / 100%">Fit</button>
+              <button id="zoomInBtn" type="button" class="btn-ghost" title="Aumentar Zoom (+)">+</button>
+              <span class="hud-sep"></span>
+              <select id="bgSelect" title="Fundo do palco">
+                <option value="checker">Transparente</option>
+                <option value="broadcast">Broadcast</option>
+                <option value="chroma">Chroma</option>
+                <option value="dark">Escuro</option>
+              </select>
+              <span class="hud-sep"></span>
+              <button id="safeAreaBtn" type="button" class="btn-active" title="Mostrar Guias Safe Area">Safe Area</button>
+              <button id="snapBtn" type="button" class="btn-active" title="Snap 8px e alinhamento">Snap</button>
+              <button id="interactModeBtn" type="button" class="btn-active" title="Edição direta no Canvas">Editar</button>
+              <button id="replayAnimBtn" type="button" title="Testar animação de entrada no Canvas">▶ Animação</button>
             </div>
           </div>
         </div>
@@ -863,33 +1599,63 @@
     </main>
 
     <!-- Right Inspector -->
-    <aside class="panel-right">
-      <div class="tab-bar">
-        <button type="button" class="active" style="cursor:default;">Inspetor</button>
+    <div id="rightResizer" class="panel-resizer" title="Arraste para redimensionar"></div>
+    <aside id="rightPanel" class="panel-right">
+      <div id="inspectorBreadcrumb" class="inspector-crumb"></div>
+      <div class="tab-bar" id="inspectorTabs">
+        <button type="button" data-itab="design" class="active">Design</button>
+        <button type="button" data-itab="anim">Animação</button>
+        <button type="button" data-itab="data">Dados</button>
       </div>
       <div id="inspectorBody" class="scroll-pane"></div>
     </aside>
   </div>
 
-  <!-- Bottom Simulator Dock -->
-  <section class="sim-dock">
+  <!-- Collapsible Bottom Simulator Drawer -->
+  <section id="simDock" class="sim-dock collapsed">
+    <div id="simResizer" class="sim-resizer" title="Arraste para ajustar altura do Simulador"></div>
     <div class="sim-header">
-      <div class="topbar-group">
-        <div class="segmented" id="simTabs">
-          <button type="button" data-sim="slots" class="active">Simulador Slots &amp; Opções</button>
-          <button type="button" data-sim="video">Eventos de Vídeo (state/time/cue)</button>
+      <div class="topbar-group" style="flex:1;min-width:0;">
+        <button id="simToggleBtn" type="button" class="btn-xs" title="Expandir/Recolher Simulador">▲ Simulador</button>
+        <div class="segmented hidden" id="simTabs">
+          <button type="button" data-sim="slots" class="active">Slots &amp; Opções</button>
+          <button type="button" data-sim="video">Eventos de Vídeo</button>
         </div>
-        <button id="simLinksBtn" type="button" class="btn-xs btn-active">🔗 Vínculos: ON</button>
-        <button id="simInPgmBtn" type="button" class="btn-xs btn-active">PGM: ON</button>
-        <button id="simHideAllBtn" type="button" class="btn-xs btn-danger">Ocultar Tudo (active:false)</button>
-        <button id="simShowAllBtn" type="button" class="btn-xs btn-success">Exibir Tudo</button>
+        <div id="simMiniSlots" class="sim-mini-slots"></div>
       </div>
       <div class="topbar-group">
+        <button id="simLinksBtn" type="button" class="btn-xs btn-active">🔗 Vínculos</button>
+        <button id="simInPgmBtn" type="button" class="btn-xs btn-active">PGM: ON</button>
+        <button id="simToggleAllBtn" type="button" class="btn-xs btn-danger" title="Ocultar todos os slots no simulador">Ocultar Tudo</button>
         <span id="simRevLabel" class="muted">rev: 1</span>
       </div>
     </div>
     <div id="simBody" class="sim-body"></div>
   </section>
+</div>
+
+<!-- Canvas Right-Click Context Menu -->
+<div id="canvasCtxMenu" class="canvas-ctx-menu hidden"></div>
+
+<!-- Keyboard Shortcuts Modal -->
+<div id="shortcutsModal" class="modal-backdrop hidden">
+  <div class="modal-card" style="max-width:440px;">
+    <div class="section-title">
+      <span>Atalhos de Teclado — SM Studio</span>
+      <button id="closeShortcutsBtn" type="button" class="btn-xs">Fechar</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:7px;font-size:12px;">
+      <div class="topbar-group" style="justify-content:space-between;"><span>Modo Foco 100% Canvas</span><span class="kbd">Tab</span></div>
+      <div class="topbar-group" style="justify-content:space-between;"><span>Zoom no cursor</span><span class="kbd">Ctrl + Scroll</span></div>
+      <div class="topbar-group" style="justify-content:space-between;"><span>Mover palco (Pan)</span><span class="kbd">Espaço + Arrastar / Botão Meio</span></div>
+      <div class="topbar-group" style="justify-content:space-between;"><span>Ajustar zoom / 100%</span><span class="kbd">Shift+1 / Shift+0</span></div>
+      <div class="topbar-group" style="justify-content:space-between;"><span>Editar texto direto no Canvas</span><span class="kbd">Duplo clique</span></div>
+      <div class="topbar-group" style="justify-content:space-between;"><span>Mover slot (1px / 8px)</span><span class="kbd">Setas / Shift+Setas</span></div>
+      <div class="topbar-group" style="justify-content:space-between;"><span>Duplicar seleção</span><span class="kbd">Ctrl + D</span></div>
+      <div class="topbar-group" style="justify-content:space-between;"><span>Desfazer / Refazer</span><span class="kbd">Ctrl+Z / Ctrl+Y</span></div>
+      <div class="topbar-group" style="justify-content:space-between;"><span>Salvar no OBS</span><span class="kbd">Ctrl + S</span></div>
+    </div>
+  </div>
 </div>
 
 <!-- Connect OBS Modal -->
@@ -1593,12 +2359,14 @@
   ];
 
   // ---------------------------------------------------------------------------
-  // 4. Studio State + Undo/Redo + Simulator State
+  // 4. Studio State + UI Prefs + Undo/Redo + Simulator State
   // ---------------------------------------------------------------------------
+  const UI_PREFS_KEY = "sm_studio_ui_v2";
   const state = {
     docMode: "visual", // "visual" | "external"
     viewMode: "visual", // "visual" | "manifest" | "code" | "split"
-    leftTab: "library", // "library" | "layers" | "options" | "validator"
+    leftTab: "layers", // "layers" | "library" | "options" | "validator"
+    inspectorTab: "design", // "design" | "anim" | "data"
     simTab: "slots", // "slots" | "video"
     selectedSlotIdx: 0,
     selectedElIdx: -1, // -1 means slot itself
@@ -1606,11 +2374,27 @@
     isBuiltinOrigin: false,
     loadedTemplateId: "",
     dirty: false,
-    zoom: "fit",
     bg: "checker",
     showSafeArea: true,
     snapEnabled: true,
-    interactMode: true, // true = drag/resize layout, false = click-through preview
+    interactMode: true, // true = direct canvas editing, false = click-through preview
+    inlineEditing: false,
+    ui: {
+      leftCollapsed: false,
+      rightCollapsed: false,
+      leftWidth: 256,
+      rightWidth: 292,
+      simCollapsed: true,
+      simHeight: 244,
+      focusSaved: null
+    },
+    camera: {
+      mode: "fit", // "fit" | "free"
+      scale: 0.5,
+      panX: 0,
+      panY: 0,
+      spaceDown: false
+    },
     project: PRESETS[0].build(),
     externalHtml: "",
     cssVars: [],
@@ -1846,6 +2630,9 @@
       case "top-right": return `right: ${x}px; top: ${y}px; max-width: ${mw}px; min-width: ${minW}px; align-items: flex-end; transform-origin: right top;`;
       case "bottom-center": return `left: 50%; bottom: ${y}px; max-width: ${mw}px; min-width: ${minW}px; transform: translateX(-50%); align-items: center; transform-origin: center bottom;`;
       case "top-center": return `left: 50%; top: ${y}px; max-width: ${mw}px; min-width: ${minW}px; transform: translateX(-50%); align-items: center; transform-origin: center top;`;
+      case "center-left": return `left: ${x}px; top: 50%; max-width: ${mw}px; min-width: ${minW}px; transform: translateY(-50%); align-items: flex-start; transform-origin: left center;`;
+      case "center-right": return `right: ${x}px; top: 50%; max-width: ${mw}px; min-width: ${minW}px; transform: translateY(-50%); align-items: flex-end; transform-origin: right center;`;
+      case "center": return `left: 50%; top: 50%; max-width: ${mw}px; min-width: ${minW}px; transform: translate(-50%, -50%); align-items: center; transform-origin: center center;`;
       case "bottom-left":
       default: return `left: ${x}px; bottom: ${y}px; max-width: ${mw}px; min-width: ${minW}px; align-items: flex-start; transform-origin: left bottom;`;
     }
@@ -2595,27 +3382,153 @@ ${hasClock ? `
   }
 
   // ---------------------------------------------------------------------------
-  // 8. Stage Zoom, Safe Area, Drag/Resize & Smart Snap
+  // 8. Canvas-First UI Prefs, Infinite Camera, 60 FPS Drag & Direct Editing
   // ---------------------------------------------------------------------------
-  let currentScale = 0.5;
-  function updateStageScale() {
-    const vp = document.getElementById("stageViewport");
-    const scaler = document.getElementById("stageScaler");
-    const canvas = document.getElementById("stageCanvas");
-    let scale = 0.5;
-    if (state.zoom === "fit") {
-      const availW = Math.max(240, vp.clientWidth - 34);
-      const availH = Math.max(160, vp.clientHeight - 34);
-      scale = Math.min(availW / 1920, availH / 1080, 1);
-    } else {
-      scale = Number(state.zoom) || 0.5;
-    }
-    currentScale = scale;
-    scaler.style.width = Math.round(1920 * scale) + "px";
-    scaler.style.height = Math.round(1080 * scale) + "px";
-    canvas.style.transform = `scale(${scale})`;
+  function loadUiPrefs() {
+    try {
+      const raw = localStorage.getItem(UI_PREFS_KEY);
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (typeof p.leftCollapsed === "boolean") state.ui.leftCollapsed = p.leftCollapsed;
+        if (typeof p.rightCollapsed === "boolean") state.ui.rightCollapsed = p.rightCollapsed;
+        if (typeof p.leftWidth === "number") state.ui.leftWidth = Math.max(210, Math.min(360, p.leftWidth));
+        if (typeof p.rightWidth === "number") state.ui.rightWidth = Math.max(250, Math.min(380, p.rightWidth));
+        if (typeof p.simCollapsed === "boolean") state.ui.simCollapsed = p.simCollapsed;
+        if (typeof p.simHeight === "number") state.ui.simHeight = Math.max(240, Math.min(380, p.simHeight));
+      }
+    } catch {}
   }
-  window.addEventListener("resize", updateStageScale);
+
+  function saveUiPrefs() {
+    try {
+      localStorage.setItem(UI_PREFS_KEY, JSON.stringify({
+        leftCollapsed: state.ui.leftCollapsed,
+        rightCollapsed: state.ui.rightCollapsed,
+        leftWidth: state.ui.leftWidth,
+        rightWidth: state.ui.rightWidth,
+        simCollapsed: state.ui.simCollapsed,
+        simHeight: state.ui.simHeight
+      }));
+    } catch {}
+  }
+
+  function applyUiLayout() {
+    const lp = document.getElementById("leftPanel");
+    const rp = document.getElementById("rightPanel");
+    const lr = document.getElementById("leftResizer");
+    const rr = document.getElementById("rightResizer");
+    const sd = document.getElementById("simDock");
+    const simTabs = document.getElementById("simTabs");
+    const simMini = document.getElementById("simMiniSlots");
+    const simToggle = document.getElementById("simToggleBtn");
+    const toast = document.getElementById("toast");
+
+    if (lp) {
+      lp.style.width = state.ui.leftWidth + "px";
+      lp.classList.toggle("collapsed", state.ui.leftCollapsed);
+    }
+    if (lr) lr.classList.toggle("hidden", state.ui.leftCollapsed);
+    if (rp) {
+      rp.style.width = state.ui.rightWidth + "px";
+      rp.classList.toggle("collapsed", state.ui.rightCollapsed);
+    }
+    if (rr) rr.classList.toggle("hidden", state.ui.rightCollapsed);
+
+    document.getElementById("toggleLeftBtn")?.classList.toggle("btn-active", !state.ui.leftCollapsed);
+    document.getElementById("toggleRightBtn")?.classList.toggle("btn-active", !state.ui.rightCollapsed);
+
+    if (sd) {
+      sd.classList.toggle("collapsed", state.ui.simCollapsed);
+      sd.style.height = state.ui.simCollapsed ? "36px" : (state.ui.simHeight + "px");
+    }
+    if (simTabs) simTabs.classList.toggle("hidden", state.ui.simCollapsed);
+    if (simMini) simMini.classList.toggle("hidden", !state.ui.simCollapsed);
+    if (simToggle) simToggle.textContent = state.ui.simCollapsed ? "▲ Simulador" : "▼ Simulador";
+
+    if (state.camera.mode === "fit") requestAnimationFrame(fitCameraToViewport);
+    else requestAnimationFrame(positionQuickbar);
+  }
+
+  function toggleFocusMode() {
+    const allHidden = state.ui.leftCollapsed && state.ui.rightCollapsed && state.ui.simCollapsed;
+    if (!allHidden) {
+      state.ui.focusSaved = {
+        leftCollapsed: state.ui.leftCollapsed,
+        rightCollapsed: state.ui.rightCollapsed,
+        simCollapsed: state.ui.simCollapsed
+      };
+      state.ui.leftCollapsed = true;
+      state.ui.rightCollapsed = true;
+      state.ui.simCollapsed = true;
+      showToast("Modo Foco 100% Canvas (pressione Tab para restaurar painéis)");
+    } else if (state.ui.focusSaved) {
+      state.ui.leftCollapsed = Boolean(state.ui.focusSaved.leftCollapsed);
+      state.ui.rightCollapsed = Boolean(state.ui.focusSaved.rightCollapsed);
+      state.ui.simCollapsed = Boolean(state.ui.focusSaved.simCollapsed);
+      state.ui.focusSaved = null;
+    } else {
+      state.ui.leftCollapsed = false;
+      state.ui.rightCollapsed = false;
+    }
+    saveUiPrefs();
+    applyUiLayout();
+  }
+
+  let currentScale = 0.5;
+  function getFitScale() {
+    const vp = document.getElementById("stageViewport");
+    if (!vp) return 0.5;
+    const availW = Math.max(260, vp.clientWidth - 40);
+    const availH = Math.max(160, vp.clientHeight - 96);
+    return Math.max(0.2, Math.min(availW / 1920, availH / 1080, 1.0));
+  }
+
+  function applyCameraTransform() {
+    const camEl = document.getElementById("stageCamera");
+    if (!camEl) return;
+    currentScale = state.camera.scale;
+    camEl.style.transform = `translate(${Math.round(state.camera.panX)}px, ${Math.round(state.camera.panY)}px) scale(${state.camera.scale})`;
+    const readout = document.getElementById("zoomReadoutBtn");
+    if (readout) {
+      const pct = Math.round(state.camera.scale * 100);
+      readout.textContent = (state.camera.mode === "fit" ? `Fit ${pct}%` : `${pct}%`);
+    }
+    positionQuickbar();
+  }
+
+  function fitCameraToViewport() {
+    const vp = document.getElementById("stageViewport");
+    if (!vp || vp.classList.contains("hidden")) return;
+    const s = getFitScale();
+    const cw = 1920 * s;
+    const ch = 1080 * s;
+    state.camera.mode = "fit";
+    state.camera.scale = s;
+    state.camera.panX = Math.round((vp.clientWidth - cw) / 2);
+    state.camera.panY = Math.round(44 + Math.max(0, vp.clientHeight - 96 - ch) / 2);
+    applyCameraTransform();
+  }
+
+  function zoomCameraAt(nextScale, clientX = null, clientY = null) {
+    const vp = document.getElementById("stageViewport");
+    if (!vp) return;
+    const clamped = Math.max(0.2, Math.min(3.0, nextScale));
+    const rect = vp.getBoundingClientRect();
+    const vx = clientX !== null ? (clientX - rect.left) : (rect.width / 2);
+    const vy = clientY !== null ? (clientY - rect.top) : (rect.height / 2);
+    const canvasX = (vx - state.camera.panX) / state.camera.scale;
+    const canvasY = (vy - state.camera.panY) / state.camera.scale;
+    state.camera.mode = "free";
+    state.camera.scale = clamped;
+    state.camera.panX = Math.round(vx - canvasX * clamped);
+    state.camera.panY = Math.round(vy - canvasY * clamped);
+    applyCameraTransform();
+  }
+
+  function updateStageScale() {
+    if (state.camera.mode === "fit") fitCameraToViewport();
+    else applyCameraTransform();
+  }
 
   function computeSlotBox1920(sl) {
     const w = Math.max(180, Number(sl.maxWidth) || 720);
@@ -2627,64 +3540,572 @@ ${hasClock ? `
     else if (sl.anchor === "top-right") { left = 1920 - (sl.x || 0) - w; }
     else if (sl.anchor === "bottom-center") { left = 960 - w / 2; top = 1080 - (sl.y || 0) - estH; }
     else if (sl.anchor === "top-center") { left = 960 - w / 2; }
+    else if (sl.anchor === "center-left") { top = 540 - estH / 2; }
+    else if (sl.anchor === "center-right") { left = 1920 - (sl.x || 0) - w; top = 540 - estH / 2; }
+    else if (sl.anchor === "center") { left = 960 - w / 2; top = 540 - estH / 2; }
     return { left, top, width: w, height: estH };
+  }
+
+  function applyLiveSlotDomPosition(idx, sl) {
+    const frame = document.getElementById("previewFrame");
+    const doc = frame && frame.contentDocument;
+    if (!doc) return null;
+    const wrap = doc.querySelector(`.sm-slot-${idx}-wrap`);
+    const card = doc.getElementById("card_" + idx);
+    if (!wrap) return null;
+    const x = Math.round(Number(sl.x) || 0);
+    const y = Math.round(Number(sl.y) || 0);
+    const mw = Math.max(120, Math.round(Number(sl.maxWidth) || 720));
+    const minW = Math.max(80, Math.round(Number(sl.minWidth) || 200));
+
+    wrap.style.left = "";
+    wrap.style.right = "";
+    wrap.style.top = "";
+    wrap.style.bottom = "";
+    wrap.style.transform = "";
+    wrap.style.maxWidth = mw + "px";
+    wrap.style.minWidth = minW + "px";
+
+    switch (sl.anchor) {
+      case "bottom-right": wrap.style.right = x + "px"; wrap.style.bottom = y + "px"; break;
+      case "top-left": wrap.style.left = x + "px"; wrap.style.top = y + "px"; break;
+      case "top-right": wrap.style.right = x + "px"; wrap.style.top = y + "px"; break;
+      case "bottom-center": wrap.style.left = "50%"; wrap.style.bottom = y + "px"; wrap.style.transform = "translateX(-50%)"; break;
+      case "top-center": wrap.style.left = "50%"; wrap.style.top = y + "px"; wrap.style.transform = "translateX(-50%)"; break;
+      case "center-left": wrap.style.left = x + "px"; wrap.style.top = "50%"; wrap.style.transform = "translateY(-50%)"; break;
+      case "center-right": wrap.style.right = x + "px"; wrap.style.top = "50%"; wrap.style.transform = "translateY(-50%)"; break;
+      case "center": wrap.style.left = "50%"; wrap.style.top = "50%"; wrap.style.transform = "translate(-50%, -50%)"; break;
+      case "bottom-left":
+      default: wrap.style.left = x + "px"; wrap.style.bottom = y + "px"; break;
+    }
+
+    if (card) {
+      const r = card.getBoundingClientRect();
+      if (r.width > 10 && r.height > 10) return { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+    return computeSlotBox1920(sl);
+  }
+
+  function measureAllSlotBoxes() {
+    const frame = document.getElementById("previewFrame");
+    const doc = frame && frame.contentDocument;
+    return (state.project.slots || []).map((sl, idx) => {
+      let box = computeSlotBox1920(sl);
+      try {
+        const card = doc && doc.getElementById("card_" + idx);
+        if (card) {
+          const r = card.getBoundingClientRect();
+          if (r.width > 10 && r.height > 10) box = { left: r.left, top: r.top, width: r.width, height: r.height };
+        }
+      } catch {}
+      return box;
+    });
+  }
+
+  function showDragHud(text, box1920) {
+    const hud = document.getElementById("dragHudPill");
+    if (!hud) return;
+    hud.textContent = text;
+    hud.classList.remove("hidden");
+    const x = Math.max(10, Math.round(state.camera.panX + box1920.left * state.camera.scale));
+    const y = Math.max(10, Math.round(state.camera.panY + (box1920.top + box1920.height) * state.camera.scale + 8));
+    hud.style.left = x + "px";
+    hud.style.top = y + "px";
+  }
+
+  function hideDragHud() {
+    document.getElementById("dragHudPill")?.classList.add("hidden");
+  }
+
+  function alignSlotOnCanvas(sIdx, mode) {
+    const sl = state.project.slots[sIdx];
+    if (!sl) return;
+    pushUndo();
+    if (mode === "left") { sl.anchor = (sl.anchor && sl.anchor.includes("top")) ? "top-left" : "bottom-left"; sl.x = 72; }
+    else if (mode === "center-h") { sl.anchor = (sl.anchor && sl.anchor.includes("top")) ? "top-center" : (sl.anchor && sl.anchor.includes("center-") ? "center" : "bottom-center"); sl.x = 0; }
+    else if (mode === "right") { sl.anchor = (sl.anchor && sl.anchor.includes("top")) ? "top-right" : "bottom-right"; sl.x = 72; }
+    else if (mode === "top") {
+      sl.anchor = (sl.anchor && sl.anchor.includes("right")) ? "top-right" : (sl.anchor && sl.anchor.includes("center") ? "top-center" : "top-left");
+      sl.y = 64;
+    } else if (mode === "bottom") {
+      sl.anchor = (sl.anchor && sl.anchor.includes("right")) ? "bottom-right" : (sl.anchor && sl.anchor.includes("center") ? "bottom-center" : "bottom-left");
+      sl.y = 64;
+    }
+    markDirty(true);
+    renderAll();
+  }
+
+  function duplicateVisualSlot(sIdx) {
+    const src = state.project.slots[sIdx];
+    if (!src) return;
+    pushUndo();
+    const copy = deepClone(src);
+    const n = state.project.slots.length + 1;
+    copy.key = sanitizeKey((src.key || "slot") + "_" + n, "slot_" + n);
+    copy.label = (src.label || src.key) + " (Cópia)";
+    copy.y = Math.min(920, (Number(copy.y) || 64) + 90);
+    copy.elements = (copy.elements || []).map(e => Object.assign({}, e, { id: uid(e.type || "el") }));
+    state.project.slots.push(copy);
+    if (!state.project.sampleData) state.project.sampleData = {};
+    if (state.project.sampleData[src.key]) {
+      state.project.sampleData[copy.key] = deepClone(state.project.sampleData[src.key]).map((en, i) => Object.assign({}, en, { id: copy.key + "_" + (i + 1) }));
+    }
+    state.selectedSlotIdx = state.project.slots.length - 1;
+    state.selectedElIdx = -1;
+    markDirty(true);
+    renderAll();
+    showToast("Slot duplicado no Canvas");
+  }
+
+  function duplicateElement(sIdx, eIdx) {
+    const sl = state.project.slots[sIdx];
+    const item = sl && (sl.elements || [])[eIdx];
+    if (!sl || !item) return;
+    pushUndo();
+    const copy = deepClone(item);
+    copy.id = uid(item.type || "el");
+    sl.elements.splice(eIdx + 1, 0, copy);
+    state.selectedSlotIdx = sIdx;
+    state.selectedElIdx = eIdx + 1;
+    markDirty(true);
+    renderAll();
+  }
+
+  let replayAnimTimer = null;
+  function replayCanvasAnimation() {
+    clearTimeout(replayAnimTimer);
+    state.sim.active = false;
+    dispatchSimulatorTemplate(true);
+    replayAnimTimer = setTimeout(() => {
+      state.sim.active = true;
+      Object.values(state.sim.slotStates).forEach(s => { s.visible = true; });
+      dispatchSimulatorTemplate(true);
+      renderSimulator();
+    }, 240);
+  }
+
+  function openInlineTextEditor(sIdx, eIdx, absBox1920) {
+    const sl = state.project.slots[sIdx];
+    const elItem = sl && (sl.elements || [])[eIdx];
+    if (!sl || !elItem || elItem.type !== "text") return;
+    const layer = document.getElementById("interactionLayer");
+    if (!layer) return;
+
+    const existing = layer.querySelector(".inline-text-editor");
+    if (existing) existing.remove();
+
+    ensureSimDefaults();
+    const samples = (state.project.sampleData && state.project.sampleData[sl.key]) || [];
+    const st = state.sim.slotStates[sl.key] || { visible: true, activeEntryId: "" };
+    const activeEntry = samples.find(e => e.id === st.activeEntryId) || samples[0];
+    const isBound = Boolean(elItem.bindSubfield);
+    const curVal = isBound
+      ? String((activeEntry && activeEntry.values && activeEntry.values[elItem.bindSubfield]) || "")
+      : String(elItem.staticText || "");
+
+    state.inlineEditing = true;
+    document.getElementById("canvasQuickbar")?.classList.add("hidden");
+
+    const input = el("input", {
+      type: "text",
+      class: "inline-text-editor",
+      value: curVal,
+      style: `left:${Math.max(4, absBox1920.left - 4)}px;top:${Math.max(4, absBox1920.top - 4)}px;min-width:${Math.max(180, absBox1920.width + 24)}px;font-size:${Number(elItem.fontSize) || 24}px;font-weight:${elItem.fontWeight || "700"};`
+    });
+
+    let finished = false;
+    const commit = (save) => {
+      if (finished) return;
+      finished = true;
+      state.inlineEditing = false;
+      const nextVal = input.value;
+      input.remove();
+      if (save && nextVal !== curVal) {
+        pushUndo();
+        if (isBound && activeEntry) {
+          if (!activeEntry.values) activeEntry.values = {};
+          activeEntry.values[elItem.bindSubfield] = nextVal;
+          st.visible = true;
+          state.sim.active = true;
+        } else {
+          elItem.staticText = nextVal;
+        }
+        markDirty(true);
+        renderAll();
+      } else {
+        positionQuickbar();
+      }
+    };
+
+    input.addEventListener("keydown", (ev) => {
+      ev.stopPropagation();
+      if (ev.key === "Enter") { ev.preventDefault(); commit(true); }
+      else if (ev.key === "Escape") { ev.preventDefault(); commit(false); }
+    });
+    input.addEventListener("blur", () => commit(true));
+
+    layer.appendChild(input);
+    input.focus();
+    input.select();
+  }
+
+  function closeCanvasContextMenu() {
+    document.getElementById("canvasCtxMenu")?.classList.add("hidden");
+  }
+
+  function openCanvasContextMenu(ev, sIdx, eIdx) {
+    const menu = document.getElementById("canvasCtxMenu");
+    if (!menu) return;
+    menu.innerHTML = "";
+    const sl = state.project.slots[sIdx];
+    const elItem = (sl && eIdx >= 0) ? (sl.elements || [])[eIdx] : null;
+
+    if (elItem) {
+      if (elItem.type === "text") {
+        menu.appendChild(el("button", {
+          type: "button",
+          text: "Editar texto no Canvas",
+          onclick: () => {
+            closeCanvasContextMenu();
+            const boxes = measureAllSlotBoxes();
+            const frame = document.getElementById("previewFrame");
+            const node = frame.contentDocument && frame.contentDocument.getElementById(`el_${sIdx}_${eIdx}`);
+            const r = node ? node.getBoundingClientRect() : boxes[sIdx];
+            openInlineTextEditor(sIdx, eIdx, { left: r.left, top: r.top, width: r.width, height: r.height });
+          }
+        }));
+      }
+      menu.appendChild(el("button", {
+        type: "button",
+        text: "Duplicar elemento (Ctrl+D)",
+        onclick: () => { closeCanvasContextMenu(); duplicateElement(sIdx, eIdx); }
+      }));
+      if (eIdx > 0) {
+        menu.appendChild(el("button", {
+          type: "button",
+          text: "Mover para cima no slot",
+          onclick: () => { closeCanvasContextMenu(); moveElement(sIdx, eIdx, -1); }
+        }));
+      }
+      if (sl && eIdx < sl.elements.length - 1) {
+        menu.appendChild(el("button", {
+          type: "button",
+          text: "Mover para baixo no slot",
+          onclick: () => { closeCanvasContextMenu(); moveElement(sIdx, eIdx, 1); }
+        }));
+      }
+      menu.appendChild(el("div", { class: "ctx-sep" }));
+      menu.appendChild(el("button", {
+        type: "button",
+        style: "color:#fca5a5;",
+        text: "Excluir elemento",
+        onclick: () => { closeCanvasContextMenu(); removeElement(sIdx, eIdx); }
+      }));
+    } else if (sl) {
+      menu.appendChild(el("button", {
+        type: "button",
+        text: "Alinhar à esquerda",
+        onclick: () => { closeCanvasContextMenu(); alignSlotOnCanvas(sIdx, "left"); }
+      }));
+      menu.appendChild(el("button", {
+        type: "button",
+        text: "Centralizar horizontal",
+        onclick: () => { closeCanvasContextMenu(); alignSlotOnCanvas(sIdx, "center-h"); }
+      }));
+      menu.appendChild(el("button", {
+        type: "button",
+        text: "Alinhar à direita",
+        onclick: () => { closeCanvasContextMenu(); alignSlotOnCanvas(sIdx, "right"); }
+      }));
+      menu.appendChild(el("button", {
+        type: "button",
+        text: "Alinhar Topo / Base",
+        onclick: () => { closeCanvasContextMenu(); alignSlotOnCanvas(sIdx, sl.anchor && sl.anchor.includes("top") ? "bottom" : "top"); }
+      }));
+      menu.appendChild(el("div", { class: "ctx-sep" }));
+      menu.appendChild(el("button", {
+        type: "button",
+        text: "Duplicar Slot (Ctrl+D)",
+        onclick: () => { closeCanvasContextMenu(); duplicateVisualSlot(sIdx); }
+      }));
+      menu.appendChild(el("button", {
+        type: "button",
+        text: "Testar animação de entrada",
+        onclick: () => { closeCanvasContextMenu(); replayCanvasAnimation(); }
+      }));
+      if (state.project.slots.length > 1) {
+        menu.appendChild(el("div", { class: "ctx-sep" }));
+        menu.appendChild(el("button", {
+          type: "button",
+          style: "color:#fca5a5;",
+          text: "Excluir Slot",
+          onclick: () => { closeCanvasContextMenu(); removeVisualSlot(sIdx); }
+        }));
+      }
+    }
+
+    menu.classList.remove("hidden");
+    const mw = menu.offsetWidth || 200;
+    const mh = menu.offsetHeight || 220;
+    menu.style.left = Math.max(8, Math.min(ev.clientX, window.innerWidth - mw - 8)) + "px";
+    menu.style.top = Math.max(8, Math.min(ev.clientY, window.innerHeight - mh - 8)) + "px";
+  }
+
+  let selectedBox1920 = null;
+  function positionQuickbar() {
+    const qb = document.getElementById("canvasQuickbar");
+    const vp = document.getElementById("stageViewport");
+    if (!qb || !vp || !selectedBox1920 || state.docMode !== "visual" || !state.interactMode || state.inlineEditing ||
+        (state.viewMode !== "visual" && state.viewMode !== "split")) {
+      if (qb) qb.classList.add("hidden");
+      return;
+    }
+    qb.classList.remove("hidden");
+    const qbW = qb.offsetWidth || 280;
+    const qbH = qb.offsetHeight || 34;
+    const sx = state.camera.panX + selectedBox1920.left * state.camera.scale;
+    const sy = state.camera.panY + selectedBox1920.top * state.camera.scale;
+    const sh = selectedBox1920.height * state.camera.scale;
+    const left = Math.max(10, Math.min(sx, vp.clientWidth - qbW - 10));
+    let top = sy - qbH - 10;
+    if (top < 50) top = Math.min(vp.clientHeight - qbH - 54, sy + sh + 10);
+    qb.style.left = Math.round(left) + "px";
+    qb.style.top = Math.round(top) + "px";
+  }
+
+  function renderCanvasQuickbar() {
+    const qb = document.getElementById("canvasQuickbar");
+    if (!qb) return;
+    qb.innerHTML = "";
+    const sl = state.project.slots[state.selectedSlotIdx];
+    if (!sl || state.docMode !== "visual" || !state.interactMode || state.inlineEditing ||
+        (state.viewMode !== "visual" && state.viewMode !== "split")) {
+      qb.classList.add("hidden");
+      return;
+    }
+
+    const boxes = measureAllSlotBoxes();
+    const sBox = boxes[state.selectedSlotIdx] || computeSlotBox1920(sl);
+    const elItem = state.selectedElIdx >= 0 ? (sl.elements || [])[state.selectedElIdx] : null;
+    selectedBox1920 = sBox;
+
+    if (elItem) {
+      try {
+        const doc = document.getElementById("previewFrame").contentDocument;
+        const node = doc && (doc.getElementById(`el_${state.selectedSlotIdx}_${state.selectedElIdx}`) ||
+                             doc.getElementById(`el_${state.selectedSlotIdx}_${state.selectedElIdx}-track`));
+        if (node) {
+          const r = node.getBoundingClientRect();
+          if (r.width > 4 && r.height > 4) selectedBox1920 = { left: r.left, top: r.top, width: r.width, height: r.height };
+        }
+      } catch {}
+
+      qb.appendChild(el("button", {
+        type: "button", title: "Voltar ao Slot pai (Esc)", text: "↖ Slot",
+        onclick: () => { state.selectedElIdx = -1; renderLeftPanel(); renderInspector(); renderInteractionHandles(); }
+      }));
+      if (elItem.type === "text") {
+        qb.appendChild(el("button", {
+          type: "button", title: "Diminuir fonte", text: "A−",
+          onclick: () => { pushUndo(); elItem.fontSize = Math.max(10, (Number(elItem.fontSize) || 24) - 2); markDirty(true); renderAll(); }
+        }));
+        qb.appendChild(el("span", { class: "muted", text: `${Number(elItem.fontSize) || 24}px` }));
+        qb.appendChild(el("button", {
+          type: "button", title: "Aumentar fonte", text: "A+",
+          onclick: () => { pushUndo(); elItem.fontSize = Math.min(120, (Number(elItem.fontSize) || 24) + 2); markDirty(true); renderAll(); }
+        }));
+        qb.appendChild(el("button", {
+          type: "button", class: Number(elItem.fontWeight || 700) >= 700 ? "btn-active" : "",
+          title: "Negrito", text: "B",
+          onclick: () => { pushUndo(); elItem.fontWeight = Number(elItem.fontWeight || 700) >= 700 ? "400" : "800"; markDirty(true); renderAll(); }
+        }));
+        qb.appendChild(el("button", {
+          type: "button", class: elItem.uppercase ? "btn-active" : "",
+          title: "Caixa alta (UPPERCASE)", text: "AA",
+          onclick: () => { pushUndo(); elItem.uppercase = !elItem.uppercase; markDirty(true); renderAll(); }
+        }));
+        qb.appendChild(el("button", {
+          type: "button", class: elItem.pill ? "btn-active" : "",
+          title: "Etiqueta / Pill", text: "Pill",
+          onclick: () => { pushUndo(); elItem.pill = !elItem.pill; markDirty(true); renderAll(); }
+        }));
+        qb.appendChild(el("input", {
+          type: "color",
+          title: "Cor do texto",
+          value: /^#[0-9a-fA-F]{6}$/.test(elItem.color || "") ? elItem.color : "#f8fafc",
+          oninput: (ev) => { elItem.color = ev.target.value; elItem.useAccentColor = false; markDirty(true); refreshPreview(); }
+        }));
+      }
+      qb.appendChild(el("button", {
+        type: "button", title: "Subir elemento", text: "↑",
+        disabled: state.selectedElIdx === 0 ? "disabled" : null,
+        onclick: () => moveElement(state.selectedSlotIdx, state.selectedElIdx, -1)
+      }));
+      qb.appendChild(el("button", {
+        type: "button", title: "Descer elemento", text: "↓",
+        disabled: state.selectedElIdx >= sl.elements.length - 1 ? "disabled" : null,
+        onclick: () => moveElement(state.selectedSlotIdx, state.selectedElIdx, 1)
+      }));
+      qb.appendChild(el("button", {
+        type: "button", title: "Duplicar (Ctrl+D)", text: "⧉",
+        onclick: () => duplicateElement(state.selectedSlotIdx, state.selectedElIdx)
+      }));
+      qb.appendChild(el("button", {
+        type: "button", class: "btn-danger", title: "Excluir (Del)", text: "×",
+        onclick: () => removeElement(state.selectedSlotIdx, state.selectedElIdx)
+      }));
+    } else {
+      qb.appendChild(el("button", { type: "button", title: "Alinhar à esquerda", text: "⇤", onclick: () => alignSlotOnCanvas(state.selectedSlotIdx, "left") }));
+      qb.appendChild(el("button", { type: "button", title: "Centralizar horizontalmente", text: "↔", onclick: () => alignSlotOnCanvas(state.selectedSlotIdx, "center-h") }));
+      qb.appendChild(el("button", { type: "button", title: "Alinhar à direita", text: "⇥", onclick: () => alignSlotOnCanvas(state.selectedSlotIdx, "right") }));
+      qb.appendChild(el("button", {
+        type: "button",
+        class: sl.direction === "row" ? "btn-active" : "",
+        title: "Alternar layout Vertical / Horizontal",
+        text: sl.direction === "row" ? "Linha" : "Coluna",
+        onclick: () => { pushUndo(); sl.direction = sl.direction === "row" ? "column" : "row"; markDirty(true); renderAll(); }
+      }));
+      qb.appendChild(el("input", {
+        type: "color",
+        title: "Cor de fundo do Slot",
+        value: /^#[0-9a-fA-F]{6}$/.test(sl.bgColor || "") ? sl.bgColor : "#0b101b",
+        oninput: (ev) => { sl.bgColor = ev.target.value; markDirty(true); refreshPreview(); }
+      }));
+      qb.appendChild(el("button", { type: "button", class: "btn-primary", text: "+ Texto", onclick: () => addElementToSlot(state.selectedSlotIdx, "text") }));
+      qb.appendChild(el("button", { type: "button", title: "Testar animação de entrada", text: "▶", onclick: replayCanvasAnimation }));
+      qb.appendChild(el("button", { type: "button", title: "Duplicar Slot (Ctrl+D)", text: "⧉", onclick: () => duplicateVisualSlot(state.selectedSlotIdx) }));
+      if (state.project.slots.length > 1) {
+        qb.appendChild(el("button", { type: "button", class: "btn-danger", title: "Excluir Slot", text: "×", onclick: () => removeVisualSlot(state.selectedSlotIdx) }));
+      }
+    }
+    positionQuickbar();
   }
 
   function renderInteractionHandles() {
     const layer = document.getElementById("interactionLayer");
+    if (!layer) return;
     layer.innerHTML = "";
     const showHandles = state.docMode === "visual" && state.interactMode;
     layer.style.pointerEvents = showHandles ? "auto" : "none";
-    if (!showHandles) return;
+    if (!showHandles) {
+      document.getElementById("canvasQuickbar")?.classList.add("hidden");
+      return;
+    }
+
+    const frame = document.getElementById("previewFrame");
+    const doc = frame && frame.contentDocument;
+    const boxes = measureAllSlotBoxes();
 
     state.project.slots.forEach((sl, idx) => {
-      const frame = document.getElementById("previewFrame");
-      let box = computeSlotBox1920(sl);
-      try {
-        const card = frame.contentDocument && frame.contentDocument.getElementById("card_" + idx);
-        if (card) {
-          const r = card.getBoundingClientRect();
-          if (r.width > 10 && r.height > 10) {
-            box = { left: r.left, top: r.top, width: r.width, height: r.height };
-          }
-        }
-      } catch {}
-
-      const isSel = idx === state.selectedSlotIdx;
+      const box = boxes[idx];
+      const isSel = idx === state.selectedSlotIdx && state.selectedElIdx === -1;
+      const isParentSel = idx === state.selectedSlotIdx;
       const handle = el("div", {
-        class: "slot-handle" + (isSel ? " selected" : ""),
+        class: "slot-handle" + (isParentSel ? " selected" : ""),
         style: `left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px;`
       }, [
         el("div", { class: "slot-handle-tag", text: `${sl.label || sl.key} (${Math.round(sl.x)}, ${Math.round(sl.y)})` })
       ]);
 
       handle.addEventListener("mousedown", (ev) => {
-        if (ev.target.classList.contains("slot-resize-grip")) return;
+        if (ev.button !== 0 || state.camera.spaceDown) return;
+        if (ev.target.classList.contains("slot-resize-grip") || ev.target.classList.contains("el-hitbox")) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeCanvasContextMenu();
+        state.selectedSlotIdx = idx;
+        state.selectedElIdx = -1;
+        state.selectedOptionIdx = -1;
+        renderInspector();
+        renderLeftPanel();
+        startSlotDrag(ev, idx, box, handle, boxes, false);
+      });
+      handle.addEventListener("contextmenu", (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
         state.selectedSlotIdx = idx;
         state.selectedElIdx = -1;
         renderInspector();
         renderLeftPanel();
-        startSlotDrag(ev, idx, box);
+        renderInteractionHandles();
+        openCanvasContextMenu(ev, idx, -1);
       });
 
-      if (isSel) {
-        const grip = el("div", { class: "slot-resize-grip", title: "Arraste para ajustar largura máxima" });
-        grip.addEventListener("mousedown", (ev) => {
+      // Child element direct hitboxes
+      (sl.elements || []).forEach((elItem, eIdx) => {
+        let elRect = null;
+        try {
+          const node = doc && (doc.getElementById(`el_${idx}_${eIdx}`) || doc.getElementById(`el_${idx}_${eIdx}-track`));
+          if (node) {
+            const r = node.getBoundingClientRect();
+            if (r.width > 3 && r.height > 3) elRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+          }
+        } catch {}
+        if (!elRect) return;
+
+        const elSelected = idx === state.selectedSlotIdx && state.selectedElIdx === eIdx;
+        const hit = el("div", {
+          class: "el-hitbox" + (elSelected ? " selected" : ""),
+          title: elItem.type === "text" ? "Clique para selecionar · Duplo clique para editar texto" : `Elemento (${elItem.type})`,
+          style: `left:${elRect.left - box.left - 3}px;top:${elRect.top - box.top - 2}px;width:${elRect.width + 6}px;height:${elRect.height + 4}px;`
+        });
+
+        hit.addEventListener("mousedown", (ev) => {
+          if (ev.button !== 0 || state.camera.spaceDown) return;
           ev.preventDefault();
           ev.stopPropagation();
-          startSlotResize(ev, idx);
+          closeCanvasContextMenu();
+          state.selectedSlotIdx = idx;
+          state.selectedElIdx = eIdx;
+          state.selectedOptionIdx = -1;
+          renderInspector();
+          renderLeftPanel();
+          startSlotDrag(ev, idx, box, handle, boxes, true, eIdx, elRect);
         });
-        handle.appendChild(grip);
+        hit.addEventListener("dblclick", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (elItem.type === "text") {
+            state.selectedSlotIdx = idx;
+            state.selectedElIdx = eIdx;
+            openInlineTextEditor(idx, eIdx, elRect);
+          }
+        });
+        hit.addEventListener("contextmenu", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          state.selectedSlotIdx = idx;
+          state.selectedElIdx = eIdx;
+          renderInspector();
+          renderLeftPanel();
+          renderInteractionHandles();
+          openCanvasContextMenu(ev, idx, eIdx);
+        });
+        handle.appendChild(hit);
+      });
+
+      if (isParentSel) {
+        ["left", "right"].forEach(edge => {
+          const grip = el("div", { class: "slot-resize-grip " + edge, title: "Arraste para ajustar largura máxima" });
+          grip.addEventListener("mousedown", (ev) => {
+            if (ev.button !== 0) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            startSlotResize(ev, idx, edge, handle);
+          });
+          handle.appendChild(grip);
+        });
       }
 
       layer.appendChild(handle);
+      if (isSel && state.selectedElIdx === -1) { /* handled in renderCanvasQuickbar */ }
     });
+
+    renderCanvasQuickbar();
   }
 
-  function startSlotDrag(startEv, idx, startBox) {
-    pushUndo();
+  let lastCanvasClick = { ts: 0, sIdx: -1, eIdx: -1 };
+  function startSlotDrag(startEv, idx, startBox, handleEl, allBoxes, fromElHitbox = false, clickedElIdx = -1, clickedElRect = null) {
     const sl = state.project.slots[idx];
     const startX = startEv.clientX;
     const startY = startEv.clientY;
@@ -2692,84 +4113,184 @@ ${hasClock ? `
     const origY = Number(sl.y) || 0;
     const snapV = document.getElementById("snapLineV");
     const snapH = document.getElementById("snapLineH");
+    const snapV2 = document.getElementById("snapLineV2");
+    const snapH2 = document.getElementById("snapLineH2");
+    const tagEl = handleEl.querySelector(".slot-handle-tag");
+    let moved = false;
+
+    const otherBoxes = (allBoxes || []).map((b, i) => ({ b, i })).filter(o => o.i !== idx);
 
     const onMove = (mv) => {
+      const dist = Math.hypot(mv.clientX - startX, mv.clientY - startY);
+      if (!moved && dist < 4) return;
+      if (!moved) {
+        moved = true;
+        pushUndo();
+        document.getElementById("canvasQuickbar")?.classList.add("hidden");
+      }
+
       const dx = (mv.clientX - startX) / currentScale;
       const dy = (mv.clientY - startY) / currentScale;
-
       let nx = (sl.anchor && sl.anchor.includes("right")) ? (origX - dx) : (origX + dx);
       let ny = (sl.anchor && sl.anchor.includes("bottom")) ? (origY - dy) : (origY + dy);
 
-      let showV = null;
-      let showH = null;
+      let showV = null, showH = null, showV2 = null, showH2 = null;
       if (state.snapEnabled) {
         nx = Math.round(nx / 8) * 8;
         ny = Math.round(ny / 8) * 8;
-        const safeEdgesX = [54, 72, 96, 192];
-        for (const sx of safeEdgesX) {
+
+        for (const sx of [54, 72, 96, 192]) {
           if (Math.abs(nx - sx) <= 10) {
             nx = sx;
             showV = (sl.anchor && sl.anchor.includes("right")) ? (1920 - sx) : sx;
             break;
           }
         }
-        const safeEdgesY = [54, 64, 108];
-        for (const sy of safeEdgesY) {
+        for (const sy of [54, 64, 108]) {
           if (Math.abs(ny - sy) <= 10) {
             ny = sy;
             showH = (sl.anchor && sl.anchor.includes("bottom")) ? (1080 - sy) : sy;
             break;
           }
         }
-        // Snap center X
-        const estLeft = (sl.anchor && sl.anchor.includes("right")) ? (1920 - nx - startBox.width) : nx;
-        const centerX = estLeft + startBox.width / 2;
-        if (Math.abs(centerX - 960) <= 14 && !sl.anchor.includes("center")) {
+
+        const candLeft = (sl.anchor && sl.anchor.includes("right")) ? (1920 - nx - startBox.width)
+          : (sl.anchor && sl.anchor.includes("center")) ? (960 - startBox.width / 2) : nx;
+        const candTop = (sl.anchor && sl.anchor.includes("bottom")) ? (1080 - ny - startBox.height)
+          : (sl.anchor === "center" || sl.anchor === "center-left" || sl.anchor === "center-right") ? (540 - startBox.height / 2) : ny;
+
+        const centerX = candLeft + startBox.width / 2;
+        if (Math.abs(centerX - 960) <= 12 && !sl.anchor.includes("center")) {
           nx += (sl.anchor && sl.anchor.includes("right")) ? (centerX - 960) : (960 - centerX);
           showV = 960;
         }
+        const centerY = candTop + startBox.height / 2;
+        if (Math.abs(centerY - 540) <= 12 && !(sl.anchor === "center" || sl.anchor === "center-left" || sl.anchor === "center-right")) {
+          ny += (sl.anchor && sl.anchor.includes("bottom")) ? (centerY - 540) : (540 - centerY);
+          showH = 540;
+        }
+
+        // Slot-to-slot alignment snap
+        for (const ob of otherBoxes) {
+          const obLeft = ob.b.left, obRight = ob.b.left + ob.b.width, obCx = ob.b.left + ob.b.width / 2;
+          const obTop = ob.b.top, obBottom = ob.b.top + ob.b.height, obCy = ob.b.top + ob.b.height / 2;
+          if (showV2 === null && !sl.anchor.includes("center")) {
+            if (Math.abs(candLeft - obLeft) <= 10) {
+              const d = obLeft - candLeft;
+              nx += (sl.anchor && sl.anchor.includes("right")) ? -d : d;
+              showV2 = obLeft;
+            } else if (Math.abs((candLeft + startBox.width) - obRight) <= 10) {
+              const d = obRight - (candLeft + startBox.width);
+              nx += (sl.anchor && sl.anchor.includes("right")) ? -d : d;
+              showV2 = obRight;
+            } else if (Math.abs(centerX - obCx) <= 10) {
+              const d = obCx - centerX;
+              nx += (sl.anchor && sl.anchor.includes("right")) ? -d : d;
+              showV2 = obCx;
+            }
+          }
+          if (showH2 === null) {
+            if (Math.abs(candTop - obTop) <= 10) {
+              const d = obTop - candTop;
+              ny += (sl.anchor && sl.anchor.includes("bottom")) ? -d : d;
+              showH2 = obTop;
+            } else if (Math.abs((candTop + startBox.height) - obBottom) <= 10) {
+              const d = obBottom - (candTop + startBox.height);
+              ny += (sl.anchor && sl.anchor.includes("bottom")) ? -d : d;
+              showH2 = obBottom;
+            } else if (Math.abs(centerY - obCy) <= 10) {
+              const d = obCy - centerY;
+              ny += (sl.anchor && sl.anchor.includes("bottom")) ? -d : d;
+              showH2 = obCy;
+            }
+          }
+        }
       }
 
-      snapV.style.display = showV !== null ? "block" : "none";
-      if (showV !== null) snapV.style.left = showV + "px";
-      snapH.style.display = showH !== null ? "block" : "none";
-      if (showH !== null) snapH.style.top = showH + "px";
+      if (snapV) { snapV.style.display = showV !== null ? "block" : "none"; if (showV !== null) snapV.style.left = showV + "px"; }
+      if (snapH) { snapH.style.display = showH !== null ? "block" : "none"; if (showH !== null) snapH.style.top = showH + "px"; }
+      if (snapV2) { snapV2.style.display = showV2 !== null ? "block" : "none"; if (showV2 !== null) snapV2.style.left = showV2 + "px"; }
+      if (snapH2) { snapH2.style.display = showH2 !== null ? "block" : "none"; if (showH2 !== null) snapH2.style.top = showH2 + "px"; }
 
       sl.x = Math.max(0, Math.min(1800, Math.round(nx)));
       sl.y = Math.max(0, Math.min(1000, Math.round(ny)));
-      markDirty(true);
-      refreshPreview(true);
-      renderInspector();
+
+      const liveBox = applyLiveSlotDomPosition(idx, sl) || startBox;
+      handleEl.style.left = liveBox.left + "px";
+      handleEl.style.top = liveBox.top + "px";
+      handleEl.style.width = liveBox.width + "px";
+      handleEl.style.height = liveBox.height + "px";
+      if (tagEl) tagEl.textContent = `${sl.label || sl.key} (${sl.x}, ${sl.y})`;
+      showDragHud(`X: ${sl.x}  Y: ${sl.y}`, liveBox);
     };
 
     const onUp = () => {
-      snapV.style.display = "none";
-      snapH.style.display = "none";
+      if (snapV) snapV.style.display = "none";
+      if (snapH) snapH.style.display = "none";
+      if (snapV2) snapV2.style.display = "none";
+      if (snapH2) snapH2.style.display = "none";
+      hideDragHud();
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      if (moved) {
+        lastCanvasClick.ts = 0;
+        markDirty(true);
+        refreshPreview(true);
+        renderInspector();
+      } else {
+        if (fromElHitbox && clickedElIdx >= 0) {
+          state.selectedElIdx = clickedElIdx;
+          const now = performance.now();
+          const elItem = sl && (sl.elements || [])[clickedElIdx];
+          if (elItem && elItem.type === "text" &&
+              (now - lastCanvasClick.ts) < 480 &&
+              lastCanvasClick.sIdx === idx &&
+              lastCanvasClick.eIdx === clickedElIdx &&
+              clickedElRect) {
+            lastCanvasClick.ts = 0;
+            renderInteractionHandles();
+            openInlineTextEditor(idx, clickedElIdx, clickedElRect);
+            return;
+          }
+          lastCanvasClick = { ts: now, sIdx: idx, eIdx: clickedElIdx };
+        }
+        renderInteractionHandles();
+      }
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
   }
 
-  function startSlotResize(startEv, idx) {
+  function startSlotResize(startEv, idx, edge = "right", handleEl = null) {
     pushUndo();
     const sl = state.project.slots[idx];
     const startX = startEv.clientX;
     const origW = Number(sl.maxWidth) || 720;
+    document.getElementById("canvasQuickbar")?.classList.add("hidden");
 
     const onMove = (mv) => {
       const dx = (mv.clientX - startX) / currentScale;
-      let nw = origW + ((sl.anchor && sl.anchor.includes("right")) ? -dx : dx);
+      const sign = (edge === "left") ? -1 : 1;
+      const anchorFlip = (sl.anchor && sl.anchor.includes("right")) ? -1 : 1;
+      let nw = origW + dx * sign * anchorFlip;
       if (state.snapEnabled) nw = Math.round(nw / 8) * 8;
       sl.maxWidth = Math.max(180, Math.min(1860, Math.round(nw)));
+      const liveBox = applyLiveSlotDomPosition(idx, sl) || computeSlotBox1920(sl);
+      if (handleEl) {
+        handleEl.style.left = liveBox.left + "px";
+        handleEl.style.top = liveBox.top + "px";
+        handleEl.style.width = liveBox.width + "px";
+        handleEl.style.height = liveBox.height + "px";
+      }
+      showDragHud(`Larg. Máx: ${sl.maxWidth}px`, liveBox);
+    };
+    const onUp = () => {
+      hideDragHud();
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
       markDirty(true);
       refreshPreview(true);
       renderInspector();
-    };
-    const onUp = () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -2810,6 +4331,10 @@ ${hasClock ? `
     document.querySelectorAll("#viewModeSwitch button").forEach(b => {
       b.classList.toggle("active", b.dataset.view === state.viewMode);
     });
+    const canvasVisible = state.viewMode === "visual" || state.viewMode === "split";
+    document.getElementById("canvasInsertWrap")?.classList.toggle("hidden", !canvasVisible || state.docMode !== "visual");
+    document.getElementById("canvasHudDock")?.classList.toggle("hidden", !canvasVisible);
+    if (!canvasVisible) document.getElementById("canvasQuickbar")?.classList.add("hidden");
     if (state.viewMode === "manifest") renderManifestPane();
     setTimeout(updateStageScale, 10);
   }
@@ -2932,13 +4457,13 @@ ${hasClock ? `
             : "│ Separador";
           const row = el("div", {
             class: "tree-el" + (state.selectedSlotIdx === sIdx && state.selectedElIdx === eIdx ? " selected" : ""),
-            onclick: () => { state.selectedSlotIdx = sIdx; state.selectedElIdx = eIdx; renderLeftPanel(); renderInspector(); }
+            onclick: () => { state.selectedSlotIdx = sIdx; state.selectedElIdx = eIdx; renderLeftPanel(); renderInspector(); renderInteractionHandles(); }
           }, [
-            el("span", { text: label }),
-            el("div", { class: "topbar-group", style: "gap:2px;" }, [
-              eIdx > 0 ? el("button", { class: "btn-xs", text: "↑", onclick: (ev) => { ev.stopPropagation(); moveElement(sIdx, eIdx, -1); } }) : null,
-              eIdx < sl.elements.length - 1 ? el("button", { class: "btn-xs", text: "↓", onclick: (ev) => { ev.stopPropagation(); moveElement(sIdx, eIdx, 1); } }) : null,
-              el("button", { class: "btn-xs btn-danger", text: "×", onclick: (ev) => { ev.stopPropagation(); removeElement(sIdx, eIdx); } })
+            el("span", { class: "tree-el-label", text: label, title: label }),
+            el("div", { class: "tree-el-actions" }, [
+              eIdx > 0 ? el("button", { class: "btn-xs", text: "↑", title: "Subir", onclick: (ev) => { ev.stopPropagation(); moveElement(sIdx, eIdx, -1); } }) : null,
+              eIdx < sl.elements.length - 1 ? el("button", { class: "btn-xs", text: "↓", title: "Descer", onclick: (ev) => { ev.stopPropagation(); moveElement(sIdx, eIdx, 1); } }) : null,
+              el("button", { class: "btn-xs btn-danger", text: "×", title: "Excluir", onclick: (ev) => { ev.stopPropagation(); removeElement(sIdx, eIdx); } })
             ])
           ]);
           slotWrap.appendChild(row);
@@ -2995,6 +4520,89 @@ ${hasClock ? `
     }
   }
 
+  function renderInspectorBreadcrumb(sl, elItem) {
+    const crumb = document.getElementById("inspectorBreadcrumb");
+    const tabs = document.getElementById("inspectorTabs");
+    if (!crumb) return;
+    crumb.innerHTML = "";
+    const isVisual = state.docMode === "visual" && state.selectedOptionIdx < 0;
+    if (tabs) tabs.classList.toggle("hidden", !isVisual);
+
+    if (state.selectedOptionIdx >= 0) {
+      crumb.appendChild(el("button", { class: "crumb-btn", type: "button", text: "Template", onclick: () => { state.selectedOptionIdx = -1; renderInspector(); } }));
+      crumb.appendChild(el("span", { class: "muted", text: "›" }));
+      crumb.appendChild(el("span", { class: "crumb-btn current", text: "Opção" }));
+      return;
+    }
+    if (state.docMode === "external") {
+      crumb.appendChild(el("span", { class: "crumb-btn current", text: "HTML Externo" }));
+      return;
+    }
+
+    crumb.appendChild(el("button", {
+      class: "crumb-btn" + (!sl ? " current" : ""),
+      type: "button",
+      text: "Template",
+      onclick: () => { state.selectedSlotIdx = -1; state.selectedElIdx = -1; renderLeftPanel(); renderInspector(); renderInteractionHandles(); }
+    }));
+    if (sl) {
+      crumb.appendChild(el("span", { class: "muted", text: "›" }));
+      crumb.appendChild(el("button", {
+        class: "crumb-btn" + (!elItem ? " current" : ""),
+        type: "button",
+        text: sl.label || sl.key,
+        onclick: () => { state.selectedElIdx = -1; renderLeftPanel(); renderInspector(); renderInteractionHandles(); }
+      }));
+    }
+    if (elItem) {
+      crumb.appendChild(el("span", { class: "muted", text: "›" }));
+      crumb.appendChild(el("span", { class: "crumb-btn current", text: elItem.bindSubfield || elItem.type }));
+    }
+    if (tabs) {
+      tabs.querySelectorAll("button[data-itab]").forEach(b => {
+        b.classList.toggle("active", b.dataset.itab === state.inspectorTab);
+      });
+    }
+  }
+
+  function makeBrandSwatchStrip(onPickHex) {
+    const kit = currentBrandKit();
+    const pal = (kit && kit.palette) || {};
+    const cols = [pal.accent, pal.bg1, pal.bg2, pal.text, "#3b82f6", "#ef4444", "#10b981", "#f8fafc"]
+      .filter((c, i, arr) => /^#[0-9a-fA-F]{6}$/.test(c || "") && arr.indexOf(c) === i)
+      .slice(0, 8);
+    if (!cols.length) return null;
+    return el("div", { class: "swatch-strip", title: "Cores do Brand Kit / Paleta" }, cols.map(hex => el("button", {
+      type: "button",
+      class: "swatch-dot",
+      style: `background:${hex};`,
+      title: hex,
+      onclick: () => { pushUndo(); onPickHex(hex); }
+    })));
+  }
+
+  function renderAnchorGrid9(sl) {
+    const anchors = [
+      ["top-left", "Superior Esquerda"], ["top-center", "Superior Centro"], ["top-right", "Superior Direita"],
+      ["center-left", "Centro Esquerda"], ["center", "Centro"], ["center-right", "Centro Direita"],
+      ["bottom-left", "Inferior Esquerda"], ["bottom-center", "Inferior Centro"], ["bottom-right", "Inferior Direita"]
+    ];
+    const grid = el("div", { class: "anchor-grid-9", title: "Âncora no palco 1920×1080" });
+    const cur = sl.anchor || "bottom-left";
+    anchors.forEach(([key, lbl]) => {
+      grid.appendChild(el("button", {
+        type: "button",
+        class: "anchor-cell" + (cur === key ? " active" : ""),
+        title: lbl,
+        onclick: () => { pushUndo(); sl.anchor = key; markDirty(true); refreshPreview(true); renderInspector(); }
+      }));
+    });
+    return el("div", { class: "anchor-col" }, [
+      el("span", { class: "anchor-col-lbl", text: "Âncora" }),
+      grid
+    ]);
+  }
+
   function renderInspector() {
     const body = document.getElementById("inspectorBody");
     body.innerHTML = "";
@@ -3003,11 +4611,12 @@ ${hasClock ? `
     if (state.selectedOptionIdx >= 0) {
       const m = currentManifest();
       const opt = (m.options || [])[state.selectedOptionIdx];
+      renderInspectorBreadcrumb(null, null);
       if (opt) {
         const box = el("div", { class: "section-box" });
         box.appendChild(el("div", { class: "section-title" }, [
           el("span", { text: "Opção do Manifesto" }),
-          el("button", { class: "btn-xs", text: "Voltar ao Template", onclick: () => { state.selectedOptionIdx = -1; renderInspector(); } })
+          el("button", { class: "btn-xs", text: "Voltar", onclick: () => { state.selectedOptionIdx = -1; renderInspector(); } })
         ]));
         box.appendChild(makeInputRow("Chave (key)", opt.key, v => updateManifestOption(state.selectedOptionIdx, { key: sanitizeKey(v, "opt") })));
         box.appendChild(makeInputRow("Rótulo", opt.label, v => updateManifestOption(state.selectedOptionIdx, { label: v })));
@@ -3039,6 +4648,7 @@ ${hasClock ? `
 
     // External HTML mode: Template metadata + :root CSS variables
     if (state.docMode === "external") {
+      renderInspectorBreadcrumb(null, null);
       const m = currentManifest();
       const metaBox = el("div", { class: "section-box" }, [
         el("div", { class: "section-title" }, [el("span", { text: "Identidade do Template" })]),
@@ -3089,43 +4699,33 @@ ${hasClock ? `
       return;
     }
 
-    // Visual Mode: Template Global / Slot / Element Inspector
-    const sl = state.project.slots[state.selectedSlotIdx];
+    // Visual Mode: 3-Tab Canvas-First Inspector (Design | Animação | Dados)
+    const sl = state.project.slots[state.selectedSlotIdx] || null;
     const elItem = (sl && state.selectedElIdx >= 0) ? (sl.elements || [])[state.selectedElIdx] : null;
+    renderInspectorBreadcrumb(sl, elItem);
 
-    if (elItem) {
-      renderElementInspector(body, sl, elItem);
+    if (state.inspectorTab === "anim") {
+      renderAnimationTabInspector(body, sl, elItem);
       return;
     }
-    if (sl) {
-      renderSlotInspector(body, sl);
+    if (state.inspectorTab === "data") {
+      renderDataTabInspector(body, sl, elItem);
+      return;
     }
-    renderTemplateMetaInspector(body);
+
+    // Default: Design tab
+    if (elItem) {
+      renderElementDesignInspector(body, sl, elItem);
+      renderTemplatePaletteInspector(body, true);
+    } else if (sl) {
+      renderSlotDesignInspector(body, sl);
+      renderTemplatePaletteInspector(body, true);
+    } else {
+      renderTemplatePaletteInspector(body, false);
+    }
   }
 
-  function renderTemplateMetaInspector(body) {
-    const m = state.project.manifest;
-    const box = el("div", { class: "section-box" });
-    box.appendChild(el("div", { class: "section-title" }, [el("span", { text: "Template & Paleta Rápida" })]));
-    box.appendChild(makeInputRow("ID do Template", m.id, v => { pushUndo(); m.id = sanitizeTemplateId(v); markDirty(true); renderTopBadges(); refreshPreview(); }));
-    box.appendChild(makeInputRow("Nome exibido", m.name, v => { pushUndo(); m.name = v; markDirty(true); refreshPreview(); }));
-    box.appendChild(makeInputRow("Descrição", m.description || "", v => { pushUndo(); m.description = v; markDirty(true); refreshPreview(); }));
-    box.appendChild(el("div", { class: "grid-2" }, [
-      makeSelectRow("Ao iniciar vídeo", m.defaultStartBehavior || "manual", [
-        ["manual", "Manual"], ["auto_show", "Auto-exibir"], ["on_cue", "No Cue Point"]
-      ], v => { pushUndo(); m.defaultStartBehavior = v; markDirty(true); refreshPreview(); }),
-      makeInputRow("Auto-ocultar (s)", String(m.defaultAutoHideSec || 0), v => { pushUndo(); m.defaultAutoHideSec = Math.max(0, parseInt(v, 10) || 0); markDirty(true); refreshPreview(); }, "number")
-    ]));
-    const hideCheck = el("label", { class: "check-line" }, [
-      el("input", {
-        type: "checkbox",
-        checked: m.defaultHideOnStop !== false ? "checked" : null,
-        onchange: (ev) => { pushUndo(); m.defaultHideOnStop = ev.target.checked; markDirty(true); refreshPreview(); }
-      }),
-      el("span", { text: "Ocultar GC ao parar/encerrar vídeo" })
-    ]);
-    box.appendChild(hideCheck);
-
+  function renderTemplatePaletteInspector(body, collapsible = false) {
     const themeRow = el("div", { class: "topbar-group", style: "flex-wrap:wrap;" });
     STUDIO_THEMES.forEach(th => {
       themeRow.appendChild(el("button", {
@@ -3134,201 +4734,138 @@ ${hasClock ? `
         onclick: () => applyStudioTheme(th)
       }));
     });
-    box.appendChild(el("div", { class: "field-row" }, [el("label", { text: "Aplicar paleta broadcast:" }), themeRow]));
+    if (collapsible) {
+      const det = el("details", { class: "section-box" });
+      det.appendChild(el("summary", { text: "Paletas Rápidas Broadcast" }));
+      det.appendChild(themeRow);
+      body.appendChild(det);
+      return;
+    }
+    const box = el("div", { class: "section-box" });
+    box.appendChild(el("div", { class: "section-title" }, [el("span", { text: "Paletas Rápidas Broadcast" })]));
+    box.appendChild(themeRow);
     body.appendChild(box);
   }
 
-  function renderSlotInspector(body, sl) {
-    const box = el("div", { class: "section-box" });
-    box.appendChild(el("div", { class: "section-title" }, [
-      el("span", { text: `Slot: ${sl.label || sl.key}` }),
-      el("button", { class: "btn-xs btn-primary", text: "+ Elemento", onclick: () => addElementToSlot(state.selectedSlotIdx, "text") })
+  function renderSlotDesignInspector(body, sl) {
+    const posBox = el("div", { class: "section-box" });
+    posBox.appendChild(el("div", { class: "section-title" }, [
+      el("span", { text: "Posição & Layout" }),
+      el("button", { class: "btn-xs btn-primary", text: "+ Elem", onclick: () => addElementToSlot(state.selectedSlotIdx, "text") })
     ]));
 
-    box.appendChild(el("div", { class: "grid-2" }, [
-      makeInputRow("Chave (key)", sl.key, v => {
-        pushUndo();
-        const nk = sanitizeKey(v, "slot");
-        const old = sl.key;
-        sl.key = nk;
-        if (state.project.sampleData && state.project.sampleData[old]) {
-          state.project.sampleData[nk] = state.project.sampleData[old];
-          delete state.project.sampleData[old];
-        }
-        if (state.sim.slotStates[old]) {
-          state.sim.slotStates[nk] = state.sim.slotStates[old];
-          delete state.sim.slotStates[old];
-        }
-        markDirty(true); renderLeftPanel(); refreshPreview(); renderSimulator();
-      }),
-      makeInputRow("Rótulo", sl.label, v => { pushUndo(); sl.label = v; markDirty(true); renderLeftPanel(); refreshPreview(); renderSimulator(); })
-    ]));
-    box.appendChild(makeInputRow("Formato do botão", sl.displayFormat || "", v => { pushUndo(); sl.displayFormat = v; markDirty(true); refreshPreview(); }));
-
-    // Position & Anchor
-    box.appendChild(el("div", { class: "grid-2" }, [
-      makeSelectRow("Âncora", sl.anchor || "bottom-left", [
-        ["bottom-left", "Inferior Esq."], ["bottom-right", "Inferior Dir."],
-        ["top-left", "Superior Esq."], ["top-right", "Superior Dir."],
-        ["bottom-center", "Inferior Centro"], ["top-center", "Superior Centro"]
-      ], v => { pushUndo(); sl.anchor = v; markDirty(true); refreshPreview(true); }),
-      makeSelectRow("Direção", sl.direction || "column", [
-        ["column", "Vertical"], ["row", "Horizontal"]
-      ], v => { pushUndo(); sl.direction = v; markDirty(true); refreshPreview(true); })
+    posBox.appendChild(el("div", { class: "anchor-wrap" }, [
+      renderAnchorGrid9(sl),
+      el("div", { style: "flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;" }, [
+        el("div", { class: "grid-2" }, [
+          makeInputRow("X (px)", String(sl.x ?? 72), v => { pushUndo(); sl.x = Number(v) || 0; markDirty(true); refreshPreview(true); }, "number"),
+          makeInputRow("Y (px)", String(sl.y ?? 64), v => { pushUndo(); sl.y = Number(v) || 0; markDirty(true); refreshPreview(true); }, "number")
+        ]),
+        el("div", { class: "grid-2" }, [
+          makeInputRow("Larg. Máx", String(sl.maxWidth ?? 760), v => { pushUndo(); sl.maxWidth = Number(v) || 400; markDirty(true); refreshPreview(true); }, "number"),
+          makeInputRow("Larg. Mín", String(sl.minWidth ?? 200), v => { pushUndo(); sl.minWidth = Math.max(80, Number(v) || 200); markDirty(true); refreshPreview(true); }, "number")
+        ])
+      ])
     ]));
 
-    box.appendChild(el("div", { class: "grid-3" }, [
-      makeInputRow("X (px)", String(sl.x ?? 72), v => { pushUndo(); sl.x = Number(v) || 0; markDirty(true); refreshPreview(true); }, "number"),
-      makeInputRow("Y (px)", String(sl.y ?? 64), v => { pushUndo(); sl.y = Number(v) || 0; markDirty(true); refreshPreview(true); }, "number"),
-      makeInputRow("Larg. Máx", String(sl.maxWidth ?? 760), v => { pushUndo(); sl.maxWidth = Number(v) || 400; markDirty(true); refreshPreview(true); }, "number")
+    posBox.appendChild(el("div", { class: "align-grid-5" }, [
+      el("button", { class: "btn-xs", title: "Alinhar à esquerda", text: "⇤ Esq", onclick: () => alignSlotOnCanvas(state.selectedSlotIdx, "left") }),
+      el("button", { class: "btn-xs", title: "Centralizar horizontalmente", text: "↔ Ctr", onclick: () => alignSlotOnCanvas(state.selectedSlotIdx, "center-h") }),
+      el("button", { class: "btn-xs", title: "Alinhar à direita", text: "⇥ Dir", onclick: () => alignSlotOnCanvas(state.selectedSlotIdx, "right") }),
+      el("button", { class: "btn-xs", title: "Alinhar no topo", text: "⤒ Top", onclick: () => alignSlotOnCanvas(state.selectedSlotIdx, "top") }),
+      el("button", { class: "btn-xs", title: "Alinhar na base", text: "⤓ Bas", onclick: () => alignSlotOnCanvas(state.selectedSlotIdx, "bottom") })
     ]));
 
-    // Surface & Border
-    box.appendChild(el("div", { class: "grid-3" }, [
+    posBox.appendChild(el("div", { class: "grid-3" }, [
+      makeInputRow("Pad X", String(sl.padX ?? 20), v => { pushUndo(); sl.padX = Math.max(0, Number(v) || 0); markDirty(true); refreshPreview(true); }, "number"),
+      makeInputRow("Pad Y", String(sl.padY ?? 12), v => { pushUndo(); sl.padY = Math.max(0, Number(v) || 0); markDirty(true); refreshPreview(true); }, "number"),
+      makeInputRow("Gap (px)", String(sl.gap ?? 4), v => { pushUndo(); sl.gap = Math.max(0, Number(v) || 0); markDirty(true); refreshPreview(true); }, "number")
+    ]));
+    body.appendChild(posBox);
+
+    const surfBox = el("div", { class: "section-box" });
+    surfBox.appendChild(el("div", { class: "section-title" }, [el("span", { text: "Superfície & Destaque" })]));
+
+    const dirIsRow = (sl.direction || "column") === "row";
+    const dirToggle = el("div", { class: "field-row" }, [
+      el("label", { text: "Direção" }),
+      el("div", { class: "segmented", style: "width:100%;display:flex;" }, [
+        el("button", { type: "button", class: !dirIsRow ? "active" : "", style: "flex:1;padding:3px 4px;", text: "Coluna", onclick: () => { pushUndo(); sl.direction = "column"; markDirty(true); refreshPreview(true); renderInspector(); } }),
+        el("button", { type: "button", class: dirIsRow ? "active" : "", style: "flex:1;padding:3px 4px;", text: "Linha", onclick: () => { pushUndo(); sl.direction = "row"; markDirty(true); refreshPreview(true); renderInspector(); } })
+      ])
+    ]);
+    surfBox.appendChild(el("div", { class: "grid-2" }, [
+      dirToggle,
       makeSelectRow("Fundo", sl.bgType || "gradient", [
         ["gradient", "Gradiente"], ["solid", "Sólido"], ["glass", "Glass"]
-      ], v => { pushUndo(); sl.bgType = v; markDirty(true); refreshPreview(true); }),
+      ], v => { pushUndo(); sl.bgType = v; markDirty(true); refreshPreview(true); })
+    ]));
+
+    surfBox.appendChild(el("div", { class: "grid-2" }, [
       makeColorRow("Cor 1", sl.bgColor || "#0b101b", v => { sl.bgColor = v; markDirty(true); refreshPreview(); }),
       makeColorRow("Cor 2", sl.bgColor2 || "#162238", v => { sl.bgColor2 = v; markDirty(true); refreshPreview(); })
     ]));
+    const sw = makeBrandSwatchStrip(hex => { sl.bgColor = hex; markDirty(true); refreshPreview(true); renderInspector(); });
+    if (sw) surfBox.appendChild(sw);
 
-    box.appendChild(el("div", { class: "grid-3" }, [
+    surfBox.appendChild(el("div", { class: "grid-3" }, [
       makeInputRow("Opacidade", String(sl.bgAlpha ?? 0.92), v => { pushUndo(); sl.bgAlpha = Math.max(0, Math.min(1, parseFloat(v) || 0)); markDirty(true); refreshPreview(true); }, "number"),
       makeInputRow("Raio (px)", String(sl.radius ?? 10), v => { pushUndo(); sl.radius = Math.max(0, Number(v) || 0); markDirty(true); refreshPreview(true); }, "number"),
-      makeInputRow("Gap (px)", String(sl.gap ?? 4), v => { pushUndo(); sl.gap = Math.max(0, Number(v) || 0); markDirty(true); refreshPreview(true); }, "number")
+      makeInputRow("Barra (px)", String(sl.accentWidth ?? 6), v => { pushUndo(); sl.accentWidth = Math.max(1, Number(v) || 4); markDirty(true); refreshPreview(true); }, "number")
     ]));
 
-    box.appendChild(el("div", { class: "grid-3" }, [
-      makeSelectRow("Barra Dest.", sl.accentBar || "left", [
+    surfBox.appendChild(el("div", { class: "grid-2", style: "align-items:end;" }, [
+      makeSelectRow("Barra Destaque", sl.accentBar || "left", [
         ["left", "Esquerda"], ["top", "Topo"], ["right", "Direita"], ["bottom", "Base"], ["none", "Nenhuma"]
       ], v => { pushUndo(); sl.accentBar = v; markDirty(true); refreshPreview(true); }),
-      makeInputRow("Espessura", String(sl.accentWidth ?? 6), v => { pushUndo(); sl.accentWidth = Math.max(1, Number(v) || 4); markDirty(true); refreshPreview(true); }, "number"),
-      makeSelectRow("Animação", sl.enterAnim || "slide-left", [
-        ["slide-left", "Slide Esq."], ["slide-right", "Slide Dir."], ["slide-up", "Slide Cima"],
-        ["slide-down", "Slide Baixo"], ["fade", "Fade"], ["scale-pop", "Zoom Pop"], ["clip-wipe", "Wipe"]
-      ], v => { pushUndo(); sl.enterAnim = v; markDirty(true); refreshPreview(true); })
+      el("label", { class: "check-line", style: "height:26px;" }, [
+        el("input", { type: "checkbox", checked: sl.shadow !== false ? "checked" : null, onchange: (ev) => { pushUndo(); sl.shadow = ev.target.checked; markDirty(true); refreshPreview(true); } }),
+        el("span", { text: "Sombra" })
+      ])
     ]));
-    box.appendChild(el("div", { class: "grid-2" }, [
-      makeInputRow("Duração (ms)", String(sl.durationMs ?? 360), v => { pushUndo(); sl.durationMs = Math.max(80, Math.min(2000, Number(v) || 360)); markDirty(true); refreshPreview(true); }, "number"),
-      makeSelectRow("Stagger na saída", sl.exitStaggerMode || "reverse", [
-        ["reverse", "Reverso cascata"], ["none", "Saída simultânea"]
-      ], v => { pushUndo(); sl.exitStaggerMode = v; markDirty(true); refreshPreview(true); })
-    ]));
-
-    // Subfields CRUD
-    const sfHdr = el("div", { class: "section-title", style: "margin-top:4px;" }, [
-      el("span", { text: "Subcampos do Slot" }),
-      el("button", { class: "btn-xs", text: "+ Subcampo", onclick: () => addSubfieldToSlot(state.selectedSlotIdx) })
-    ]);
-    box.appendChild(sfHdr);
-
-    (sl.subfields || []).forEach((sf, sfIdx) => {
-      const row = el("div", { class: "lib-item", style: "cursor:default;flex-direction:column;align-items:stretch;gap:5px;" }, [
-        el("div", { class: "grid-2" }, [
-          makeInputRow("Chave", sf.key, v => { pushUndo(); sf.key = sanitizeKey(v, "sub"); markDirty(true); refreshPreview(); renderSimulator(); }),
-          makeInputRow("Rótulo", sf.label, v => { pushUndo(); sf.label = v; markDirty(true); refreshPreview(); renderSimulator(); })
-        ]),
-        el("div", { class: "topbar-group", style: "justify-content:space-between;" }, [
-          el("select", {
-            style: "width:auto;flex:1;",
-            onchange: (ev) => { pushUndo(); sf.type = ev.target.value; markDirty(true); refreshPreview(); renderSimulator(); }
-          }, ["text", "counter", "timer", "color", "image", "bool", "select"].map(t => el("option", { value: t, text: t, selected: (sf.type || "text") === t ? "selected" : null }))),
-          (sl.subfields.length > 1) ? el("button", {
-            class: "btn-xs btn-danger", text: "Remover", onclick: () => { pushUndo(); sl.subfields.splice(sfIdx, 1); markDirty(true); renderInspector(); refreshPreview(); renderSimulator(); }
-          }) : null
-        ])
-      ]);
-      box.appendChild(row);
-    });
-
-    // Quick add non-text element buttons
-    const addRow = el("div", { class: "topbar-group", style: "flex-wrap:wrap;" }, [
-      el("button", { class: "btn-xs", text: "+ Texto", onclick: () => addElementToSlot(state.selectedSlotIdx, "text") }),
-      el("button", { class: "btn-xs", text: "+ Logo/Img", onclick: () => addElementToSlot(state.selectedSlotIdx, "image") }),
-      el("button", { class: "btn-xs", text: "+ Pulso LIVE", onclick: () => addElementToSlot(state.selectedSlotIdx, "pulse") }),
-      el("button", { class: "btn-xs", text: "+ Relógio", onclick: () => addElementToSlot(state.selectedSlotIdx, "clock") }),
-      el("button", { class: "btn-xs", text: "+ Progresso", onclick: () => addElementToSlot(state.selectedSlotIdx, "progress") }),
-      el("button", { class: "btn-xs", text: "+ Separador", onclick: () => addElementToSlot(state.selectedSlotIdx, "divider") })
-    ]);
-    box.appendChild(addRow);
-    body.appendChild(box);
+    body.appendChild(surfBox);
   }
 
-  function renderElementInspector(body, sl, item) {
+  function renderElementDesignInspector(body, sl, item) {
     const box = el("div", { class: "section-box" });
     box.appendChild(el("div", { class: "section-title" }, [
-      el("span", { text: `Elemento (${item.type})` }),
-      el("button", { class: "btn-xs", text: "Voltar ao Slot", onclick: () => { state.selectedElIdx = -1; renderLeftPanel(); renderInspector(); } })
+      el("span", { text: `Estilo (${item.type})` }),
+      el("button", { class: "btn-xs", text: "↖ Slot", onclick: () => { state.selectedElIdx = -1; renderLeftPanel(); renderInspector(); renderInteractionHandles(); } })
     ]));
 
     if (item.type === "text") {
-      const sfOptions = [["", "(Texto fixo)"]].concat((sl.subfields || []).map(sf => [sf.key, `${sf.label} (${sf.key})`]));
-      box.appendChild(makeSelectRow("Vincular a Subcampo", item.bindSubfield || "", sfOptions, v => {
-        pushUndo(); item.bindSubfield = v; markDirty(true); renderLeftPanel(); refreshPreview(true);
-      }));
-      if (!item.bindSubfield) {
-        box.appendChild(makeInputRow("Texto Fixo", item.staticText || "", v => { pushUndo(); item.staticText = v; markDirty(true); refreshPreview(true); }));
-      }
       const fontOptions = OFFLINE_FONT_STACKS.map(f => [f.value, f.label]).concat(
         (state.project.brandFonts || []).map(bf => [`"${bf.family}", sans-serif`, `Custom: ${bf.family}`])
       );
       box.appendChild(makeSelectRow("Fonte (offline)", item.fontFamily || OFFLINE_FONT_STACKS[0].value, fontOptions, v => {
         pushUndo(); item.fontFamily = v; markDirty(true); refreshPreview(true);
       }));
-      box.appendChild(el("div", { class: "grid-3" }, [
+      box.appendChild(el("div", { class: "grid-2" }, [
         makeInputRow("Tam. (px)", String(item.fontSize || 24), v => { pushUndo(); item.fontSize = Math.max(10, Number(v) || 20); markDirty(true); refreshPreview(true); }, "number"),
-        makeSelectRow("Peso", String(item.fontWeight || "700"), [["400", "Regular"], ["600", "Semi"], ["700", "Bold"], ["800", "Extra"]], v => { pushUndo(); item.fontWeight = v; markDirty(true); refreshPreview(true); }),
-        makeColorRow("Cor", item.color || "#f8fafc", v => { item.color = v; item.useAccentColor = false; markDirty(true); refreshPreview(); })
+        makeSelectRow("Peso", String(item.fontWeight || "700"), [["400", "Regular"], ["600", "Semi"], ["700", "Bold"], ["800", "Extra"]], v => { pushUndo(); item.fontWeight = v; markDirty(true); refreshPreview(true); })
       ]));
-      box.appendChild(el("label", { class: "check-line" }, [
-        el("input", { type: "checkbox", checked: item.useAccentColor ? "checked" : null, onchange: (ev) => { pushUndo(); item.useAccentColor = ev.target.checked; markDirty(true); refreshPreview(true); } }),
-        el("span", { text: "Usar cor --accent do template" })
+      box.appendChild(makeColorRow("Cor do texto", item.color || "#f8fafc", v => { item.color = v; item.useAccentColor = false; markDirty(true); refreshPreview(); }));
+      const sw = makeBrandSwatchStrip(hex => { item.color = hex; item.useAccentColor = false; markDirty(true); refreshPreview(true); renderInspector(); });
+      if (sw) box.appendChild(sw);
+
+      box.appendChild(el("div", { class: "grid-2" }, [
+        makeInputRow("Entrelinha", String(item.lineHeight || 1.2), v => { pushUndo(); item.lineHeight = Math.max(0.8, Math.min(2.5, parseFloat(v) || 1.2)); markDirty(true); refreshPreview(true); }, "number"),
+        makeInputRow("Espaç. (px)", String(item.letterSpacing || 0), v => { pushUndo(); item.letterSpacing = Number(v) || 0; markDirty(true); refreshPreview(true); }, "number")
       ]));
-      box.appendChild(el("label", { class: "check-line" }, [
-        el("input", { type: "checkbox", checked: item.uppercase ? "checked" : null, onchange: (ev) => { pushUndo(); item.uppercase = ev.target.checked; markDirty(true); refreshPreview(true); } }),
-        el("span", { text: "Caixa alta (UPPERCASE)" })
-      ]));
-      box.appendChild(el("label", { class: "check-line" }, [
-        el("input", { type: "checkbox", checked: item.pill ? "checked" : null, onchange: (ev) => { pushUndo(); item.pill = ev.target.checked; markDirty(true); refreshPreview(true); } }),
-        el("span", { text: "Estilo Etiqueta / Pill" })
-      ]));
-      box.appendChild(el("label", { class: "check-line" }, [
-        el("input", { type: "checkbox", checked: item.hideIfEmpty !== false ? "checked" : null, onchange: (ev) => { pushUndo(); item.hideIfEmpty = ev.target.checked; markDirty(true); refreshPreview(true); } }),
-        el("span", { text: "Ocultar quando valor estiver vazio" })
+      box.appendChild(el("div", { class: "pill-toggle-row" }, [
+        el("button", { type: "button", class: "btn-xs " + (item.useAccentColor ? "btn-active" : ""), text: "--accent", onclick: () => { pushUndo(); item.useAccentColor = !item.useAccentColor; markDirty(true); renderInspector(); refreshPreview(true); } }),
+        el("button", { type: "button", class: "btn-xs " + (item.uppercase ? "btn-active" : ""), text: "MAIÚSC.", onclick: () => { pushUndo(); item.uppercase = !item.uppercase; markDirty(true); renderInspector(); refreshPreview(true); } }),
+        el("button", { type: "button", class: "btn-xs " + (item.pill ? "btn-active" : ""), text: "Etiqueta Pill", onclick: () => { pushUndo(); item.pill = !item.pill; markDirty(true); renderInspector(); refreshPreview(true); } })
       ]));
     } else if (item.type === "image") {
-      const sfOptions = [["", "(Logo embutido em Data URI)"]].concat((sl.subfields || []).map(sf => [sf.key, `Subcampo: ${sf.label}`]));
-      box.appendChild(makeSelectRow("Origem da Imagem", item.bindSubfield || "", sfOptions, v => {
-        pushUndo(); item.bindSubfield = v; markDirty(true); refreshPreview(true); renderInspector();
-      }));
-      if (!item.bindSubfield) {
-        const upInput = el("input", {
-          type: "file",
-          accept: "image/png,image/jpeg,image/webp,image/svg+xml",
-          onchange: (ev) => {
-            const file = ev.target.files && ev.target.files[0];
-            if (!file) return;
-            if (file.size > 500 * 1024) {
-              showToast("Aviso: imagem acima de 500 KB aumenta o tamanho do .html.");
-            }
-            const rd = new FileReader();
-            rd.onload = () => {
-              pushUndo();
-              item.dataUri = String(rd.result || "");
-              markDirty(true);
-              refreshPreview(true);
-              renderInspector();
-            };
-            rd.readAsDataURL(file);
-          }
-        });
-        box.appendChild(el("div", { class: "field-row" }, [el("label", { text: "Embutir Logo / Imagem (Data URI)" }), upInput]));
-      }
       box.appendChild(el("div", { class: "grid-3" }, [
         makeInputRow("Larg. (px)", String(item.width || 56), v => { pushUndo(); item.width = Math.max(16, Number(v) || 48); markDirty(true); refreshPreview(true); }, "number"),
         makeInputRow("Alt. (px)", String(item.height || 56), v => { pushUndo(); item.height = Math.max(16, Number(v) || 48); markDirty(true); refreshPreview(true); }, "number"),
         makeInputRow("Raio (px)", String(item.radius || 6), v => { pushUndo(); item.radius = Math.max(0, Number(v) || 0); markDirty(true); refreshPreview(true); }, "number")
       ]));
+      box.appendChild(makeSelectRow("Ajuste", item.objectFit || "contain", [["contain", "Conter (contain)"], ["cover", "Cobrir (cover)"]], v => {
+        pushUndo(); item.objectFit = v; markDirty(true); refreshPreview(true);
+      }));
     } else {
       box.appendChild(el("div", { class: "muted", text: "Elemento especial reativo (" + item.type + ")." }));
       if (item.type === "clock") {
@@ -3337,16 +4874,188 @@ ${hasClock ? `
           el("span", { text: "Exibir segundos (HH:MM:SS)" })
         ]));
       }
+      if (item.type === "pulse" || item.type === "progress" || item.type === "clock" || item.type === "divider") {
+        box.appendChild(makeColorRow("Cor", item.color || "#3b82f6", v => { item.color = v; item.useAccentColor = false; markDirty(true); refreshPreview(); }));
+      }
+    }
+    body.appendChild(box);
+  }
+
+  function renderAnimationTabInspector(body, sl, elItem) {
+    if (!sl) {
+      body.appendChild(el("div", { class: "section-box" }, [el("div", { class: "muted", text: "Selecione um Slot no Canvas ou em Camadas para editar sua animação." })]));
+      return;
     }
 
-    box.appendChild(makeInputRow("Atraso Stagger Entrada (ms)", String(item.staggerMs || 0), v => {
-      pushUndo();
-      item.staggerMs = Math.max(0, Math.min(2000, Math.round(Number(v) || 0)));
-      markDirty(true);
-      refreshPreview(true);
-    }, "number"));
+    const animBox = el("div", { class: "section-box" });
+    animBox.appendChild(el("div", { class: "section-title" }, [
+      el("span", { text: `Transição — ${sl.label || sl.key}` }),
+      el("button", { class: "btn-xs btn-primary", text: "▶ Testar", onclick: replayCanvasAnimation })
+    ]));
+    animBox.appendChild(makeSelectRow("Animação de Entrada", sl.enterAnim || "slide-left", [
+      ["slide-left", "Slide Esquerda"], ["slide-right", "Slide Direita"], ["slide-up", "Slide Cima"],
+      ["slide-down", "Slide Baixo"], ["fade", "Fade"], ["scale-pop", "Zoom Pop"], ["clip-wipe", "Wipe"]
+    ], v => { pushUndo(); sl.enterAnim = v; markDirty(true); refreshPreview(true); }));
+    animBox.appendChild(el("div", { class: "grid-2" }, [
+      makeInputRow("Duração (ms)", String(sl.durationMs ?? 360), v => { pushUndo(); sl.durationMs = Math.max(80, Math.min(2000, Number(v) || 360)); markDirty(true); refreshPreview(true); }, "number"),
+      makeSelectRow("Stagger na saída", sl.exitStaggerMode || "reverse", [
+        ["reverse", "Reverso cascata"], ["none", "Saída simultânea"]
+      ], v => { pushUndo(); sl.exitStaggerMode = v; markDirty(true); refreshPreview(true); })
+    ]));
+    body.appendChild(animBox);
 
-    body.appendChild(box);
+    const stBox = el("div", { class: "section-box" });
+    stBox.appendChild(el("div", { class: "section-title" }, [el("span", { text: "Cascata Stagger por Elemento" })]));
+    const elems = sl.elements || [];
+    if (!elems.length) {
+      stBox.appendChild(el("div", { class: "muted", text: "Este slot não possui elementos ainda." }));
+    } else {
+      const maxMs = Math.max(400, elems.reduce((m, e) => Math.max(m, Number(e.staggerMs) || 0), 0));
+      elems.forEach((e, eIdx) => {
+        const ms = Math.max(0, Math.round(Number(e.staggerMs) || 0));
+        const pct = Math.min(100, Math.round((ms / maxMs) * 100));
+        const lbl = e.type === "text" ? (e.bindSubfield || e.staticText || "Texto") : e.type;
+        const isSel = elItem === e;
+        stBox.appendChild(el("div", {
+          class: "stagger-row",
+          style: isSel ? "border-color:var(--blue);" : ""
+        }, [
+          el("div", { class: "topbar-group", style: "justify-content:space-between;" }, [
+            el("span", { style: "font-size:11px;font-weight:700;", text: lbl }),
+            el("input", {
+              type: "number",
+              value: String(ms),
+              style: "width:70px;padding:2px 6px;",
+              title: "Atraso de entrada em ms",
+              onchange: (ev) => {
+                pushUndo();
+                e.staggerMs = Math.max(0, Math.min(2000, Math.round(Number(ev.target.value) || 0)));
+                markDirty(true);
+                refreshPreview(true);
+                renderInspector();
+              }
+            })
+          ]),
+          el("div", { class: "stagger-bar-track" }, [
+            el("div", { class: "stagger-bar-fill", style: `width:${Math.max(4, pct)}%;` })
+          ])
+        ]));
+      });
+    }
+    body.appendChild(stBox);
+  }
+
+  function renderDataTabInspector(body, sl, elItem) {
+    if (elItem && sl) {
+      const bindBox = el("div", { class: "section-box" });
+      bindBox.appendChild(el("div", { class: "section-title" }, [el("span", { text: `Vínculo — ${elItem.type}` })]));
+      if (elItem.type === "text") {
+        const sfOptions = [["", "(Texto fixo)"]].concat((sl.subfields || []).map(sf => [sf.key, `${sf.label} (${sf.key})`]));
+        bindBox.appendChild(makeSelectRow("Vincular a Subcampo", elItem.bindSubfield || "", sfOptions, v => {
+          pushUndo(); elItem.bindSubfield = v; markDirty(true); renderLeftPanel(); renderInspector(); refreshPreview(true);
+        }));
+        if (!elItem.bindSubfield) {
+          bindBox.appendChild(makeInputRow("Texto Fixo", elItem.staticText || "", v => { pushUndo(); elItem.staticText = v; markDirty(true); refreshPreview(true); }));
+        }
+        bindBox.appendChild(el("label", { class: "check-line" }, [
+          el("input", { type: "checkbox", checked: elItem.hideIfEmpty !== false ? "checked" : null, onchange: (ev) => { pushUndo(); elItem.hideIfEmpty = ev.target.checked; markDirty(true); refreshPreview(true); } }),
+          el("span", { text: "Ocultar quando valor estiver vazio" })
+        ]));
+      } else if (elItem.type === "image") {
+        const sfOptions = [["", "(Logo embutido em Data URI)"]].concat((sl.subfields || []).map(sf => [sf.key, `Subcampo: ${sf.label}`]));
+        bindBox.appendChild(makeSelectRow("Origem da Imagem", elItem.bindSubfield || "", sfOptions, v => {
+          pushUndo(); elItem.bindSubfield = v; markDirty(true); refreshPreview(true); renderInspector();
+        }));
+        if (!elItem.bindSubfield) {
+          bindBox.appendChild(el("div", { class: "field-row" }, [
+            el("label", { text: "Embutir Logo / Imagem (Data URI)" }),
+            el("input", {
+              type: "file",
+              accept: "image/png,image/jpeg,image/webp,image/svg+xml",
+              onchange: (ev) => {
+                const file = ev.target.files && ev.target.files[0];
+                if (!file) return;
+                if (file.size > 500 * 1024) showToast("Aviso: imagem acima de 500 KB aumenta o tamanho do .html.");
+                const rd = new FileReader();
+                rd.onload = () => {
+                  pushUndo(); elItem.dataUri = String(rd.result || ""); markDirty(true); refreshPreview(true); renderInspector();
+                };
+                rd.readAsDataURL(file);
+              }
+            })
+          ]));
+        }
+      }
+      body.appendChild(bindBox);
+    }
+
+    if (sl) {
+      const slotDataBox = el("div", { class: "section-box" });
+      slotDataBox.appendChild(el("div", { class: "section-title" }, [
+        el("span", { text: `Dados do Slot — ${sl.label || sl.key}` }),
+        el("button", { class: "btn-xs", text: "+ Subcampo", onclick: () => addSubfieldToSlot(state.selectedSlotIdx) })
+      ]));
+      slotDataBox.appendChild(el("div", { class: "grid-2" }, [
+        makeInputRow("Chave (key)", sl.key, v => {
+          pushUndo();
+          const nk = sanitizeKey(v, "slot");
+          const old = sl.key;
+          sl.key = nk;
+          if (state.project.sampleData && state.project.sampleData[old]) {
+            state.project.sampleData[nk] = state.project.sampleData[old];
+            delete state.project.sampleData[old];
+          }
+          if (state.sim.slotStates[old]) {
+            state.sim.slotStates[nk] = state.sim.slotStates[old];
+            delete state.sim.slotStates[old];
+          }
+          markDirty(true); renderLeftPanel(); refreshPreview(); renderSimulator();
+        }),
+        makeInputRow("Rótulo", sl.label, v => { pushUndo(); sl.label = v; markDirty(true); renderLeftPanel(); refreshPreview(); renderSimulator(); })
+      ]));
+      slotDataBox.appendChild(makeInputRow("Formato do botão", sl.displayFormat || "", v => { pushUndo(); sl.displayFormat = v; markDirty(true); refreshPreview(); }));
+
+      (sl.subfields || []).forEach((sf, sfIdx) => {
+        slotDataBox.appendChild(el("div", { class: "lib-item", style: "cursor:default;flex-direction:column;align-items:stretch;gap:5px;" }, [
+          el("div", { class: "grid-2" }, [
+            makeInputRow("Chave", sf.key, v => { pushUndo(); sf.key = sanitizeKey(v, "sub"); markDirty(true); refreshPreview(); renderSimulator(); }),
+            makeInputRow("Rótulo", sf.label, v => { pushUndo(); sf.label = v; markDirty(true); refreshPreview(); renderSimulator(); })
+          ]),
+          el("div", { class: "topbar-group", style: "justify-content:space-between;" }, [
+            el("select", {
+              style: "width:auto;flex:1;",
+              onchange: (ev) => { pushUndo(); sf.type = ev.target.value; markDirty(true); refreshPreview(); renderSimulator(); }
+            }, ["text", "counter", "timer", "color", "image", "bool", "select"].map(t => el("option", { value: t, text: t, selected: (sf.type || "text") === t ? "selected" : null }))),
+            (sl.subfields.length > 1) ? el("button", {
+              class: "btn-xs btn-danger", text: "Remover", onclick: () => { pushUndo(); sl.subfields.splice(sfIdx, 1); markDirty(true); renderInspector(); refreshPreview(); renderSimulator(); }
+            }) : null
+          ])
+        ]));
+      });
+      body.appendChild(slotDataBox);
+    }
+
+    const m = state.project.manifest;
+    const metaBox = el("div", { class: "section-box" });
+    metaBox.appendChild(el("div", { class: "section-title" }, [el("span", { text: "Metadados do Template" })]));
+    metaBox.appendChild(makeInputRow("ID do Template", m.id, v => { pushUndo(); m.id = sanitizeTemplateId(v); markDirty(true); renderTopBadges(); refreshPreview(); }));
+    metaBox.appendChild(makeInputRow("Nome exibido", m.name, v => { pushUndo(); m.name = v; markDirty(true); refreshPreview(); }));
+    metaBox.appendChild(makeInputRow("Descrição", m.description || "", v => { pushUndo(); m.description = v; markDirty(true); refreshPreview(); }));
+    metaBox.appendChild(el("div", { class: "grid-2" }, [
+      makeSelectRow("Ao iniciar vídeo", m.defaultStartBehavior || "manual", [
+        ["manual", "Manual"], ["auto_show", "Auto-exibir"], ["on_cue", "Cue Point"]
+      ], v => { pushUndo(); m.defaultStartBehavior = v; markDirty(true); refreshPreview(); }),
+      makeInputRow("Auto-ocultar (s)", String(m.defaultAutoHideSec || 0), v => { pushUndo(); m.defaultAutoHideSec = Math.max(0, parseInt(v, 10) || 0); markDirty(true); refreshPreview(); }, "number")
+    ]));
+    metaBox.appendChild(el("label", { class: "check-line" }, [
+      el("input", {
+        type: "checkbox",
+        checked: m.defaultHideOnStop !== false ? "checked" : null,
+        onchange: (ev) => { pushUndo(); m.defaultHideOnStop = ev.target.checked; markDirty(true); refreshPreview(); }
+      }),
+      el("span", { text: "Ocultar GC ao parar/encerrar vídeo" })
+    ]));
+    body.appendChild(metaBox);
   }
 
   function renderManifestPane() {
@@ -3386,6 +5095,24 @@ ${hasClock ? `
     pane.appendChild(box);
   }
 
+  function formatSimMsMMSS(ms) {
+    const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    const mm = String(Math.floor(totalSec / 60)).padStart(2, "0");
+    const ss = String(totalSec % 60).padStart(2, "0");
+    return `${mm}:${ss}`;
+  }
+
+  function isAnySimSlotVisible() {
+    if (!state.sim.active) return false;
+    const m = currentManifest();
+    const slots = m.slots || [];
+    if (!slots.length) return state.sim.active;
+    return slots.some(sl => {
+      const sst = state.sim.slotStates[sl.key];
+      return !sst || sst.visible !== false;
+    });
+  }
+
   function renderSimulator() {
     ensureSimDefaults();
     const simBody = document.getElementById("simBody");
@@ -3394,17 +5121,67 @@ ${hasClock ? `
     document.querySelectorAll("#simTabs button").forEach(b => {
       b.classList.toggle("active", b.dataset.sim === state.simTab);
     });
-    document.getElementById("simLinksBtn").textContent = state.sim.linksEnabled ? "🔗 Vínculos: ON" : "🔗 Vínculos: OFF";
+    const simMini = document.getElementById("simMiniSlots");
+    if (simMini) {
+      simMini.innerHTML = "";
+      const manifestNow = currentManifest();
+      (manifestNow.slots || []).forEach(sl => {
+        const sst = state.sim.slotStates[sl.key] || { visible: true, activeEntryId: "" };
+        const isLive = Boolean(state.sim.active && sst.visible);
+        simMini.appendChild(el("button", {
+          type: "button",
+          class: "btn-xs " + (isLive ? "sim-btn-live" : ""),
+          text: `${sl.label || sl.key}: ${isLive ? "NO AR" : "OFF"}`,
+          title: "Alternar visibilidade no Simulador",
+          onclick: () => {
+            if (!state.sim.active) {
+              state.sim.active = true;
+              sst.visible = true;
+            } else {
+              sst.visible = !sst.visible;
+            }
+            dispatchSimulatorTemplate(true);
+            renderSimulator();
+          }
+        }));
+      });
+    }
+    document.getElementById("simLinksBtn").textContent = state.sim.linksEnabled ? "🔗 Vínculos" : "🔗 Sem vínc.";
     document.getElementById("simLinksBtn").classList.toggle("btn-active", state.sim.linksEnabled);
     document.getElementById("simInPgmBtn").textContent = state.sim.inProgram ? "PGM: ON" : "PGM: OFF";
     document.getElementById("simInPgmBtn").classList.toggle("btn-active", state.sim.inProgram);
 
+    const toggleAllBtn = document.getElementById("simToggleAllBtn");
+    if (toggleAllBtn) {
+      const anyLive = isAnySimSlotVisible();
+      toggleAllBtn.textContent = anyLive ? "Ocultar Tudo" : "Exibir Tudo";
+      toggleAllBtn.className = "btn-xs " + (anyLive ? "btn-danger" : "btn-success");
+      toggleAllBtn.title = anyLive
+        ? "Ocultar todos os slots no simulador"
+        : "Exibir todos os slots no simulador";
+    }
+
     if (state.simTab === "video") {
-      const box = el("div", { class: "sim-slot-card", style: "min-width:460px;max-width:none;flex:1;" });
-      const row1 = el("div", { class: "topbar-group", style: "flex-wrap:wrap;" }, [
-        el("span", { class: "muted", text: "streammedia:state:" }),
-        ...["PLAYING", "PAUSED", "STOPPED", "ENDED"].map(st => el("button", {
-          class: "btn-xs" + (state.sim.videoState === st ? " btn-primary" : ""),
+      const updateVideoReadouts = () => {
+        const dur = Math.max(1000, Number(state.sim.durationMs) || 60000);
+        const pos = Math.max(0, Math.min(dur, Number(state.sim.positionMs) || 0));
+        const pct = Math.round((pos / dur) * 100);
+        const tcEl = document.getElementById("simVideoTimecode");
+        const remEl = document.getElementById("simVideoRemainPill");
+        if (tcEl) tcEl.textContent = `${formatSimMsMMSS(pos)} / ${formatSimMsMMSS(dur)} · ${pct}%`;
+        if (remEl) remEl.textContent = `Restante: ${formatSimMsMMSS(Math.max(0, dur - pos))}`;
+      };
+
+      const stateCard = el("div", { class: "sim-video-card" });
+      stateCard.appendChild(el("div", { class: "sim-card-head" }, [
+        el("span", { class: "sim-card-title", text: "Estado & Cue Point" }),
+        el("span", { class: "sim-timecode", text: `streammedia:state · ${state.sim.videoState}` })
+      ]));
+      const seg = el("div", { class: "sim-state-seg" });
+      ["PLAYING", "PAUSED", "STOPPED", "ENDED"].forEach(st => {
+        seg.appendChild(el("button", {
+          type: "button",
+          class: state.sim.videoState === st ? "active" : "",
           text: st,
           onclick: () => {
             state.sim.videoState = st;
@@ -3414,165 +5191,236 @@ ${hasClock ? `
             });
             renderSimulator();
           }
-        })),
+        }));
+      });
+      stateCard.appendChild(seg);
+      stateCard.appendChild(el("div", { class: "sim-video-footer" }, [
+        el("span", {
+          id: "simVideoRemainPill",
+          class: "muted",
+          text: `Restante: ${formatSimMsMMSS(Math.max(0, state.sim.durationMs - state.sim.positionMs))}`
+        }),
         el("button", {
+          type: "button",
           class: "btn-xs btn-primary",
-          text: "Disparar streammedia:cue",
-          onclick: () => dispatchVideoSimEvent("streammedia:cue", {
-            title: state.sim.videoTitle, remainingMs: Math.max(0, state.sim.durationMs - state.sim.positionMs), inProgram: state.sim.inProgram
-          })
+          text: "⚡ Disparar Cue Point",
+          title: "Envia evento streammedia:cue para o template",
+          onclick: () => {
+            dispatchVideoSimEvent("streammedia:cue", {
+              title: state.sim.videoTitle, remainingMs: Math.max(0, state.sim.durationMs - state.sim.positionMs), inProgram: state.sim.inProgram
+            });
+            showToast("Cue Point disparado!");
+          }
         })
-      ]);
+      ]));
+      simBody.appendChild(stateCard);
+
+      const timeCard = el("div", { class: "sim-video-card" });
+      const dur = Math.max(1000, Number(state.sim.durationMs) || 60000);
+      const pos = Math.max(0, Math.min(dur, Number(state.sim.positionMs) || 0));
+      timeCard.appendChild(el("div", { class: "sim-card-head" }, [
+        el("span", { class: "sim-card-title", text: "Linha do Tempo (streammedia:time)" }),
+        el("span", {
+          id: "simVideoTimecode",
+          class: "sim-timecode",
+          text: `${formatSimMsMMSS(pos)} / ${formatSimMsMMSS(dur)} · ${Math.round((pos / dur) * 100)}%`
+        })
+      ]));
       const slider = el("input", {
-        type: "range", min: 0, max: state.sim.durationMs, value: state.sim.positionMs,
-        style: "flex:1;",
+        type: "range",
+        class: "sim-range",
+        min: 0,
+        max: dur,
+        value: pos,
         oninput: (ev) => {
           state.sim.positionMs = Number(ev.target.value) || 0;
+          updateVideoReadouts();
           dispatchVideoSimEvent("streammedia:time", {
-            positionMs: state.sim.positionMs, durationMs: state.sim.durationMs,
-            remainingMs: Math.max(0, state.sim.durationMs - state.sim.positionMs),
-            progress: state.sim.durationMs > 0 ? (state.sim.positionMs / state.sim.durationMs) : 0
+            positionMs: state.sim.positionMs, durationMs: dur,
+            remainingMs: Math.max(0, dur - state.sim.positionMs),
+            progress: dur > 0 ? (state.sim.positionMs / dur) : 0
           });
         }
       });
-      const tickBtn = el("button", {
-        class: "btn-xs" + (state.sim.autoTickTimer ? " sim-btn-live" : ""),
-        text: state.sim.autoTickTimer ? "⏸ Pausar Time" : "▶ Simular Time (250ms)",
-        onclick: () => {
-          if (state.sim.autoTickTimer) {
-            clearInterval(state.sim.autoTickTimer);
-            state.sim.autoTickTimer = null;
-          } else {
-            state.sim.autoTickTimer = setInterval(() => {
-              state.sim.positionMs = (state.sim.positionMs + 250) % state.sim.durationMs;
-              slider.value = state.sim.positionMs;
-              dispatchVideoSimEvent("streammedia:time", {
-                positionMs: state.sim.positionMs, durationMs: state.sim.durationMs,
-                remainingMs: state.sim.durationMs - state.sim.positionMs,
-                progress: state.sim.positionMs / state.sim.durationMs
-              });
-            }, 250);
+      timeCard.appendChild(slider);
+
+      const jumpPct = (pct) => {
+        state.sim.positionMs = Math.round(dur * pct);
+        slider.value = state.sim.positionMs;
+        updateVideoReadouts();
+        dispatchVideoSimEvent("streammedia:time", {
+          positionMs: state.sim.positionMs, durationMs: dur,
+          remainingMs: Math.max(0, dur - state.sim.positionMs),
+          progress: pct
+        });
+      };
+
+      timeCard.appendChild(el("div", { class: "sim-video-footer" }, [
+        el("div", { class: "topbar-group" }, [
+          el("button", { type: "button", class: "btn-xs", text: "0%", onclick: () => jumpPct(0) }),
+          el("button", { type: "button", class: "btn-xs", text: "50%", onclick: () => jumpPct(0.5) }),
+          el("button", { type: "button", class: "btn-xs", text: "90%", onclick: () => jumpPct(0.9) })
+        ]),
+        el("button", {
+          type: "button",
+          class: "btn-xs " + (state.sim.autoTickTimer ? "sim-btn-live" : "btn-primary"),
+          text: state.sim.autoTickTimer ? "⏸ Pausar Time" : "▶ Simular Time",
+          onclick: () => {
+            if (state.sim.autoTickTimer) {
+              clearInterval(state.sim.autoTickTimer);
+              state.sim.autoTickTimer = null;
+            } else {
+              state.sim.autoTickTimer = setInterval(() => {
+                state.sim.positionMs = (state.sim.positionMs + 250) % dur;
+                const activeSlider = document.querySelector("#simBody .sim-range");
+                if (activeSlider) activeSlider.value = state.sim.positionMs;
+                updateVideoReadouts();
+                dispatchVideoSimEvent("streammedia:time", {
+                  positionMs: state.sim.positionMs, durationMs: dur,
+                  remainingMs: dur - state.sim.positionMs,
+                  progress: state.sim.positionMs / dur
+                });
+              }, 250);
+            }
+            renderSimulator();
           }
-          renderSimulator();
-        }
-      });
-      box.appendChild(row1);
-      box.appendChild(el("div", { class: "topbar-group" }, [
-        el("span", { class: "muted", text: "streammedia:time:" }), slider, tickBtn
+        })
       ]));
-      simBody.appendChild(box);
+      simBody.appendChild(timeCard);
       return;
     }
 
     const m = currentManifest();
     (m.slots || []).forEach(sl => {
-      const card = el("div", { class: "sim-slot-card" });
       const st = state.sim.slotStates[sl.key] || { visible: true, activeEntryId: "" };
+      const isSlotLive = Boolean(state.sim.active && st.visible);
       const samples = (state.project.sampleData && state.project.sampleData[sl.key]) || [];
+      const curEntry = samples.find(e => e.id === st.activeEntryId) || samples[0];
+      const interactiveSfs = (sl.subfields || []).filter(sf => sf.type === "counter" || sf.type === "timer");
 
-      card.appendChild(el("div", { class: "section-title" }, [
-        el("span", { text: sl.label || sl.key }),
+      const card = el("div", {
+        class: "sim-slot-card" + (interactiveSfs.length >= 2 ? " sim-has-widgets" : "")
+      });
+
+      card.appendChild(el("div", { class: "sim-card-head" }, [
+        el("span", { class: "sim-card-title", text: sl.label || sl.key }),
         el("button", {
-          class: "btn-xs " + (st.visible ? "sim-btn-live" : ""),
-          text: st.visible ? "NO AR" : "OCULTO",
+          type: "button",
+          class: "sim-status-pill " + (isSlotLive ? "live" : "off"),
+          text: isSlotLive ? "● NO AR" : "○ OFF",
+          title: "Alternar visibilidade deste slot",
           onclick: () => {
-            st.visible = !st.visible;
-            state.sim.active = true;
+            if (!state.sim.active) {
+              state.sim.active = true;
+              st.visible = true;
+            } else {
+              st.visible = !st.visible;
+            }
             dispatchSimulatorTemplate(true);
             renderSimulator();
           }
         })
       ]));
 
-      const btns = el("div", { class: "sim-entry-row" });
-      samples.forEach((entry, eIdx) => {
-        const isAct = st.visible && st.activeEntryId === entry.id;
-        const firstVal = Object.values(entry.values || {}).find(Boolean) || ("Teste " + (eIdx + 1));
-        btns.appendChild(el("button", {
-          class: "btn-xs " + (isAct ? "sim-btn-live" : ""),
-          style: "flex:1;overflow:hidden;text-overflow:ellipsis;",
-          text: String(firstVal).slice(0, 18),
-          onclick: () => {
-            if (isAct) st.visible = false;
-            else {
-              st.visible = true;
-              st.activeEntryId = entry.id;
-              state.sim.active = true;
-              if (state.sim.linksEnabled) {
-                (m.slots || []).forEach(other => {
-                  if (other.key === sl.key) return;
-                  const oSamples = (state.project.sampleData && state.project.sampleData[other.key]) || [];
-                  if (oSamples[eIdx]) {
-                    state.sim.slotStates[other.key] = { visible: true, activeEntryId: oSamples[eIdx].id };
-                  }
-                });
+      if (samples.length) {
+        const btns = el("div", { class: "sim-entry-row" });
+        samples.forEach((entry, eIdx) => {
+          const isAct = isSlotLive && st.activeEntryId === entry.id;
+          const firstVal = Object.values(entry.values || {}).find(Boolean) || ("Teste " + (eIdx + 1));
+          btns.appendChild(el("button", {
+            type: "button",
+            class: "sim-entry-btn " + (isAct ? "sim-btn-live" : ""),
+            text: String(firstVal),
+            title: String(firstVal),
+            onclick: () => {
+              if (isAct) st.visible = false;
+              else {
+                st.visible = true;
+                st.activeEntryId = entry.id;
+                state.sim.active = true;
+                if (state.sim.linksEnabled) {
+                  (m.slots || []).forEach(other => {
+                    if (other.key === sl.key) return;
+                    const oSamples = (state.project.sampleData && state.project.sampleData[other.key]) || [];
+                    if (oSamples[eIdx]) {
+                      state.sim.slotStates[other.key] = { visible: true, activeEntryId: oSamples[eIdx].id };
+                    }
+                  });
+                }
               }
+              dispatchSimulatorTemplate(true);
+              renderSimulator();
             }
-            dispatchSimulatorTemplate(true);
-            renderSimulator();
-          }
-        }));
-      });
-      card.appendChild(btns);
+          }));
+        });
+        card.appendChild(btns);
+      }
 
-      // Quick live value input & interactive counter/timer controls for active entry
-      const curEntry = samples.find(e => e.id === st.activeEntryId) || samples[0];
-      const interactiveSfs = (sl.subfields || []).filter(sf => sf.type === "counter" || sf.type === "timer");
       if (curEntry && interactiveSfs.length) {
-        const wBox = el("div", { class: "sim-widget-box" });
+        const wGrid = el("div", { class: "sim-widgets-grid" });
+        const hasCounters = interactiveSfs.some(sf => sf.type === "counter");
         interactiveSfs.forEach(sf => {
           if (sf.type === "counter") {
             const val = parseInt(curEntry.values[sf.key] || "0", 10) || 0;
-            wBox.appendChild(el("div", { class: "sim-widget-row" }, [
-              el("span", { class: "muted", text: sf.label || sf.key, style: "flex:1;overflow:hidden;text-overflow:ellipsis;" }),
-              el("button", { class: "btn-xs", text: "-1", onclick: () => { curEntry.values[sf.key] = String(Math.max(0, val - 1)); st.visible = true; state.sim.active = true; dispatchSimulatorTemplate(true); renderSimulator(); } }),
-              el("span", { class: "sim-widget-val", text: String(val) }),
-              el("button", { class: "btn-xs btn-primary", text: "+1", onclick: () => { curEntry.values[sf.key] = String(val + 1); st.visible = true; state.sim.active = true; dispatchSimulatorTemplate(true); renderSimulator(); } })
+            wGrid.appendChild(el("div", { class: "sim-widget-tile" }, [
+              el("span", { class: "sim-widget-lbl", text: sf.label || sf.key, title: sf.label || sf.key }),
+              el("div", { class: "sim-widget-controls" }, [
+                el("button", { type: "button", class: "btn-xs", text: "-1", onclick: () => { curEntry.values[sf.key] = String(Math.max(0, val - 1)); st.visible = true; state.sim.active = true; dispatchSimulatorTemplate(true); renderSimulator(); } }),
+                el("span", { class: "sim-widget-val", text: String(val) }),
+                el("button", { type: "button", class: "btn-xs btn-primary", text: "+1", onclick: () => { curEntry.values[sf.key] = String(val + 1); st.visible = true; state.sim.active = true; dispatchSimulatorTemplate(true); renderSimulator(); } })
+              ])
             ]));
           } else if (sf.type === "timer") {
             const ts = parseStudioTimerState(curEntry.values[sf.key] || sf.default || "0|0|up|0");
-            wBox.appendChild(el("div", { class: "sim-widget-row" }, [
-              el("span", { class: "muted", text: sf.label || sf.key, style: "flex:1;overflow:hidden;text-overflow:ellipsis;" }),
-              el("span", { class: "sim-widget-val sim-live-timer-val", "data-timer-raw": curEntry.values[sf.key] || sf.default || "0|0|up|0", text: formatStudioTimerMMSS(ts) }),
-              el("button", {
-                class: "btn-xs " + (ts.running ? "sim-btn-live" : "btn-primary"),
-                text: ts.running ? "⏸" : "▶",
-                onclick: () => {
-                  const now = Date.now();
-                  if (ts.running) {
-                    ts.baseSec = computeStudioTimerEffectiveSec(ts);
-                    ts.running = false;
-                    ts.startedEpochMs = 0;
-                  } else {
-                    ts.running = true;
-                    ts.startedEpochMs = now;
+            wGrid.appendChild(el("div", { class: "sim-widget-tile" + (hasCounters || interactiveSfs.length === 1 ? " full" : "") }, [
+              el("span", { class: "sim-widget-lbl", text: sf.label || sf.key, title: sf.label || sf.key }),
+              el("div", { class: "sim-widget-controls" }, [
+                el("span", { class: "sim-widget-val sim-live-timer-val", "data-timer-raw": curEntry.values[sf.key] || sf.default || "0|0|up|0", text: formatStudioTimerMMSS(ts) }),
+                el("button", {
+                  type: "button",
+                  class: "btn-xs " + (ts.running ? "sim-btn-live" : "btn-primary"),
+                  text: ts.running ? "⏸" : "▶",
+                  title: ts.running ? "Pausar cronômetro" : "Iniciar cronômetro",
+                  onclick: () => {
+                    const now = Date.now();
+                    if (ts.running) {
+                      ts.baseSec = computeStudioTimerEffectiveSec(ts);
+                      ts.running = false;
+                      ts.startedEpochMs = 0;
+                    } else {
+                      ts.running = true;
+                      ts.startedEpochMs = now;
+                    }
+                    curEntry.values[sf.key] = formatStudioTimerState(ts);
+                    st.visible = true; state.sim.active = true;
+                    dispatchSimulatorTemplate(true); renderSimulator();
                   }
-                  curEntry.values[sf.key] = formatStudioTimerState(ts);
-                  st.visible = true; state.sim.active = true;
-                  dispatchSimulatorTemplate(true); renderSimulator();
-                }
-              }),
-              el("button", {
-                class: "btn-xs",
-                text: "↺",
-                onclick: () => {
-                  ts.running = false; ts.startedEpochMs = 0; ts.baseSec = 0;
-                  curEntry.values[sf.key] = formatStudioTimerState(ts);
-                  dispatchSimulatorTemplate(true); renderSimulator();
-                }
-              })
+                }),
+                el("button", {
+                  type: "button",
+                  class: "btn-xs",
+                  text: "↺",
+                  title: "Zerar cronômetro",
+                  onclick: () => {
+                    ts.running = false; ts.startedEpochMs = 0; ts.baseSec = 0;
+                    curEntry.values[sf.key] = formatStudioTimerState(ts);
+                    dispatchSimulatorTemplate(true); renderSimulator();
+                  }
+                })
+              ])
             ]));
           }
         });
-        card.appendChild(wBox);
+        card.appendChild(wGrid);
       }
 
-      const firstSf = (sl.subfields || []).find(sf => sf.type !== "counter" && sf.type !== "timer") || (sl.subfields || [])[0];
-      if (curEntry && firstSf && firstSf.type !== "counter" && firstSf.type !== "timer") {
+      const firstSf = (sl.subfields || []).find(sf => sf.type !== "counter" && sf.type !== "timer");
+      if (curEntry && firstSf) {
         card.appendChild(el("input", {
           type: "text",
+          class: "sim-quick-input",
           value: curEntry.values[firstSf.key] || "",
-          placeholder: firstSf.label,
+          placeholder: `${firstSf.label || firstSf.key} (edição rápida)...`,
           oninput: (ev) => {
             curEntry.values[firstSf.key] = ev.target.value;
             st.visible = true;
@@ -3588,29 +5436,56 @@ ${hasClock ? `
     // Options card in Simulator
     if ((m.options || []).length > 0) {
       const optCard = el("div", { class: "sim-slot-card" }, [
-        el("div", { class: "section-title" }, [el("span", { text: "Testar Opções" })])
+        el("div", { class: "sim-card-head" }, [
+          el("span", { class: "sim-card-title", text: "Testar Opções" }),
+          el("span", { class: "muted", text: `${m.options.length} opc.` })
+        ])
       ]);
+      const optList = el("div", { class: "sim-opt-list" });
       m.options.forEach(opt => {
         const curVal = state.sim.optionValues[opt.key] ?? opt.default ?? "";
         if (opt.type === "color") {
-          optCard.appendChild(el("div", { class: "inline-color" }, [
-            el("span", { class: "muted", text: opt.label || opt.key, style: "flex:1;" }),
-            el("input", {
-              type: "color", value: curVal || "#3b82f6",
-              oninput: (ev) => { state.sim.optionValues[opt.key] = ev.target.value; dispatchSimulatorTemplate(true); }
-            })
+          const clean = /^#[0-9a-fA-F]{6}$/.test(String(curVal)) ? String(curVal) : "#3b82f6";
+          const hexSpan = el("span", { class: "sim-opt-hex", text: clean });
+          optList.appendChild(el("div", { class: "sim-opt-row" }, [
+            el("span", { class: "sim-opt-lbl", text: opt.label || opt.key, title: opt.label || opt.key }),
+            el("div", { class: "sim-opt-ctrl" }, [
+              hexSpan,
+              el("input", {
+                type: "color", value: clean,
+                oninput: (ev) => {
+                  state.sim.optionValues[opt.key] = ev.target.value;
+                  hexSpan.textContent = ev.target.value;
+                  dispatchSimulatorTemplate(true);
+                }
+              })
+            ])
           ]));
         } else if (opt.type === "select") {
-          optCard.appendChild(makeSelectRow(opt.label || opt.key, curVal, (opt.options || []).map(o => {
-            if (typeof o === "string") { const p = o.split("|"); return [p[0], p[1] || p[0]]; }
-            return [o.value, o.label || o.value];
-          }), v => { state.sim.optionValues[opt.key] = v; dispatchSimulatorTemplate(true); }));
-        } else {
-          optCard.appendChild(makeInputRow(opt.label || opt.key, String(curVal), v => {
-            state.sim.optionValues[opt.key] = v; dispatchSimulatorTemplate(true);
+          const sel = el("select", {
+            onchange: (ev) => { state.sim.optionValues[opt.key] = ev.target.value; dispatchSimulatorTemplate(true); }
+          }, (opt.options || []).map(o => {
+            const val = typeof o === "string" ? o.split("|")[0] : o.value;
+            const lbl = typeof o === "string" ? (o.split("|")[1] || o.split("|")[0]) : (o.label || o.value);
+            return el("option", { value: val, text: lbl, selected: curVal === val ? "selected" : null });
           }));
+          optList.appendChild(el("div", { class: "sim-opt-row" }, [
+            el("span", { class: "sim-opt-lbl", text: opt.label || opt.key, title: opt.label || opt.key }),
+            el("div", { class: "sim-opt-ctrl", style: "flex:1;" }, [sel])
+          ]));
+        } else {
+          optList.appendChild(el("div", { class: "sim-opt-row" }, [
+            el("span", { class: "sim-opt-lbl", text: opt.label || opt.key, title: opt.label || opt.key }),
+            el("div", { class: "sim-opt-ctrl", style: "flex:1;" }, [
+              el("input", {
+                type: "text", class: "sim-quick-input", value: String(curVal),
+                oninput: (ev) => { state.sim.optionValues[opt.key] = ev.target.value; dispatchSimulatorTemplate(true); }
+              })
+            ])
+          ]));
         }
       });
+      optCard.appendChild(optList);
       simBody.appendChild(optCard);
     }
   }
@@ -4489,21 +6364,214 @@ ${hasClock ? `
       dispatchSimulatorTemplate(true);
       renderSimulator();
     });
-    document.getElementById("simHideAllBtn").addEventListener("click", () => {
-      state.sim.active = false;
-      dispatchSimulatorTemplate(true);
-    });
-    document.getElementById("simShowAllBtn").addEventListener("click", () => {
-      state.sim.active = true;
-      Object.values(state.sim.slotStates).forEach(s => { s.visible = true; });
+    document.getElementById("simToggleAllBtn").addEventListener("click", () => {
+      if (isAnySimSlotVisible()) {
+        state.sim.active = false;
+      } else {
+        state.sim.active = true;
+        Object.values(state.sim.slotStates).forEach(s => { s.visible = true; });
+      }
       dispatchSimulatorTemplate(true);
       renderSimulator();
     });
 
-    document.getElementById("zoomSelect").addEventListener("change", (ev) => {
-      state.zoom = ev.target.value;
-      updateStageScale();
+    // Sidebar & Simulator Collapsers / Resizers
+    document.getElementById("toggleLeftBtn").addEventListener("click", () => {
+      state.ui.leftCollapsed = !state.ui.leftCollapsed;
+      state.ui.focusSaved = null;
+      saveUiPrefs();
+      applyUiLayout();
     });
+    document.getElementById("toggleRightBtn").addEventListener("click", () => {
+      state.ui.rightCollapsed = !state.ui.rightCollapsed;
+      state.ui.focusSaved = null;
+      saveUiPrefs();
+      applyUiLayout();
+    });
+    document.getElementById("simToggleBtn").addEventListener("click", () => {
+      state.ui.simCollapsed = !state.ui.simCollapsed;
+      state.ui.focusSaved = null;
+      saveUiPrefs();
+      applyUiLayout();
+    });
+
+    const bindColResizer = (elId, side) => {
+      const rz = document.getElementById(elId);
+      if (!rz) return;
+      rz.addEventListener("mousedown", (startEv) => {
+        startEv.preventDefault();
+        rz.classList.add("active");
+        const startX = startEv.clientX;
+        const startW = side === "left" ? state.ui.leftWidth : state.ui.rightWidth;
+        const mv = (e) => {
+          const dx = e.clientX - startX;
+          const next = side === "left"
+            ? Math.max(210, Math.min(360, startW + dx))
+            : Math.max(250, Math.min(380, startW - dx));
+          if (side === "left") state.ui.leftWidth = next;
+          else state.ui.rightWidth = next;
+          applyUiLayout();
+        };
+        const up = () => {
+          rz.classList.remove("active");
+          window.removeEventListener("mousemove", mv);
+          window.removeEventListener("mouseup", up);
+          saveUiPrefs();
+        };
+        window.addEventListener("mousemove", mv);
+        window.addEventListener("mouseup", up);
+      });
+    };
+    bindColResizer("leftResizer", "left");
+    bindColResizer("rightResizer", "right");
+
+    const simRz = document.getElementById("simResizer");
+    if (simRz) {
+      simRz.addEventListener("mousedown", (startEv) => {
+        if (state.ui.simCollapsed) return;
+        startEv.preventDefault();
+        const startY = startEv.clientY;
+        const startH = state.ui.simHeight;
+        const mv = (e) => {
+          state.ui.simHeight = Math.max(156, Math.min(380, startH + (startY - e.clientY)));
+          applyUiLayout();
+        };
+        const up = () => {
+          window.removeEventListener("mousemove", mv);
+          window.removeEventListener("mouseup", up);
+          saveUiPrefs();
+        };
+        window.addEventListener("mousemove", mv);
+        window.addEventListener("mouseup", up);
+      });
+    }
+
+    // Inspector Tabs
+    document.getElementById("inspectorTabs")?.addEventListener("click", (ev) => {
+      const b = ev.target.closest("button[data-itab]");
+      if (!b) return;
+      state.inspectorTab = b.dataset.itab;
+      renderInspector();
+    });
+
+    // Topbar More Menu & Shortcuts Modal
+    const moreMenu = document.getElementById("moreActionsMenu");
+    document.getElementById("moreActionsBtn")?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      moreMenu?.classList.toggle("hidden");
+    });
+    document.getElementById("focusModeMenuBtn")?.addEventListener("click", () => {
+      moreMenu?.classList.add("hidden");
+      toggleFocusMode();
+    });
+    document.getElementById("shortcutsBtn")?.addEventListener("click", () => {
+      moreMenu?.classList.add("hidden");
+      document.getElementById("shortcutsModal")?.classList.remove("hidden");
+    });
+    document.getElementById("closeShortcutsBtn")?.addEventListener("click", () => {
+      document.getElementById("shortcutsModal")?.classList.add("hidden");
+    });
+
+    // Canvas Insert FAB Popover
+    const insPop = document.getElementById("insertPopover");
+    document.getElementById("insertFabBtn")?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      insPop?.classList.toggle("hidden");
+    });
+    insPop?.addEventListener("click", (ev) => {
+      const b = ev.target.closest("button[data-insert]");
+      if (!b) return;
+      insPop.classList.add("hidden");
+      const kind = b.dataset.insert;
+      if (kind === "slot") {
+        addVisualSlot();
+      } else {
+        const sIdx = state.selectedSlotIdx >= 0 ? state.selectedSlotIdx : 0;
+        if (kind === "pill") {
+          const sl = state.project.slots[sIdx];
+          if (!sl) return;
+          pushUndo();
+          sl.elements.push(makeTextEl({ staticText: "NOVO", pill: true, pillBg: sl.accentColor || "#2563eb", fontSize: 13, fontWeight: "800", uppercase: true }));
+          state.selectedSlotIdx = sIdx;
+          state.selectedElIdx = sl.elements.length - 1;
+          markDirty(true);
+          renderAll();
+        } else {
+          addElementToSlot(sIdx, kind);
+        }
+      }
+    });
+
+    // Canvas Camera HUD & Mouse Pan/Zoom
+    document.getElementById("zoomOutBtn")?.addEventListener("click", () => zoomCameraAt(state.camera.scale / 1.15));
+    document.getElementById("zoomInBtn")?.addEventListener("click", () => zoomCameraAt(state.camera.scale * 1.15));
+    document.getElementById("zoomReadoutBtn")?.addEventListener("click", () => {
+      if (state.camera.mode === "fit") zoomCameraAt(1.0);
+      else fitCameraToViewport();
+    });
+    document.getElementById("replayAnimBtn")?.addEventListener("click", replayCanvasAnimation);
+
+    const vp = document.getElementById("stageViewport");
+    if (vp) {
+      if (typeof ResizeObserver !== "undefined") {
+        new ResizeObserver(() => {
+          if (state.camera.mode === "fit") fitCameraToViewport();
+        }).observe(vp);
+      } else {
+        window.addEventListener("resize", updateStageScale);
+      }
+
+      vp.addEventListener("wheel", (ev) => {
+        if (ev.ctrlKey || ev.metaKey) {
+          ev.preventDefault();
+          const factor = ev.deltaY < 0 ? 1.1 : (1 / 1.1);
+          zoomCameraAt(state.camera.scale * factor, ev.clientX, ev.clientY);
+        } else if (state.camera.mode === "free") {
+          ev.preventDefault();
+          state.camera.panX -= ev.deltaX;
+          state.camera.panY -= ev.deltaY;
+          applyCameraTransform();
+        }
+      }, { passive: false });
+
+      vp.addEventListener("mousedown", (ev) => {
+        closeCanvasContextMenu();
+        const isPanTrigger = ev.button === 1 || (ev.button === 0 && state.camera.spaceDown);
+        if (isPanTrigger) {
+          ev.preventDefault();
+          vp.classList.add("pan-dragging");
+          const sx = ev.clientX, sy = ev.clientY;
+          const ox = state.camera.panX, oy = state.camera.panY;
+          state.camera.mode = "free";
+          const mv = (m) => {
+            state.camera.panX = ox + (m.clientX - sx);
+            state.camera.panY = oy + (m.clientY - sy);
+            applyCameraTransform();
+          };
+          const up = () => {
+            vp.classList.remove("pan-dragging");
+            window.removeEventListener("mousemove", mv);
+            window.removeEventListener("mouseup", up);
+          };
+          window.addEventListener("mousemove", mv);
+          window.addEventListener("mouseup", up);
+          return;
+        }
+        if (ev.button === 0 && (ev.target === vp || ev.target === document.getElementById("interactionLayer"))) {
+          state.selectedElIdx = -1;
+          renderLeftPanel();
+          renderInspector();
+          renderInteractionHandles();
+        }
+      });
+
+      vp.addEventListener("dblclick", (ev) => {
+        if (ev.target === vp || ev.target === document.getElementById("interactionLayer")) {
+          fitCameraToViewport();
+        }
+      });
+    }
+
     document.getElementById("bgSelect").addEventListener("change", (ev) => {
       state.bg = ev.target.value;
       const c = document.getElementById("stageCanvas");
@@ -4511,16 +6579,16 @@ ${hasClock ? `
     });
     document.getElementById("safeAreaBtn").addEventListener("click", (ev) => {
       state.showSafeArea = !state.showSafeArea;
-      ev.target.classList.toggle("btn-active", state.showSafeArea);
+      ev.currentTarget.classList.toggle("btn-active", state.showSafeArea);
       document.getElementById("safeGuides").classList.toggle("hidden", !state.showSafeArea);
     });
     document.getElementById("snapBtn").addEventListener("click", (ev) => {
       state.snapEnabled = !state.snapEnabled;
-      ev.target.classList.toggle("btn-active", state.snapEnabled);
+      ev.currentTarget.classList.toggle("btn-active", state.snapEnabled);
     });
     document.getElementById("interactModeBtn").addEventListener("click", (ev) => {
       state.interactMode = !state.interactMode;
-      ev.target.classList.toggle("btn-active", state.interactMode);
+      ev.currentTarget.classList.toggle("btn-active", state.interactMode);
       renderInteractionHandles();
     });
 
@@ -4570,7 +6638,10 @@ ${hasClock ? `
     });
     document.getElementById("closePresetBtn").addEventListener("click", () => document.getElementById("presetModal").classList.add("hidden"));
 
-    document.getElementById("openFileBtn").addEventListener("click", () => document.getElementById("openFileInput").click());
+    document.getElementById("openFileBtn").addEventListener("click", () => {
+      document.getElementById("moreActionsMenu")?.classList.add("hidden");
+      document.getElementById("openFileInput").click();
+    });
     document.getElementById("openFileInput").addEventListener("change", (ev) => {
       const f = ev.target.files && ev.target.files[0];
       if (!f) return;
@@ -4583,7 +6654,10 @@ ${hasClock ? `
       ev.target.value = "";
     });
 
-    document.getElementById("exportHtmlBtn").addEventListener("click", exportHtmlFile);
+    document.getElementById("exportHtmlBtn").addEventListener("click", () => {
+      document.getElementById("moreActionsMenu")?.classList.add("hidden");
+      exportHtmlFile();
+    });
     document.getElementById("saveObsBtn").addEventListener("click", saveTemplateToObs);
     document.getElementById("cloneBuiltinNowBtn").addEventListener("click", () => {
       if (state.loadedTemplateId && state.obs.connected) duplicateTemplateInObs(state.loadedTemplateId);
@@ -4742,8 +6816,10 @@ ${hasClock ? `
     });
     document.getElementById("obsPreviewPopover").addEventListener("click", (ev) => ev.stopPropagation());
     document.addEventListener("click", () => {
-      const pop = document.getElementById("obsPreviewPopover");
-      if (pop) pop.classList.add("hidden");
+      document.getElementById("obsPreviewPopover")?.classList.add("hidden");
+      document.getElementById("moreActionsMenu")?.classList.add("hidden");
+      document.getElementById("insertPopover")?.classList.add("hidden");
+      closeCanvasContextMenu();
     });
     document.getElementById("refreshObsTargetsBtn").addEventListener("click", fetchObsOverlayTargets);
     document.getElementById("obsPreviewTargetSelect").addEventListener("change", (ev) => {
@@ -4764,16 +6840,118 @@ ${hasClock ? `
       });
     }, 250);
 
+    let nudgeCommitTimer = null;
     window.addEventListener("keydown", (ev) => {
+      const ae = document.activeElement;
+      const inEditable = Boolean(ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable));
+
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
         ev.preventDefault();
         saveTemplateToObs();
-      } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z" && document.activeElement !== codeEditor) {
+        return;
+      }
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z" && ae !== codeEditor && !state.inlineEditing) {
         ev.preventDefault();
-        undo();
-      } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "y" && document.activeElement !== codeEditor) {
+        if (ev.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "y" && ae !== codeEditor && !state.inlineEditing) {
         ev.preventDefault();
         redo();
+        return;
+      }
+
+      if (ev.key === "Escape") {
+        closeCanvasContextMenu();
+        document.getElementById("obsPreviewPopover")?.classList.add("hidden");
+        document.getElementById("moreActionsMenu")?.classList.add("hidden");
+        document.getElementById("insertPopover")?.classList.add("hidden");
+        document.getElementById("shortcutsModal")?.classList.add("hidden");
+        if (!inEditable && state.selectedElIdx >= 0) {
+          state.selectedElIdx = -1;
+          renderLeftPanel();
+          renderInspector();
+          renderInteractionHandles();
+        }
+        return;
+      }
+
+      if (inEditable || state.inlineEditing) return;
+
+      if (ev.key === " " && !state.camera.spaceDown) {
+        ev.preventDefault();
+        state.camera.spaceDown = true;
+        document.getElementById("stageViewport")?.classList.add("pan-ready");
+        return;
+      }
+      if (ev.key === "Tab") {
+        ev.preventDefault();
+        toggleFocusMode();
+        return;
+      }
+      if (ev.shiftKey && ev.code === "Digit1") {
+        ev.preventDefault();
+        fitCameraToViewport();
+        return;
+      }
+      if (ev.shiftKey && ev.code === "Digit0") {
+        ev.preventDefault();
+        zoomCameraAt(1.0);
+        return;
+      }
+      if (!ev.ctrlKey && !ev.metaKey && (ev.key === "+" || ev.key === "=")) {
+        ev.preventDefault();
+        zoomCameraAt(state.camera.scale * 1.15);
+        return;
+      }
+      if (!ev.ctrlKey && !ev.metaKey && ev.key === "-") {
+        ev.preventDefault();
+        zoomCameraAt(state.camera.scale / 1.15);
+        return;
+      }
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "d" && state.docMode === "visual") {
+        ev.preventDefault();
+        if (state.selectedElIdx >= 0) duplicateElement(state.selectedSlotIdx, state.selectedElIdx);
+        else if (state.selectedSlotIdx >= 0) duplicateVisualSlot(state.selectedSlotIdx);
+        return;
+      }
+      if ((ev.key === "Delete" || ev.key === "Backspace") && state.docMode === "visual") {
+        ev.preventDefault();
+        if (state.selectedElIdx >= 0) removeElement(state.selectedSlotIdx, state.selectedElIdx);
+        else if (state.selectedSlotIdx >= 0 && state.project.slots.length > 1) removeVisualSlot(state.selectedSlotIdx);
+        return;
+      }
+
+      if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(ev.key) &&
+          state.docMode === "visual" && state.selectedSlotIdx >= 0) {
+        const sl = state.project.slots[state.selectedSlotIdx];
+        if (!sl) return;
+        ev.preventDefault();
+        pushUndo();
+        const step = ev.shiftKey ? 8 : 1;
+        if (ev.key === "ArrowLeft") sl.x += (sl.anchor && sl.anchor.includes("right")) ? step : -step;
+        if (ev.key === "ArrowRight") sl.x += (sl.anchor && sl.anchor.includes("right")) ? -step : step;
+        if (ev.key === "ArrowUp") sl.y += (sl.anchor && sl.anchor.includes("bottom")) ? step : -step;
+        if (ev.key === "ArrowDown") sl.y += (sl.anchor && sl.anchor.includes("bottom")) ? -step : step;
+        sl.x = Math.max(0, Math.min(1800, Math.round(sl.x)));
+        sl.y = Math.max(0, Math.min(1000, Math.round(sl.y)));
+        const box = applyLiveSlotDomPosition(state.selectedSlotIdx, sl);
+        if (box) showDragHud(`X: ${sl.x}  Y: ${sl.y}`, box);
+        clearTimeout(nudgeCommitTimer);
+        nudgeCommitTimer = setTimeout(() => {
+          hideDragHud();
+          markDirty(true);
+          refreshPreview(true);
+          renderInspector();
+        }, 220);
+      }
+    });
+
+    window.addEventListener("keyup", (ev) => {
+      if (ev.key === " " && state.camera.spaceDown) {
+        state.camera.spaceDown = false;
+        document.getElementById("stageViewport")?.classList.remove("pan-ready", "pan-dragging");
       }
     });
   }
@@ -4782,7 +6960,9 @@ ${hasClock ? `
   // 13. Init
   // ---------------------------------------------------------------------------
   function init() {
+    loadUiPrefs();
     wireEvents();
+    applyUiLayout();
 
     try {
       const savedHost = localStorage.getItem("sm_remote_host");

@@ -12,7 +12,9 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -34,12 +36,308 @@ namespace {
 
 void (*g_refresh_overlay_ui_cb)() = nullptr;
 
+void ovl_skip_ws(const std::string &s, size_t &pos)
+{
+	while (pos < s.size() && std::isspace(static_cast<unsigned char>(s[pos])))
+		++pos;
+}
+
+bool ovl_parse_json_string(const std::string &s, size_t &pos, std::string *out)
+{
+	ovl_skip_ws(s, pos);
+	if (pos >= s.size() || s[pos] != '"')
+		return false;
+	++pos;
+	std::string res;
+	while (pos < s.size()) {
+		const char ch = s[pos++];
+		if (ch == '"') {
+			if (out)
+				*out = res;
+			return true;
+		}
+		if (ch == '\\') {
+			if (pos >= s.size())
+				return false;
+			const char esc = s[pos++];
+			switch (esc) {
+			case '"':
+			case '\\':
+			case '/':
+				res.push_back(esc);
+				break;
+			case 'b':
+				res.push_back('\b');
+				break;
+			case 'f':
+				res.push_back('\f');
+				break;
+			case 'n':
+				res.push_back('\n');
+				break;
+			case 'r':
+				res.push_back('\r');
+				break;
+			case 't':
+				res.push_back('\t');
+				break;
+			case 'u': {
+				auto parse_hex4 = [&](size_t at, uint32_t *out_cp) -> bool {
+					if (at + 4 > s.size())
+						return false;
+					uint32_t v = 0;
+					for (size_t k = 0; k < 4; ++k) {
+						const char hc = s[at + k];
+						uint32_t d = 0;
+						if (hc >= '0' && hc <= '9')
+							d = static_cast<uint32_t>(hc - '0');
+						else if (hc >= 'a' && hc <= 'f')
+							d = static_cast<uint32_t>(10 + (hc - 'a'));
+						else if (hc >= 'A' && hc <= 'F')
+							d = static_cast<uint32_t>(10 + (hc - 'A'));
+						else
+							return false;
+						v = (v << 4) | d;
+					}
+					*out_cp = v;
+					return true;
+				};
+				uint32_t cp = 0;
+				if (!parse_hex4(pos, &cp))
+					return false;
+				pos += 4;
+				if (cp >= 0xD800u && cp <= 0xDBFFu) {
+					uint32_t lo = 0;
+					if (pos + 6 <= s.size() && s[pos] == '\\' && s[pos + 1] == 'u' &&
+					    parse_hex4(pos + 2, &lo) && lo >= 0xDC00u && lo <= 0xDFFFu) {
+						pos += 6;
+						cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+					}
+				}
+				if (cp < 0x80u) {
+					res.push_back(static_cast<char>(cp));
+				} else if (cp < 0x800u) {
+					res.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+					res.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+				} else if (cp < 0x10000u) {
+					res.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+					res.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+					res.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+				} else {
+					res.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+					res.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+					res.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+					res.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+				}
+				break;
+			}
+			default:
+				res.push_back(esc);
+				break;
+			}
+		} else {
+			res.push_back(ch);
+		}
+	}
+	return false;
+}
+
+bool ovl_parse_json_bool(const std::string &s, size_t &pos, bool *out)
+{
+	ovl_skip_ws(s, pos);
+	if (s.compare(pos, 4, "true") == 0) {
+		pos += 4;
+		if (out)
+			*out = true;
+		return true;
+	}
+	if (s.compare(pos, 5, "false") == 0) {
+		pos += 5;
+		if (out)
+			*out = false;
+		return true;
+	}
+	return false;
+}
+
+bool ovl_skip_json_value(const std::string &s, size_t &pos)
+{
+	ovl_skip_ws(s, pos);
+	if (pos >= s.size())
+		return false;
+	const char ch = s[pos];
+	if (ch == '"')
+		return ovl_parse_json_string(s, pos, nullptr);
+	if (ch == '{' || ch == '[') {
+		const char close_ch = (ch == '{') ? '}' : ']';
+		int depth = 0;
+		while (pos < s.size()) {
+			const char c = s[pos];
+			if (c == '"') {
+				if (!ovl_parse_json_string(s, pos, nullptr))
+					return false;
+				continue;
+			}
+			if (c == ch)
+				++depth;
+			else if (c == close_ch) {
+				--depth;
+				++pos;
+				if (depth == 0)
+					return true;
+				continue;
+			}
+			++pos;
+		}
+		return false;
+	}
+	const size_t start = pos;
+	while (pos < s.size() && s[pos] != ',' && s[pos] != '}' && s[pos] != ']' &&
+	       !std::isspace(static_cast<unsigned char>(s[pos]))) {
+		++pos;
+	}
+	return pos > start;
+}
+
+bool ovl_extract_json_object_slice(const std::string &s, size_t &pos, std::string *out)
+{
+	ovl_skip_ws(s, pos);
+	if (pos >= s.size() || s[pos] != '{')
+		return false;
+	const size_t start = pos;
+	if (!ovl_skip_json_value(s, pos))
+		return false;
+	if (out)
+		*out = s.substr(start, pos - start);
+	return true;
+}
+
+bool ovl_parse_json_string_array(const std::string &s, size_t &pos, std::vector<std::string> *out)
+{
+	ovl_skip_ws(s, pos);
+	if (pos >= s.size() || s[pos] != '[')
+		return false;
+	++pos;
+	std::vector<std::string> items;
+	ovl_skip_ws(s, pos);
+	if (pos < s.size() && s[pos] == ']') {
+		++pos;
+		if (out)
+			*out = std::move(items);
+		return true;
+	}
+	while (pos < s.size()) {
+		std::string item;
+		if (!ovl_parse_json_string(s, pos, &item))
+			return false;
+		if (!item.empty())
+			items.push_back(std::move(item));
+		ovl_skip_ws(s, pos);
+		if (pos < s.size() && s[pos] == ',') {
+			++pos;
+			continue;
+		}
+		if (pos < s.size() && s[pos] == ']') {
+			++pos;
+			if (out)
+				*out = std::move(items);
+			return true;
+		}
+		return false;
+	}
+	return false;
+}
+
+bool ovl_parse_global_record(const std::string &s, size_t &pos, sm_global_overlay_record_t *out)
+{
+	ovl_skip_ws(s, pos);
+	if (pos >= s.size() || s[pos] != '{')
+		return false;
+	++pos;
+	sm_global_overlay_record_t rec;
+	ovl_skip_ws(s, pos);
+	if (pos < s.size() && s[pos] == '}') {
+		++pos;
+		if (out)
+			*out = std::move(rec);
+		return true;
+	}
+	while (pos < s.size()) {
+		std::string key;
+		if (!ovl_parse_json_string(s, pos, &key))
+			return false;
+		ovl_skip_ws(s, pos);
+		if (pos >= s.size() || s[pos] != ':')
+			return false;
+		++pos;
+		ovl_skip_ws(s, pos);
+
+		if (key == "uuid") {
+			if (!ovl_parse_json_string(s, pos, &rec.uuid))
+				return false;
+		} else if (key == "name") {
+			if (!ovl_parse_json_string(s, pos, &rec.name))
+				return false;
+		} else if (key == "template_id") {
+			if (!ovl_parse_json_string(s, pos, &rec.template_id))
+				return false;
+		} else if (key == "audio_enabled") {
+			if (!ovl_parse_json_bool(s, pos, &rec.audio_enabled))
+				return false;
+		} else if (key == "visible") {
+			if (!ovl_parse_json_bool(s, pos, &rec.visible))
+				return false;
+		} else if (key == "template_data") {
+			std::string obj_json;
+			if (!ovl_extract_json_object_slice(s, pos, &obj_json))
+				return false;
+			sm_template_data_t parsed;
+			if (sm_template_data_from_json(obj_json, &parsed))
+				rec.template_data = std::move(parsed);
+		} else if (key == "excluded_scenes") {
+			if (!ovl_parse_json_string_array(s, pos, &rec.excluded_scenes))
+				return false;
+		} else {
+			if (!ovl_skip_json_value(s, pos))
+				return false;
+		}
+
+		ovl_skip_ws(s, pos);
+		if (pos < s.size() && s[pos] == ',') {
+			++pos;
+			continue;
+		}
+		if (pos < s.size() && s[pos] == '}') {
+			++pos;
+			if (out)
+				*out = std::move(rec);
+			return true;
+		}
+		return false;
+	}
+	return false;
+}
+
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 
 class sm_overlay_source_instance_t;
 
 std::mutex g_overlay_map_mutex;
 std::unordered_map<std::string, sm_overlay_source_instance_t *> g_overlay_map;
+
+constexpr uint32_t SM_DSK_INVALID_CHANNEL = UINT32_MAX;
+constexpr uint32_t SM_DSK_MIN_CHANNEL = 7; // 0=Program, 1..6=Desktop/Mic audio
+
+struct sm_dsk_entry_t {
+	std::string uuid;
+	obs_sceneitem_t *item = nullptr; // held via obs_sceneitem_addref
+};
+
+std::mutex g_dsk_mutex;
+obs_scene_t *g_dsk_scene = nullptr;
+uint32_t g_dsk_channel = SM_DSK_INVALID_CHANNEL;
+std::string g_last_program_scene_name;
+std::vector<sm_dsk_entry_t> g_dsk_entries;
 
 struct sm_overlay_lease_t {
 	sm_overlay_source_instance_t *ptr = nullptr;
@@ -102,23 +400,7 @@ obs_source_t *get_editable_scene_source_ovl()
 	return obs_frontend_get_current_scene();
 }
 
-std::string build_unique_overlay_source_name(const std::string &requested)
-{
-	const std::string base = requested.empty() ? std::string(SM_OVERLAY_SOURCE_DISPLAY_NAME) : requested;
-	obs_source_t *existing = obs_get_source_by_name(base.c_str());
-	if (!existing)
-		return base;
-	obs_source_release(existing);
-
-	for (int i = 2; i < 1000; ++i) {
-		const std::string cand = base + " (" + std::to_string(i) + ")";
-		existing = obs_get_source_by_name(cand.c_str());
-		if (!existing)
-			return cand;
-		obs_source_release(existing);
-	}
-	return base + "-" + sm_generate_uuid().substr(0, 6);
-}
+std::string build_unique_overlay_source_name(const std::string &requested);
 
 void materialize_overlay_browser(sm_browser_settings_t *bs, const std::vector<sm_overlay_template_def_t> &reg)
 {
@@ -186,6 +468,65 @@ public:
 			return SM_OVERLAY_SOURCE_DISPLAY_NAME;
 		const char *n = obs_source_get_name(owner_);
 		return (n && n[0]) ? std::string(n) : std::string(SM_OVERLAY_SOURCE_DISPLAY_NAME);
+	}
+
+	uint64_t revision() const
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		return revision_;
+	}
+
+	bool is_global() const
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		return is_global_;
+	}
+
+	bool suppressed_by_scene() const
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		return suppressed_by_scene_;
+	}
+
+	std::vector<std::string> excluded_scenes_copy() const
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		return excluded_scenes_;
+	}
+
+	void set_excluded_scenes(const std::vector<std::string> &scenes)
+	{
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			if (excluded_scenes_ == scenes)
+				return;
+			excluded_scenes_ = scenes;
+			++revision_;
+		}
+	}
+
+	bool set_suppressed_by_scene(bool suppressed)
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		if (suppressed_by_scene_ == suppressed)
+			return false;
+		suppressed_by_scene_ = suppressed;
+		++revision_;
+		return true;
+	}
+
+	sm_global_overlay_record_t to_global_record() const
+	{
+		sm_global_overlay_record_t rec;
+		rec.uuid = instance_uuid_;
+		rec.name = source_name();
+		std::lock_guard<std::mutex> lock(mutex_);
+		rec.template_id = browser_cfg_.template_id;
+		rec.audio_enabled = browser_cfg_.audio_enabled;
+		rec.visible = browser_cfg_.visible;
+		rec.template_data = browser_cfg_.template_data;
+		rec.excluded_scenes = excluded_scenes_;
+		return rec;
 	}
 
 	void on_load(obs_data_t *settings)
@@ -358,6 +699,9 @@ public:
 		snap.local_file = browser_cfg_.local_file;
 		snap.audio_enabled = browser_cfg_.audio_enabled;
 		snap.preview_active = preview_active_;
+		snap.is_global = is_global_;
+		snap.suppressed_by_scene = suppressed_by_scene_;
+		snap.excluded_scenes = excluded_scenes_;
 		snap.template_data = browser_cfg_.template_data;
 		snap.has_visible_slot = sm_template_data_has_visible_slot(browser_cfg_.template_data);
 		snap.auto_hide_remaining_ms = auto_hide_ms_ > 0.0 ? static_cast<int64_t>(auto_hide_ms_) : 0;
@@ -682,6 +1026,30 @@ public:
 		return true;
 	}
 
+	bool rename_source(const std::string &new_name)
+	{
+		size_t b = 0;
+		while (b < new_name.size() && std::isspace(static_cast<unsigned char>(new_name[b])))
+			++b;
+		size_t e = new_name.size();
+		while (e > b && std::isspace(static_cast<unsigned char>(new_name[e - 1])))
+			--e;
+		const std::string trimmed = new_name.substr(b, e - b);
+		if (trimmed.empty() || !owner_)
+			return false;
+		if (source_name() == trimmed)
+			return true;
+		const std::string final_name = build_unique_overlay_source_name(trimmed);
+		obs_source_set_name(owner_, final_name.c_str());
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			++revision_;
+		}
+		schedule_overlay_ui_refresh();
+		sm_websocket_emit_overlay_sources_changed(instance_uuid_, final_name, "renamed");
+		return true;
+	}
+
 private:
 	void load_from_obs_data(obs_data_t *settings)
 	{
@@ -699,6 +1067,7 @@ private:
 			browser_cfg_.local_file.clear();
 			browser_cfg_.audio_enabled = obs_data_get_bool(settings, "audio_enabled");
 			browser_cfg_.visible = obs_data_get_bool(settings, "visible");
+			is_global_ = obs_data_get_bool(settings, "is_global");
 			if (const char *td_json = obs_data_get_string(settings, "template_data_json");
 			    td_json && td_json[0]) {
 				sm_template_data_t parsed;
@@ -727,6 +1096,7 @@ private:
 			obs_data_set_string(s, "template_id", browser_cfg_.template_id.c_str());
 			obs_data_set_bool(s, "audio_enabled", browser_cfg_.audio_enabled);
 			obs_data_set_bool(s, "visible", browser_cfg_.visible);
+			obs_data_set_bool(s, "is_global", is_global_);
 			const std::string td_json = sm_template_data_to_json(browser_cfg_.template_data);
 			obs_data_set_string(s, "template_data_json", td_json.c_str());
 		}
@@ -800,9 +1170,53 @@ private:
 	double replay_3_ms_ = 0.0;
 	double auto_hide_ms_ = 0.0;
 	bool preview_active_ = false;
+	bool is_global_ = false;
+	bool suppressed_by_scene_ = false;
+	std::vector<std::string> excluded_scenes_;
 	std::string preview_file_path_;
 	std::string preview_event_payload_;
 };
+
+std::string build_unique_overlay_source_name(const std::string &requested)
+{
+	auto is_name_taken = [](const std::string &cand) -> bool {
+		if (obs_source_t *existing = obs_get_source_by_name(cand.c_str())) {
+			obs_source_release(existing);
+			return true;
+		}
+		// Private OBS sources (used by Global Overlays DSK) are excluded from obs_get_source_by_name
+		std::vector<obs_source_t *> refs;
+		{
+			std::lock_guard<std::mutex> lock(g_overlay_map_mutex);
+			refs.reserve(g_overlay_map.size());
+			for (const auto &kv : g_overlay_map) {
+				if (kv.second && kv.second->owner_source()) {
+					if (obs_source_t *r = obs_source_get_ref(kv.second->owner_source()))
+						refs.push_back(r);
+				}
+			}
+		}
+		bool found = false;
+		for (obs_source_t *r : refs) {
+			const char *nm = obs_source_get_name(r);
+			if (nm && cand == nm)
+				found = true;
+			obs_source_release(r);
+		}
+		return found;
+	};
+
+	const std::string base = requested.empty() ? std::string(SM_OVERLAY_DEFAULT_INSTANCE_NAME) : requested;
+	if (!is_name_taken(base))
+		return base;
+
+	for (int i = 2; i < 1000; ++i) {
+		const std::string cand = base + " (" + std::to_string(i) + ")";
+		if (!is_name_taken(cand))
+			return cand;
+	}
+	return base + "-" + sm_generate_uuid().substr(0, 6);
+}
 
 sm_overlay_lease_t acquire_overlay_lease(const std::string &uuid)
 {
@@ -935,6 +1349,136 @@ bool enum_scene_overlays_cb(obs_scene_t *, obs_sceneitem_t *item, void *opaque)
 	return true;
 }
 
+bool ensure_dsk_scene_ready()
+{
+	obs_scene_t *existing_scene = nullptr;
+	uint32_t existing_ch = SM_DSK_INVALID_CHANNEL;
+	{
+		std::lock_guard<std::mutex> lock(g_dsk_mutex);
+		existing_scene = g_dsk_scene;
+		existing_ch = g_dsk_channel;
+	}
+	if (existing_scene && existing_ch != SM_DSK_INVALID_CHANNEL)
+		return true;
+
+	uint32_t chosen_channel = SM_DSK_INVALID_CHANNEL;
+	for (uint32_t ch = static_cast<uint32_t>(MAX_CHANNELS); ch-- > SM_DSK_MIN_CHANNEL;) {
+		obs_source_t *cur = obs_get_output_source(ch);
+		if (!cur) {
+			chosen_channel = ch;
+			break;
+		}
+		obs_source_release(cur);
+	}
+	if (chosen_channel == SM_DSK_INVALID_CHANNEL) {
+		obs_log(LOG_WARNING, "No free OBS output channel available for StreamMedia Global Overlays DSK");
+		return false;
+	}
+
+	obs_scene_t *scene = obs_scene_create_private("__sm_global_dsk__");
+	if (!scene) {
+		obs_log(LOG_WARNING, "Failed to create private DSK scene for StreamMedia Global Overlays");
+		return false;
+	}
+
+	{
+		std::lock_guard<std::mutex> lock(g_dsk_mutex);
+		if (g_dsk_scene && g_dsk_channel != SM_DSK_INVALID_CHANNEL) {
+			obs_scene_release(scene);
+			return true;
+		}
+		g_dsk_scene = scene;
+		g_dsk_channel = chosen_channel;
+	}
+
+	obs_set_output_source(chosen_channel, obs_scene_get_source(scene));
+	obs_log(LOG_INFO, "StreamMedia Global Overlays DSK attached to output channel %u", chosen_channel);
+	return true;
+}
+
+std::string resolve_effective_program_scene_name()
+{
+	std::string cached;
+	{
+		std::lock_guard<std::mutex> lock(g_dsk_mutex);
+		cached = g_last_program_scene_name;
+	}
+	if (!cached.empty())
+		return cached;
+	if (obs_source_t *prog = obs_frontend_get_current_scene()) {
+		const char *nm = obs_source_get_name(prog);
+		const std::string res = nm ? std::string(nm) : std::string();
+		obs_source_release(prog);
+		return res;
+	}
+	return {};
+}
+
+std::string attach_global_overlay_record(const sm_global_overlay_record_t &rec)
+{
+	if (!ensure_dsk_scene_ready())
+		return {};
+
+	obs_scene_t *scene_ref = nullptr;
+	{
+		std::lock_guard<std::mutex> lock(g_dsk_mutex);
+		scene_ref = g_dsk_scene ? obs_scene_get_ref(g_dsk_scene) : nullptr;
+	}
+	if (!scene_ref)
+		return {};
+
+	const std::string final_uuid = rec.uuid.empty() ? sm_generate_uuid() : rec.uuid;
+	const std::string final_name = build_unique_overlay_source_name(rec.name);
+	const std::string td_json = sm_template_data_to_json(rec.template_data);
+
+	obs_data_t *settings = obs_data_create();
+	sm_ovl_defaults(settings);
+	obs_data_set_string(settings, "instance_uuid", final_uuid.c_str());
+	obs_data_set_string(settings, "template_id",
+			    rec.template_id.empty() ? SM_BUILTIN_NEWS_GC_TEMPLATE_ID : rec.template_id.c_str());
+	obs_data_set_bool(settings, "audio_enabled", rec.audio_enabled);
+	obs_data_set_bool(settings, "visible", rec.visible);
+	obs_data_set_bool(settings, "is_global", true);
+	obs_data_set_string(settings, "template_data_json", td_json.c_str());
+
+	obs_source_t *src = obs_source_create_private(SM_OVERLAY_SOURCE_ID, final_name.c_str(), settings);
+	obs_data_release(settings);
+	if (!src) {
+		obs_scene_release(scene_ref);
+		return {};
+	}
+
+	// Private OBS sources bypass obs_source_load(), so initialize audio mixers explicitly for tracks 1-6.
+	if (obs_source_get_audio_mixers(src) == 0)
+		obs_source_set_audio_mixers(src, 0x3Fu);
+
+	obs_sceneitem_t *item = obs_scene_add(scene_ref, src);
+	if (!item) {
+		obs_source_release(src);
+		obs_scene_release(scene_ref);
+		return {};
+	}
+
+	const std::string active_scene = resolve_effective_program_scene_name();
+	const bool excluded = sm_overlay_is_scene_excluded(rec.excluded_scenes, active_scene);
+
+	if (sm_overlay_lease_t lease = acquire_overlay_lease(final_uuid)) {
+		lease->set_excluded_scenes(rec.excluded_scenes);
+		lease->set_suppressed_by_scene(excluded);
+	}
+	obs_sceneitem_set_visible(item, !excluded);
+
+	obs_sceneitem_addref(item);
+	{
+		std::lock_guard<std::mutex> lock(g_dsk_mutex);
+		g_dsk_entries.push_back(sm_dsk_entry_t{final_uuid, item});
+	}
+
+	obs_source_release(src);
+	obs_scene_release(scene_ref);
+	return final_uuid;
+}
+
 #endif // SM_HAS_OBS && !SM_STANDALONE_TESTS
 
 } // namespace
@@ -993,7 +1537,9 @@ std::vector<sm_overlay_source_snapshot_t> sm_overlay_list_sources(bool current_s
 		std::lock_guard<std::mutex> lock(g_overlay_map_mutex);
 		uuids.reserve(g_overlay_map.size());
 		for (const auto &kv : g_overlay_map) {
-			if (!current_scene_only || scene_ctx.uuids.count(kv.first) > 0)
+			const bool is_glob = kv.second && kv.second->is_global();
+			const bool is_suppr = kv.second && kv.second->suppressed_by_scene();
+			if (!current_scene_only || scene_ctx.uuids.count(kv.first) > 0 || (is_glob && !is_suppr))
 				uuids.push_back(kv.first);
 		}
 	}
@@ -1001,7 +1547,7 @@ std::vector<sm_overlay_source_snapshot_t> sm_overlay_list_sources(bool current_s
 	for (const std::string &u : uuids) {
 		if (sm_overlay_lease_t lease = acquire_overlay_lease(u)) {
 			sm_overlay_source_snapshot_t snap = lease->get_snapshot();
-			if (current_scene_only)
+			if (current_scene_only && !snap.is_global)
 				snap.scene_name = editable_scene_name;
 			out.push_back(std::move(snap));
 		}
@@ -1053,6 +1599,281 @@ std::string sm_overlay_create_in_editable_scene(const std::string &display_name,
 	return {};
 #endif
 }
+
+std::string sm_overlay_create_global(const std::string &display_name, const std::string &template_id)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	sm_global_overlay_record_t rec;
+	rec.uuid = sm_generate_uuid();
+	rec.name = display_name;
+	rec.template_id = template_id.empty() ? std::string(SM_BUILTIN_NEWS_GC_TEMPLATE_ID) : template_id;
+	rec.audio_enabled = false;
+	rec.visible = true;
+	const std::string created_uuid = attach_global_overlay_record(rec);
+	if (created_uuid.empty())
+		return {};
+	sm_overlay_sync_global_z_order();
+	const sm_overlay_source_snapshot_t snap = sm_overlay_get_snapshot(created_uuid);
+	schedule_overlay_ui_refresh();
+	sm_websocket_emit_overlay_sources_changed(created_uuid, snap.source_name, "created");
+	return created_uuid;
+#else
+	(void)display_name;
+	(void)template_id;
+	return {};
+#endif
+}
+
+bool sm_overlay_delete_global(const std::string &uuid)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	if (uuid.empty())
+		return false;
+	obs_sceneitem_t *removed_item = nullptr;
+	bool became_empty = false;
+	{
+		std::lock_guard<std::mutex> lock(g_dsk_mutex);
+		for (auto it = g_dsk_entries.begin(); it != g_dsk_entries.end(); ++it) {
+			if (it->uuid == uuid) {
+				removed_item = it->item;
+				g_dsk_entries.erase(it);
+				break;
+			}
+		}
+		became_empty = g_dsk_entries.empty();
+	}
+	if (!removed_item)
+		return false;
+
+	obs_sceneitem_remove(removed_item);
+	obs_sceneitem_release(removed_item);
+	if (became_empty)
+		sm_overlay_global_shutdown();
+
+	schedule_overlay_ui_refresh();
+	sm_websocket_emit_overlay_sources_changed(uuid, "", "deleted");
+	return true;
+#else
+	(void)uuid;
+	return false;
+#endif
+}
+
+bool sm_overlay_update_excluded_scenes(const std::string &uuid, const std::vector<std::string> &excluded_scenes)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	if (uuid.empty())
+		return false;
+	std::string src_name;
+	bool suppressed = false;
+	if (sm_overlay_lease_t lease = acquire_overlay_lease(uuid)) {
+		if (!lease->is_global())
+			return false;
+		lease->set_excluded_scenes(excluded_scenes);
+		const std::string active_scene = resolve_effective_program_scene_name();
+		suppressed = sm_overlay_is_scene_excluded(excluded_scenes, active_scene);
+		lease->set_suppressed_by_scene(suppressed);
+		src_name = lease->source_name();
+	} else {
+		return false;
+	}
+
+	obs_sceneitem_t *item_ref = nullptr;
+	{
+		std::lock_guard<std::mutex> lock(g_dsk_mutex);
+		for (const auto &e : g_dsk_entries) {
+			if (e.uuid == uuid && e.item) {
+				obs_sceneitem_addref(e.item);
+				item_ref = e.item;
+				break;
+			}
+		}
+	}
+	if (item_ref) {
+		obs_sceneitem_set_visible(item_ref, !suppressed);
+		obs_sceneitem_release(item_ref);
+	}
+
+	schedule_overlay_ui_refresh();
+	sm_websocket_emit_overlay_sources_changed(uuid, src_name, "scene_rules");
+	return true;
+#else
+	(void)uuid;
+	(void)excluded_scenes;
+	return false;
+#endif
+}
+
+void sm_overlay_sync_global_z_order()
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	std::vector<sm_dsk_entry_t> snapshot;
+	{
+		std::lock_guard<std::mutex> lock(g_dsk_mutex);
+		if (g_dsk_entries.size() < 2)
+			return;
+		snapshot.reserve(g_dsk_entries.size());
+		for (const auto &e : g_dsk_entries) {
+			if (e.item) {
+				obs_sceneitem_addref(e.item);
+				snapshot.push_back(e);
+			}
+		}
+	}
+	if (snapshot.size() < 2) {
+		for (auto &e : snapshot)
+			obs_sceneitem_release(e.item);
+		return;
+	}
+
+	std::vector<std::string> uuids;
+	uuids.reserve(snapshot.size());
+	for (const auto &e : snapshot)
+		uuids.push_back(e.uuid);
+
+	const sm_global_config_t cfg = sm_global_config_get();
+	const std::vector<size_t> ordered_idx =
+		sm_overlay_dock_sort_indices(uuids, cfg.overlay_dock_order, cfg.overlay_dock_pinned);
+
+	// Higher OBS sceneitem order position renders LAST (on top): dock index 0 (top card) -> N - 1.
+	const size_t n = ordered_idx.size();
+	for (size_t pos_from_top = 0; pos_from_top < n; ++pos_from_top) {
+		obs_sceneitem_t *it = snapshot[ordered_idx[pos_from_top]].item;
+		const int obs_pos = static_cast<int>(n - 1 - pos_from_top);
+		obs_sceneitem_set_order_position(it, obs_pos);
+	}
+	for (auto &e : snapshot)
+		obs_sceneitem_release(e.item);
+#endif
+}
+
+void sm_overlay_on_program_scene_changed(const std::string &program_scene_name)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	std::string scene_name = program_scene_name;
+	if (scene_name.empty()) {
+		if (obs_source_t *prog = obs_frontend_get_current_scene()) {
+			const char *nm = obs_source_get_name(prog);
+			if (nm)
+				scene_name = nm;
+			obs_source_release(prog);
+		}
+	}
+
+	std::vector<sm_dsk_entry_t> entries;
+	{
+		std::lock_guard<std::mutex> lock(g_dsk_mutex);
+		g_last_program_scene_name = scene_name;
+		entries.reserve(g_dsk_entries.size());
+		for (const auto &e : g_dsk_entries) {
+			if (e.item) {
+				obs_sceneitem_addref(e.item);
+				entries.push_back(e);
+			}
+		}
+	}
+
+	bool any_changed = false;
+	for (auto &e : entries) {
+		if (sm_overlay_lease_t lease = acquire_overlay_lease(e.uuid)) {
+			const auto excl = lease->excluded_scenes_copy();
+			const bool suppressed = sm_overlay_is_scene_excluded(excl, scene_name);
+			if (lease->set_suppressed_by_scene(suppressed))
+				any_changed = true;
+			obs_sceneitem_set_visible(e.item, !suppressed);
+		}
+		obs_sceneitem_release(e.item);
+	}
+
+	if (any_changed) {
+		schedule_overlay_ui_refresh();
+		sm_websocket_emit_overlay_sources_changed("", "", "scene_rules");
+	}
+#else
+	(void)program_scene_name;
+#endif
+}
+
+void sm_overlay_global_shutdown()
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	std::vector<sm_dsk_entry_t> old_entries;
+	obs_scene_t *old_scene = nullptr;
+	uint32_t old_channel = SM_DSK_INVALID_CHANNEL;
+	{
+		std::lock_guard<std::mutex> lock(g_dsk_mutex);
+		old_entries.swap(g_dsk_entries);
+		old_scene = g_dsk_scene;
+		g_dsk_scene = nullptr;
+		old_channel = g_dsk_channel;
+		g_dsk_channel = SM_DSK_INVALID_CHANNEL;
+	}
+
+	for (auto &e : old_entries) {
+		if (e.item) {
+			obs_sceneitem_remove(e.item);
+			obs_sceneitem_release(e.item);
+		}
+	}
+	if (old_channel != SM_DSK_INVALID_CHANNEL) {
+		obs_source_t *cur = obs_get_output_source(old_channel);
+		const bool matches = (old_scene && cur == obs_scene_get_source(old_scene));
+		if (cur)
+			obs_source_release(cur);
+		if (matches || !old_scene)
+			obs_set_output_source(old_channel, nullptr);
+	}
+	if (old_scene)
+		obs_scene_release(old_scene);
+#endif
+}
+
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+void sm_overlay_global_save_callback(obs_data_t *save_data, bool saving, void *)
+{
+	if (!save_data)
+		return;
+	if (saving) {
+		std::vector<std::string> uuids;
+		{
+			std::lock_guard<std::mutex> lock(g_dsk_mutex);
+			uuids.reserve(g_dsk_entries.size());
+			for (const auto &e : g_dsk_entries)
+				uuids.push_back(e.uuid);
+		}
+		const sm_global_config_t cfg = sm_global_config_get();
+		const std::vector<size_t> ordered =
+			sm_overlay_dock_sort_indices(uuids, cfg.overlay_dock_order, cfg.overlay_dock_pinned);
+
+		std::vector<sm_global_overlay_record_t> records;
+		records.reserve(ordered.size());
+		for (size_t idx : ordered) {
+			if (sm_overlay_lease_t lease = acquire_overlay_lease(uuids[idx]))
+				records.push_back(lease->to_global_record());
+		}
+		const std::string json = sm_global_overlays_serialize_json(records);
+		obs_data_set_string(save_data, "stream_media_global_overlays", json.c_str());
+		return;
+	}
+
+	sm_overlay_global_shutdown();
+	const char *raw_json = obs_data_get_string(save_data, "stream_media_global_overlays");
+	if (!raw_json || raw_json[0] == '\0') {
+		schedule_overlay_ui_refresh();
+		return;
+	}
+	std::vector<sm_global_overlay_record_t> records;
+	if (!sm_global_overlays_deserialize_json(raw_json, &records) || records.empty()) {
+		schedule_overlay_ui_refresh();
+		return;
+	}
+	for (const auto &rec : records)
+		attach_global_overlay_record(rec);
+	sm_overlay_sync_global_z_order();
+	sm_overlay_on_program_scene_changed("");
+	schedule_overlay_ui_refresh();
+}
+#endif
 
 sm_overlay_source_snapshot_t sm_overlay_get_snapshot(const std::string &uuid)
 {
@@ -1285,6 +2106,91 @@ bool sm_overlay_clear_preview(const std::string &uuid)
 	return false;
 }
 
+bool sm_overlay_rename_source(const std::string &uuid, const std::string &new_name)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	if (sm_overlay_lease_t lease = acquire_overlay_lease(uuid))
+		return lease->rename_source(new_name);
+#else
+	(void)uuid;
+	(void)new_name;
+#endif
+	return false;
+}
+
+bool sm_overlay_remove_from_editable_scene(const std::string &uuid)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	if (uuid.empty())
+		return false;
+	obs_source_t *scene_src = get_editable_scene_source_ovl();
+	if (!scene_src)
+		return false;
+	obs_scene_t *scene = obs_scene_from_source(scene_src);
+	if (!scene) {
+		obs_source_release(scene_src);
+		return false;
+	}
+	struct rm_ctx_t {
+		std::string target_uuid;
+		std::vector<obs_sceneitem_t *> items;
+	} ctx{uuid, {}};
+	obs_scene_enum_items(
+		scene,
+		[](obs_scene_t *, obs_sceneitem_t *item, void *opaque) -> bool {
+			auto *c = static_cast<rm_ctx_t *>(opaque);
+			obs_source_t *src = item ? obs_sceneitem_get_source(item) : nullptr;
+			const char *id = src ? obs_source_get_id(src) : nullptr;
+			if (id && std::strcmp(id, SM_OVERLAY_SOURCE_ID) == 0) {
+				obs_data_t *s = obs_source_get_settings(src);
+				if (s) {
+					const char *u = obs_data_get_string(s, "instance_uuid");
+					if (u && c->target_uuid == u) {
+						obs_sceneitem_addref(item);
+						c->items.push_back(item);
+					}
+					obs_data_release(s);
+				}
+			}
+			return true;
+		},
+		&ctx);
+	obs_source_release(scene_src);
+	for (obs_sceneitem_t *it : ctx.items) {
+		obs_sceneitem_remove(it);
+		obs_sceneitem_release(it);
+	}
+	if (!ctx.items.empty()) {
+		schedule_overlay_ui_refresh();
+		sm_websocket_emit_overlay_sources_changed(uuid, "", "removed");
+		return true;
+	}
+#else
+	(void)uuid;
+#endif
+	return false;
+}
+
+int sm_overlay_clear_all(bool current_scene_only)
+{
+	int cleared = 0;
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	const auto sources = sm_overlay_list_sources(current_scene_only);
+	for (const auto &s : sources) {
+		bool did = false;
+		if (s.preview_active)
+			did = sm_overlay_clear_preview(s.uuid) || did;
+		if (s.visible && s.has_visible_slot)
+			did = sm_overlay_clear(s.uuid) || did;
+		if (did)
+			++cleared;
+	}
+#else
+	(void)current_scene_only;
+#endif
+	return cleared;
+}
+
 void sm_overlay_cleanup_all_previews()
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
@@ -1391,6 +2297,122 @@ void sm_overlay_remove_preview_file(const std::string &path_utf8)
 	std::filesystem::remove(sm_path_from_utf8(path_utf8), ec);
 }
 
+bool sm_overlay_is_scene_excluded(const std::vector<std::string> &excluded_scenes, const std::string &scene_name)
+{
+	if (scene_name.empty())
+		return false;
+	for (const auto &s : excluded_scenes) {
+		if (s == scene_name)
+			return true;
+	}
+	return false;
+}
+
+std::string sm_global_overlays_serialize_json(const std::vector<sm_global_overlay_record_t> &records)
+{
+	std::ostringstream oss;
+	oss << "{\"version\":1,\"overlays\":[";
+	for (size_t i = 0; i < records.size(); ++i) {
+		const auto &r = records[i];
+		if (i > 0)
+			oss << ',';
+		oss << "{"
+		    << "\"uuid\":\"" << sm_template_json_escape(r.uuid) << "\","
+		    << "\"name\":\"" << sm_template_json_escape(r.name) << "\","
+		    << "\"template_id\":\"" << sm_template_json_escape(r.template_id) << "\","
+		    << "\"audio_enabled\":" << (r.audio_enabled ? "true" : "false") << ","
+		    << "\"visible\":" << (r.visible ? "true" : "false") << ","
+		    << "\"template_data\":" << sm_template_data_to_json(r.template_data) << ","
+		    << "\"excluded_scenes\":[";
+		for (size_t j = 0; j < r.excluded_scenes.size(); ++j) {
+			if (j > 0)
+				oss << ',';
+			oss << '"' << sm_template_json_escape(r.excluded_scenes[j]) << '"';
+		}
+		oss << "]}";
+	}
+	oss << "]}";
+	return oss.str();
+}
+
+bool sm_global_overlays_deserialize_json(const std::string &json,
+					 std::vector<sm_global_overlay_record_t> *out_records)
+{
+	if (!out_records)
+		return false;
+	out_records->clear();
+	size_t pos = 0;
+	ovl_skip_ws(json, pos);
+	if (pos >= json.size() || json[pos] != '{')
+		return false;
+	++pos;
+
+	std::vector<sm_global_overlay_record_t> parsed;
+	bool saw_overlays = false;
+	ovl_skip_ws(json, pos);
+	if (pos < json.size() && json[pos] == '}') {
+		++pos;
+		return true;
+	}
+
+	while (pos < json.size()) {
+		std::string key;
+		if (!ovl_parse_json_string(json, pos, &key))
+			return false;
+		ovl_skip_ws(json, pos);
+		if (pos >= json.size() || json[pos] != ':')
+			return false;
+		++pos;
+		ovl_skip_ws(json, pos);
+
+		if (key == "overlays") {
+			saw_overlays = true;
+			if (pos >= json.size() || json[pos] != '[')
+				return false;
+			++pos;
+			ovl_skip_ws(json, pos);
+			if (pos < json.size() && json[pos] == ']') {
+				++pos;
+			} else {
+				while (pos < json.size()) {
+					sm_global_overlay_record_t rec;
+					if (!ovl_parse_global_record(json, pos, &rec))
+						return false;
+					parsed.push_back(std::move(rec));
+					ovl_skip_ws(json, pos);
+					if (pos < json.size() && json[pos] == ',') {
+						++pos;
+						continue;
+					}
+					if (pos < json.size() && json[pos] == ']') {
+						++pos;
+						break;
+					}
+					return false;
+				}
+			}
+		} else {
+			if (!ovl_skip_json_value(json, pos))
+				return false;
+		}
+
+		ovl_skip_ws(json, pos);
+		if (pos < json.size() && json[pos] == ',') {
+			++pos;
+			continue;
+		}
+		if (pos < json.size() && json[pos] == '}') {
+			++pos;
+			if (!saw_overlays)
+				return false;
+			*out_records = std::move(parsed);
+			return true;
+		}
+		return false;
+	}
+	return false;
+}
+
 std::string sm_overlay_snapshot_to_json(const sm_overlay_source_snapshot_t &snap,
 					const std::vector<sm_overlay_template_def_t> &registry)
 {
@@ -1407,6 +2429,15 @@ std::string sm_overlay_snapshot_to_json(const sm_overlay_source_snapshot_t &snap
 	    << "\"visible\":" << (snap.visible ? "true" : "false") << ","
 	    << "\"hasVisibleSlot\":" << (snap.has_visible_slot ? "true" : "false") << ","
 	    << "\"previewActive\":" << (snap.preview_active ? "true" : "false") << ","
+	    << "\"isGlobal\":" << (snap.is_global ? "true" : "false") << ","
+	    << "\"suppressedByScene\":" << (snap.suppressed_by_scene ? "true" : "false") << ","
+	    << "\"excludedScenes\":[";
+	for (size_t i = 0; i < snap.excluded_scenes.size(); ++i) {
+		if (i > 0)
+			oss << ',';
+		oss << '"' << sm_template_json_escape(snap.excluded_scenes[i]) << '"';
+	}
+	oss << "],"
 	    << "\"overlayMode\":\"" << sm_overlay_mode_to_string(snap.overlay_mode) << "\","
 	    << "\"templateId\":\"" << sm_template_json_escape(snap.template_id) << "\","
 	    << "\"isLocalFile\":" << (snap.is_local_file ? "true" : "false") << ","

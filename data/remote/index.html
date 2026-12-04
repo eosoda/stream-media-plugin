@@ -180,6 +180,7 @@
   }
   .tally-badge.pgm { background: var(--pgm); color: #fff; }
   .tally-badge.prv { background: var(--prv); color: #fff; }
+  .tally-badge.global { background: var(--accent, #2563eb); color: #fff; }
   .tally-badge.amber { background: var(--amber); color: #111; }
 
   .seek-row {
@@ -2065,7 +2066,7 @@
     if (!els.overlaysList) return;
     els.overlaysList.innerHTML = "";
     if (!overlaySourcesCache.length) {
-      els.overlaysList.innerHTML = '<div class="empty-state">Nenhuma fonte <strong>StreamMedia Overlay</strong> encontrada nesta cena/coleção do OBS.</div>';
+      els.overlaysList.innerHTML = '<div class="empty-state">Nenhum overlay encontrado (Overlay Global ou fonte <strong>StreamMedia Overlay</strong>).</div>';
       return;
     }
     overlaySourcesCache.forEach((src) => {
@@ -2075,12 +2076,37 @@
       const head = document.createElement("div");
       head.className = "ovl-card-head";
       const badge = document.createElement("span");
-      badge.className = "tally-badge" + (src.inProgram ? " pgm" : (src.inPreview ? " prv" : ""));
-      badge.textContent = src.inProgram ? "PGM" : (src.inPreview ? "PRV" : "OFF");
+      const isLive = Boolean(src.inProgram || (src.visible && src.hasVisibleSlot));
+      if (src.inProgram) {
+        badge.className = "tally-badge pgm";
+        badge.textContent = "PGM";
+      } else if (src.inPreview) {
+        badge.className = "tally-badge prv";
+        badge.textContent = "PRV";
+      } else if (src.isGlobal && !src.suppressedByScene) {
+        badge.className = "tally-badge global";
+        badge.textContent = "GLOBAL";
+      } else {
+        badge.className = "tally-badge";
+        badge.textContent = "OFF";
+      }
+      head.appendChild(badge);
+      if (src.isGlobal && (isLive || src.inPreview)) {
+        const gBadge = document.createElement("span");
+        gBadge.className = "tally-badge global";
+        gBadge.textContent = "GLOBAL";
+        head.appendChild(gBadge);
+      }
+      if (src.isGlobal && src.suppressedByScene) {
+        const spBadge = document.createElement("span");
+        spBadge.className = "tally-badge amber";
+        spBadge.textContent = "PAUSADO";
+        spBadge.title = "Oculto automaticamente na cena atual por regra de exclusão.";
+        head.appendChild(spBadge);
+      }
       const title = document.createElement("div");
       title.className = "ovl-card-title";
       title.textContent = src.sourceName || "StreamMedia Overlay";
-      head.appendChild(badge);
       head.appendChild(title);
 
       if (src.previewActive) {

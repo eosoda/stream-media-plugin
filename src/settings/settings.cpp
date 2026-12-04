@@ -2001,6 +2001,42 @@ bool extract_json_array_for_key(const std::string &json, const std::string &key,
 	return true;
 }
 
+std::vector<std::string> parse_string_array_json(const std::string &arr_json)
+{
+	std::vector<std::string> out;
+	size_t pos = 0;
+	skip_ws(arr_json, pos);
+	if (pos >= arr_json.size() || arr_json[pos] != '[')
+		return out;
+	++pos;
+	while (pos < arr_json.size()) {
+		skip_ws(arr_json, pos);
+		if (pos >= arr_json.size() || arr_json[pos] == ']')
+			break;
+		if (arr_json[pos] == ',') {
+			++pos;
+			continue;
+		}
+		std::string s;
+		if (!parse_json_string_at(arr_json, pos, &s))
+			break;
+		if (!s.empty() && std::find(out.begin(), out.end(), s) == out.end())
+			out.push_back(std::move(s));
+	}
+	return out;
+}
+
+void write_string_array_json(std::ostringstream &oss, const std::vector<std::string> &items)
+{
+	oss << "[";
+	for (size_t i = 0; i < items.size(); ++i) {
+		if (i > 0)
+			oss << ",";
+		oss << "\"" << json_escape(items[i]) << "\"";
+	}
+	oss << "]";
+}
+
 std::vector<sm_dock_tab_t> parse_dock_tabs_json(const std::string &arr_json)
 {
 	std::vector<sm_dock_tab_t> out;
@@ -2178,7 +2214,14 @@ std::string sm_global_config_serialize_json(const sm_global_config_t &config)
 		    << "\"block_sequential\":" << (tpl.block_sequential ? "true" : "false") << ","
 		    << "\"items\":" << sm_playlist_serialize_json(tpl.items) << "}";
 	}
-	oss << "],\n  \"overlay_templates\": " << sm_template_defs_to_json_array(config.overlay_templates) << "\n}\n";
+	oss << "],\n  \"overlay_templates\": " << sm_template_defs_to_json_array(config.overlay_templates) << ",\n"
+	    << "  \"overlay_dock_order\": ";
+	write_string_array_json(oss, config.overlay_dock_order);
+	oss << ",\n  \"overlay_dock_pinned\": ";
+	write_string_array_json(oss, config.overlay_dock_pinned);
+	oss << ",\n  \"overlay_dock_collapsed\": ";
+	write_string_array_json(oss, config.overlay_dock_collapsed);
+	oss << "\n}\n";
 	return oss.str();
 }
 
@@ -2280,6 +2323,18 @@ bool sm_global_config_deserialize_json(const std::string &json, sm_global_config
 
 	parsed.overlay_auto_link_on_create = parse_json_bool(top, "overlay_auto_link_on_create", false);
 
+	std::string ov_order_arr;
+	if (extract_json_array_for_key(json, "overlay_dock_order", &ov_order_arr))
+		parsed.overlay_dock_order = parse_string_array_json(ov_order_arr);
+
+	std::string ov_pinned_arr;
+	if (extract_json_array_for_key(json, "overlay_dock_pinned", &ov_pinned_arr))
+		parsed.overlay_dock_pinned = parse_string_array_json(ov_pinned_arr);
+
+	std::string ov_collapsed_arr;
+	if (extract_json_array_for_key(json, "overlay_dock_collapsed", &ov_collapsed_arr))
+		parsed.overlay_dock_collapsed = parse_string_array_json(ov_collapsed_arr);
+
 	*out_config = parsed;
 	return true;
 }
@@ -2333,6 +2388,100 @@ bool sm_dock_tabs_reorder(std::vector<sm_dock_tab_t> *tabs, const std::string &d
 	const size_t dest_idx = static_cast<size_t>(std::distance(tabs->begin(), targ_it));
 	tabs->insert(targ_it, std::move(moved));
 	return dest_idx != drag_idx;
+}
+
+bool sm_overlay_dock_contains_uuid(const std::vector<std::string> &list, const std::string &uuid)
+{
+	if (uuid.empty())
+		return false;
+	return std::find(list.begin(), list.end(), uuid) != list.end();
+}
+
+bool sm_overlay_dock_toggle_uuid(std::vector<std::string> *list, const std::string &uuid)
+{
+	if (!list || uuid.empty())
+		return false;
+	auto it = std::find(list->begin(), list->end(), uuid);
+	if (it != list->end()) {
+		list->erase(it);
+		return false;
+	}
+	list->push_back(uuid);
+	return true;
+}
+
+std::vector<size_t> sm_overlay_dock_sort_indices(const std::vector<std::string> &uuids,
+						 const std::vector<std::string> &order,
+						 const std::vector<std::string> &pinned)
+{
+	std::vector<size_t> indices(uuids.size());
+	for (size_t i = 0; i < uuids.size(); ++i)
+		indices[i] = i;
+
+	auto rank_in_order = [&](const std::string &u) -> size_t {
+		auto it = std::find(order.begin(), order.end(), u);
+		return (it != order.end()) ? static_cast<size_t>(std::distance(order.begin(), it)) : order.size();
+	};
+
+	std::stable_sort(indices.begin(), indices.end(), [&](size_t a, size_t b) {
+		const bool pin_a = sm_overlay_dock_contains_uuid(pinned, uuids[a]);
+		const bool pin_b = sm_overlay_dock_contains_uuid(pinned, uuids[b]);
+		if (pin_a != pin_b)
+			return pin_a;
+		const size_t ra = rank_in_order(uuids[a]);
+		const size_t rb = rank_in_order(uuids[b]);
+		if (ra != rb)
+			return ra < rb;
+		return a < b;
+	});
+	return indices;
+}
+
+bool sm_overlay_dock_move_order(std::vector<std::string> *order, const std::vector<std::string> &visible_ordered_uuids,
+				const std::vector<std::string> &pinned, const std::string &uuid, int delta)
+{
+	if (!order || uuid.empty() || delta == 0 || visible_ordered_uuids.size() < 2)
+		return false;
+	const bool is_pinned = sm_overlay_dock_contains_uuid(pinned, uuid);
+	std::vector<std::string> group;
+	group.reserve(visible_ordered_uuids.size());
+	for (const std::string &u : visible_ordered_uuids) {
+		if (!u.empty() && sm_overlay_dock_contains_uuid(pinned, u) == is_pinned)
+			group.push_back(u);
+	}
+	auto it = std::find(group.begin(), group.end(), uuid);
+	if (it == group.end())
+		return false;
+	const size_t cur = static_cast<size_t>(std::distance(group.begin(), it));
+	if (delta < 0) {
+		if (cur == 0)
+			return false;
+		std::swap(group[cur], group[cur - 1]);
+	} else {
+		if (cur + 1 >= group.size())
+			return false;
+		std::swap(group[cur], group[cur + 1]);
+	}
+
+	std::vector<std::string> merged;
+	merged.reserve(visible_ordered_uuids.size() + order->size());
+	size_t group_cursor = 0;
+	for (const std::string &u : visible_ordered_uuids) {
+		if (u.empty())
+			continue;
+		if (sm_overlay_dock_contains_uuid(pinned, u) == is_pinned) {
+			if (group_cursor < group.size())
+				merged.push_back(group[group_cursor++]);
+		} else {
+			merged.push_back(u);
+		}
+	}
+	for (const std::string &u : *order) {
+		if (!u.empty() && std::find(merged.begin(), merged.end(), u) == merged.end())
+			merged.push_back(u);
+	}
+	*order = std::move(merged);
+	return true;
 }
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)

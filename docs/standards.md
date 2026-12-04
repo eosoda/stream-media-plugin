@@ -40,8 +40,11 @@ Este guia consolida as convenções obrigatórias, armadilhas conhecidas do OBS 
 ## 3. Regras de UI Qt6 no OBS Studio
 
 1. **Compatibilidade com o tema `Yami` (QSS global do OBS)**:
-   - O tema padrão do OBS aplica `padding` horizontal (`12–16px`) e `min-width` em `QPushButton`. Botões compactos (`26–30px`) sem override de estilo perdem o conteúdo por clipping.
-   - **Padrão obrigatório**: usar ícones vetoriais gerados por `make_dock_icon()` (`QPainter` em `QPixmap` HiDPI `2x`) e definir `padding: 0px; min-width: 0px;` em botões de ícone (ou `padding: 0px 6px; min-width: 0px;` em botões de texto compacto como `PGM` e `→ Program`).
+   - O tema padrão do OBS aplica `padding` horizontal (`12–16px`), `margin` e `min-width` globais em `QPushButton`. Botões compactos sem override de estilo ficam grandes demais ou cortam texto quando esmagados em um `QHBoxLayout`.
+   - **Padrão obrigatório**:
+     - Botões de ícone: usar `make_dock_icon()` (`QPainter` em `QPixmap` HiDPI) + `make_compact_icon_btn_style()` (`padding: 0px; margin: 0px; min-width: 0px; min-height: 0px;`).
+     - Botões de texto compacto (`22–28 px`): usar `configure_compact_text_btn()` / `fit_text_button_width()` + `make_compact_text_btn_style()` (sempre com `margin: 0px;` explícito e largura mínima calculada via `QFontMetrics`), evitando QSS inline apenas com `min-width: 0px;`.
+     - Barras dinâmicas de chips em docks estreitas: usar `sm_flow_layout_t` (definido em `src/ui/theme.{h,cpp}`) com quebra automática de linha.
 2. **Escape de `&` em `QGroupBox` e botões**:
    - O Qt interpreta `&` simples como mnemônico de teclado. Em `data/locale/*.ini`, usar `&&` em títulos de `QGroupBox` (ex.: `DropMode="Drag && Drop settings"`).
 3. **Sem `Q_OBJECT` em headers**:
@@ -71,6 +74,6 @@ Antes de finalizar uma alteração ou abrir PR, verificar todos os itens abaixo:
 - [ ] `sm_register_source()` mantém `OBS_SOURCE_AUDIO | OBS_SOURCE_DO_NOT_DUPLICATE` e **não** inclui `OBS_SOURCE_COMPOSITE`.
 - [ ] Alterações de cena/UI respeitam Modo Estúdio (`obs_frontend_get_current_preview_scene()` vs transição explícita ao Program).
 - [ ] Adicionar/configurar um vídeo não interrompe um vídeo em reprodução.
-- [ ] Novos botões/labels têm chaves em `data/locale/pt-BR.ini` e `data/locale/en-US.ini`, e botões compactos usam `make_dock_icon()` + `min-width: 0px`.
+- [ ] Novos botões/labels têm chaves em `data/locale/pt-BR.ini` e `data/locale/en-US.ini`, e botões compactos usam `make_dock_icon()` + `margin: 0px;` (ou `configure_compact_text_btn()` para texto).
 - [ ] Toda nova lógica de negócio possui cobertura nas suítes em `tests/`.
 - [ ] `.\build-windows.ps1 -Mode all -Configuration RelWithDebInfo` concluiu com código `0`, **6/6** testes aprovados no CTest, zero avisos na DLL e instalador `.exe` gerado.

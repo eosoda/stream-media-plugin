@@ -26,7 +26,9 @@ Standalone OBS Studio 31+ C++20/Qt6 plugin implementing a composite video player
 6. **Build & test discipline**:
    The `windows-x64` OBS target compiles with MSVC `/WX` (warnings as errors). Guard all OBS/Qt calls with `#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)` (and `SM_HAS_QT` / `SM_HAS_FRONTEND`) so all 6 standalone CTest targets build without OBS or Qt headers.
 7. **Qt / OBS `Yami` Dock UI**:
-   Keep Qt classes inside `.cpp` files (no `Q_OBJECT` in headers). Render compact icon buttons with `make_dock_icon()` (`QPainter` vector `QIcon`) and explicit `padding: 0px; min-width: 0px;` to prevent `Yami` stylesheet clipping. Escape literal `&` as `&&` in `QGroupBox` locale strings.
+   Keep Qt classes inside `.cpp` files (no `Q_OBJECT` in headers). Render compact icon buttons with `make_dock_icon()` (`QPainter` vector `QIcon`) and explicit `padding: 0px; margin: 0px; min-width: 0px;` to prevent `Yami` stylesheet clipping. For compact **text** buttons inside `QHBoxLayout`, always use `configure_compact_text_btn()` / `fit_text_button_width()` (`margin: 0px;` + `QFontMetrics` `setMinimumWidth`) and `sm_flow_layout_t` for wrapping chip bars. Escape literal `&` as `&&` in `QGroupBox` locale strings.
+8. **Local-only CI/release policy (GitHub Actions free-tier quota)**:
+   Keep commit `b91ab31`'s decision: do **not** create or restore GitHub Actions workflows, CodeQL, or Dependabot in this private repository (`eosoda/stream-media-plugin`). Perform all builds, tests, and GitHub Release uploads locally (`build-windows.ps1` + `gh release create`). If a temporary workflow is ever explicitly requested: use manual `workflow_dispatch` only (never simultaneous `push` on `main` + tag), set `retention-days: 3` (max `7`) on every `upload-artifact` (never the 90-day default), avoid heavy caches, and avoid Windows (`2x`) / macOS (`10x`) runners.
 
 ## Verification Command
 
@@ -47,5 +49,5 @@ Read only the document matching your current branch of work:
 - **Checking naming, OBS/libobs gotchas, Qt6/Yami UI rules, `/WX` portability, or review checklist** → read [`docs/standards.md`](docs/standards.md)
 - **Changing WebSocket 5.x commands/events, Browser Layer JS events, OBS Hotkeys, or JSON schemas** → read [`docs/api-and-integrations.md`](docs/api-and-integrations.md)
 - **Creating, cloning, or validating Overlay Templates (GC / Lower Thirds) and `sm-template-manifest` schemas** → read [`docs/overlay-templates.md`](docs/overlay-templates.md)
-- **Editing CMake presets, `build-windows.ps1`, Inno Setup installer, upgrade detection, Authenticode signing, or GitHub Actions CI** → read [`docs/build-packaging-and-ci.md`](docs/build-packaging-and-ci.md)
-- **Reviewing release history and shipped features (v1.0.0 → v1.6.0)** → read [`docs/changelog.md`](docs/changelog.md)
+- **Editing CMake presets, `build-windows.ps1`, Inno Setup installer, upgrade detection, Authenticode signing, or local release policy** → read [`docs/build-packaging-and-ci.md`](docs/build-packaging-and-ci.md)
+- **Reviewing release history and shipped features (v1.0.0 → v1.7.1)** → read [`docs/changelog.md`](docs/changelog.md)

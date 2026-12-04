@@ -4,6 +4,27 @@ Registro consolidado de todas as entregas e correções realizadas no projeto `s
 
 ---
 
+## [1.7.1] — Template Studio Canvas-First, Overlays Globais (DSK), Dock `SM Overlays` & Prevenção Global de Cortes (`Yami`)
+
+- **Template Studio Canvas-First (`data/studio/index.html`)**:
+  - Redesign estilo Figma/Linear focado no palco `1920 × 1080`: Topbar em 1 linha (`44 px`), painéis laterais recolhíveis e redimensionáveis (`Tab` para Modo Foco 100% Canvas), Inspetor em 3 abas (`Design | Animação | Dados`) com grade de **Âncora 9 pontos** e barras de *Stagger*, e Simulador em gaveta recolhível (`36 px` mini-barra padrão com chips de visibilidade rápida).
+  - **Edição direta no Canvas & Pan/Zoom livres**: `Ctrl+Scroll`, `Espaço + Arrastar` / botão do meio, HUD flutuante na base, botão `+ Inserir`, seleção de slots e elementos internos, drag/resize a 60 FPS sem recarregar `srcdoc`, snap slot-com-slot, **duplo clique para edição inline de texto**, barra flutuante contextual, menu de clique direito e atalhos (`Setas`, `Ctrl+D`, `Del`, `Esc`).
+- **Overlays Globais / DSK sem Fontes em Cenas (`src/overlay/overlay-source.{h,cpp}`, `src/plugin-main.cpp`)**:
+  - Modo padrão **Global (Todas as cenas)** ao criar novo overlay (`sm_overlay_create_global`): renderizado via cena privada (`__sm_global_dsk__`) em canal de saída livre (`63..7`), mantendo as cenas e o Mixer do OBS limpos e suportando múltiplas camadas simultâneas com áudio opcional e Z-order sincronizado à Dock.
+  - Salvo automaticamente **por Coleção de Cenas** (`obs_frontend_add_save_callback`), com regra opcional de **Cenas excluídas (ocultar automaticamente)** em *Edit Overlay* e badges `GLOBAL` / `PAUSADO` na Dock e no Painel Web Remoto (`data/remote/index.html`), mantendo 100% de compatibilidade com WebSocket 5.x e Template Studio Live Preview.
+- **Dock `SM Overlays` (`src/ui/overlay-dock-widget.{h,cpp}`, `src/overlay/overlay-source.{h,cpp}`)**:
+  - Organização para múltiplos overlays independentes: cards recolhíveis (`overlay_dock_collapsed`), fixação de favoritos no topo (`overlay_dock_pinned`), ordem personalizada (`overlay_dock_order`), busca instantânea, filtros **`Todos | Global | Cena | No Ar (N)`** e banner de emergência **`Ocultar Todos`**.
+  - Fluxo rápido de operação e edição: botão **`+`** por slot (via `sm_open_template_entry_editor_dialog`), menu de contexto nos chips (*Exibir/Ocultar*, *Editar*, *Duplicar*, *Remover*), menu **`⋯`** no card (*Renomear*, *Fixar*, *Subir/Descer*, *Recarregar HTML*, *Abrir no Studio*, *Remover da cena*) e diálogo guiado **`+ Novo Overlay`** com lista de templates e nome curto sugerido.
+  - Layout responsivo com `sm_flow_layout_t` (`src/ui/theme.{h,cpp}`) para chips de entradas e widgets ao vivo de placar/cronômetro.
+- **Nomenclatura Compacta & Idiomas (`pt-BR.ini` / `en-US.ini`)**:
+  - Abas das docks definidas como **`SM Overlays`** (`SM_OVERLAY_DOCK_TITLE`) e **`SM Media`** (`SM_DOCK_TITLE`), e novas instâncias de overlay nomeadas como **`SM Overlay`** (`SM_OVERLAY_DEFAULT_INSTANCE_NAME`), mantendo todos os IDs internos do OBS preservados.
+  - Chave ausente `OverlayTemplateLabel` adicionada com 100% de paridade (`Check-LocaleParity.ps1`).
+- **Prevenção Global de Cortes de Texto (`Yami`)**:
+  - Novos helpers `make_compact_text_btn_style`, `fit_text_button_width` e `configure_compact_text_btn` em `src/ui/theme.{h,cpp}` (com `margin: 0px;` explícito + largura mínima calculada via `QFontMetrics`) aplicados nas duas Docks, `Edit Overlay`, Gerenciador de Templates, Editar Pares, Editor de Vídeo, Edição em Lote, Perfil da Fonte e Configurações Globais.
+  - Corrigido warning `-Werror=unused-but-set-variable` em `prev_scale` (`src/video/video-engine.cpp`) para compilações standalone.
+
+---
+
 ## [1.7.0] — Áudio Broadcast (LUFS Híbrido + Fade-Out), Template Studio v2 (Broadcast Pro) & Overlays Interativos
 
 - **Áudio Broadcast Configurável (Global + Por Vídeo)**:

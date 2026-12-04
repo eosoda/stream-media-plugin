@@ -51,8 +51,10 @@ private:
 	bool has_tpl_def_ = false;
 	sm_template_data_t data_;
 
-	// Linking toolbar
+	// Linking & CSV toolbar
 	QWidget *links_bar_ = nullptr;
+	QWidget *links_row_ = nullptr;
+	QWidget *csv_row_ = nullptr;
 	QPushButton *link_by_order_btn_ = nullptr;
 	QPushButton *edit_pairs_btn_ = nullptr;
 	QPushButton *clear_links_btn_ = nullptr;
@@ -94,6 +96,15 @@ private:
 	};
 	std::vector<option_ui_t> option_uis_;
 };
+
+// Opens the reusable dialog to add or edit a single entry within a template slot.
+bool sm_open_template_entry_editor_dialog(const sm_overlay_template_def_t &tpl_def,
+					  const std::string &slot_key,
+					  const sm_template_entry_t &initial_entry,
+					  const sm_template_data_t &all_data,
+					  sm_template_entry_t *out_entry,
+					  std::vector<std::pair<std::string, std::string>> *out_links = nullptr,
+					  QWidget *parent = nullptr);
 
 // Opens the offline-first StreamMedia Template Studio web app in the user's default browser.
 // Optionally pre-loads an existing templateId (?template=...) or opens the New Preset picker (?mode=new).

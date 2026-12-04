@@ -1115,7 +1115,9 @@ void sm_video_engine_t::tick(float seconds)
 void sm_video_engine_t::apply_settings(const sm_video_settings_t &settings)
 {
 	std::string prev_file;
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	sm_scale_mode_t prev_scale = sm_scale_mode_t::SM_SCALE_FIT;
+#endif
 	bool file_changed = false;
 	sm_video_validation_t validation{true, ""};
 	state_change_dispatch_t sc;
@@ -1124,7 +1126,9 @@ void sm_video_engine_t::apply_settings(const sm_video_settings_t &settings)
 	{
 		std::lock_guard<std::recursive_mutex> lock(mutex_);
 		prev_file = settings_.file_path;
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 		prev_scale = settings_.scale_mode;
+#endif
 		file_changed = (settings.file_path != prev_file);
 		settings_ = settings;
 		settings_.volume_percent = sm_clamp_volume_percent(settings_.volume_percent);

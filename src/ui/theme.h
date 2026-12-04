@@ -16,6 +16,9 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QColor>
 #include <QIcon>
 #include <QLabel>
+#include <QLayout>
+#include <QList>
+#include <QRect>
 #include <QScrollArea>
 #include <QSlider>
 #include <QString>
@@ -24,8 +27,10 @@ class QButtonGroup;
 class QComboBox;
 class QEvent;
 class QHBoxLayout;
+class QLayoutItem;
 class QMouseEvent;
 class QPaintEvent;
+class QPushButton;
 class QWheelEvent;
 class QWidget;
 #endif
@@ -168,6 +173,10 @@ QString make_dialog_seg_btn_style(const sm_theme_tokens_t &th);
 QString make_dialog_primary_btn_style(const sm_theme_tokens_t &th);
 QString make_compact_icon_btn_style(const sm_theme_tokens_t &th);
 QString make_pill_btn_style(const sm_theme_tokens_t &th, int font_px = 10, int h_pad = 8);
+QString make_compact_text_btn_style(const sm_theme_tokens_t &th, int font_px = 11, int h_pad = 10, bool primary = false);
+void fit_text_button_width(QPushButton *btn, int font_px = 11, bool bold = false, int h_pad = 10, int extra_px = 8);
+void configure_compact_text_btn(QPushButton *btn, const sm_theme_tokens_t &th, int height_px = 26, int font_px = 11,
+				int h_pad = 10, bool primary = false);
 
 QString format_ms(int64_t ms);
 QString format_ms_precise(int64_t ms);
@@ -247,6 +256,33 @@ private:
 	int64_t trim_out_ms_ = 0;
 	int64_t cue_remaining_ms_ = 0;
 	bool precise_tooltip_ = false;
+};
+
+class sm_flow_layout_t : public QLayout {
+public:
+	explicit sm_flow_layout_t(QWidget *parent, int margin = 0, int h_spacing = 4, int v_spacing = 4);
+	explicit sm_flow_layout_t(int margin = 0, int h_spacing = 4, int v_spacing = 4);
+	~sm_flow_layout_t() override;
+
+	void addItem(QLayoutItem *item) override;
+	int horizontalSpacing() const;
+	int verticalSpacing() const;
+	Qt::Orientations expandingDirections() const override;
+	bool hasHeightForWidth() const override;
+	int heightForWidth(int width) const override;
+	int count() const override;
+	QLayoutItem *itemAt(int index) const override;
+	QSize minimumSize() const override;
+	void setGeometry(const QRect &rect) override;
+	QSize sizeHint() const override;
+	QLayoutItem *takeAt(int index) override;
+
+private:
+	int do_layout(const QRect &rect, bool test_only) const;
+
+	QList<QLayoutItem *> items_;
+	int h_space_ = 4;
+	int v_space_ = 4;
 };
 
 #endif // SM_HAS_OBS && SM_HAS_QT && !SM_STANDALONE_TESTS

@@ -1319,16 +1319,16 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	const QColor icon_fg(sm_qs(th.icon_primary));
 	const QColor icon_muted(sm_qs(th.icon_muted));
 
-	const QString compact_icon_btn_style = "QPushButton { padding: 0px; min-width: 0px; min-height: 0px; }";
+	const QString compact_icon_btn_style = "QPushButton { padding: 0px; margin: 0px; min-width: 0px; min-height: 0px; }";
 	const QString icon_pill_btn_style =
-		QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
+		QString("QPushButton { padding: 0px; margin: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
 			"border: 1px solid %1; background-color: %2; }"
 			"QPushButton:hover { background-color: %3; border-color: %4; }"
 			"QPushButton:disabled { background-color: transparent; border-color: %1; }")
 			.arg(sm_qs(th.border_subtle), sm_qs(th.surface_pill), sm_qs(th.surface_pill_hover),
 			     sm_qs(th.border_hover));
 	const QString primary_play_btn_style =
-		QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
+		QString("QPushButton { padding: 0px; margin: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
 			"border: 1px solid %1; background-color: %2; }"
 			"QPushButton:hover { background-color: %3; }"
 			"QPushButton:disabled { background-color: %4; border-color: %5; }")
@@ -1338,7 +1338,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	if (add_tab_btn_) {
 		const bool show_pill = sm_global_config_get().dock_tabs.empty();
 		add_tab_btn_->setStyleSheet(
-			QString("QPushButton { padding: 0px %1px; min-width: 0px; min-height: 0px; "
+			QString("QPushButton { padding: 0px %1px; margin: 0px; min-width: 0px; min-height: 0px; "
 				"font-size: %2px; font-weight: 700; border-radius: 5px; "
 				"border: 1px solid %3; background-color: %4; color: %5; }"
 				"QPushButton:hover { background-color: %6; border-color: %7; }")
@@ -1346,12 +1346,14 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 				.arg(show_pill ? 12 : 16)
 				.arg(sm_qs(th.border), sm_qs(th.surface_pill), sm_qs(th.text_primary),
 				     sm_qs(th.accent_bg), sm_qs(th.accent)));
+		if (show_pill)
+			fit_text_button_width(add_tab_btn_, 12, true, 10, 6);
 	}
 	for (QPushButton *sb : {tab_scroll_left_btn_, tab_scroll_right_btn_}) {
 		if (!sb)
 			continue;
 		sb->setStyleSheet(
-			QString("QPushButton { padding: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
+			QString("QPushButton { padding: 0px; margin: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; "
 				"font-size: 15px; font-weight: 700; border: 1px solid %1; "
 				"background-color: %2; color: %3; }"
 				"QPushButton:hover:enabled { background-color: %4; border-color: %5; }"
@@ -1395,19 +1397,21 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	if (muted_badge_btn_) {
 		muted_badge_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-				"color: %3; font-size: 10px; font-weight: 700; padding: 1px 6px; min-width: 0px; min-height: 0px; }"
+				"color: %3; font-size: 10px; font-weight: 700; padding: 1px 6px; margin: 0px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %4; color: #ffffff; }")
 				.arg(sm_qs(th.danger_bg), sm_qs(th.danger_border), sm_qs(th.danger_text),
 				     sm_qs(th.pgm)));
+		fit_text_button_width(muted_badge_btn_, 10, true, 6, 4);
 	}
 	if (send_program_btn_) {
 		send_program_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; color: %2; font-weight: 700; "
-				"font-size: 11px; padding: 2px 8px; min-width: 0px; min-height: 0px; border-radius: 4px; }"
+				"font-size: 11px; padding: 2px 8px; margin: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; }"
 				"QPushButton:hover { background-color: %3; }"
 				"QPushButton:disabled { background-color: %4; color: %5; border: 1px solid %6; }")
 				.arg(sm_qs(th.pgm), sm_qs(th.text_on_accent), sm_qs(th.pgm_hover),
 				     sm_qs(th.surface_pill), sm_qs(th.text_dim), sm_qs(th.border_subtle)));
+		fit_text_button_width(send_program_btn_, 11, true, 8, 6);
 	}
 
 	if (time_label_) {
@@ -1438,7 +1442,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 
 	if (overlay_vis_btn_) {
 		overlay_vis_btn_->setStyleSheet(
-			QString("QPushButton { font-size: 10px; font-weight: 700; padding: 0px 6px; min-width: 0px; min-height: 0px; "
+			QString("QPushButton { font-size: 10px; font-weight: 700; padding: 0px 6px; margin: 0px; min-width: 0px; min-height: 0px; "
 				"border-top-left-radius: 4px; border-bottom-left-radius: 4px; "
 				"border-top-right-radius: 0px; border-bottom-right-radius: 0px; "
 				"border: 1px solid %1; margin-right: 0px; "
@@ -1446,6 +1450,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 				"QPushButton:checked { background-color: %4; border-color: %5; color: %6; }")
 				.arg(sm_qs(th.border), sm_qs(th.surface_pill), sm_qs(th.text_secondary),
 				     sm_qs(th.accent_bg), sm_qs(th.accent), sm_qs(th.text_primary)));
+		fit_text_button_width(overlay_vis_btn_, 10, true, 6, 4);
 	}
 	if (overlay_menu_btn_) {
 		overlay_menu_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Down, QColor(sm_qs(th.text_secondary)), 10));
@@ -1577,18 +1582,20 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	if (batch_edit_btn_) {
 		batch_edit_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-				"color: %3; font-size: 10px; font-weight: 600; padding: 0px 8px; min-width: 0px; min-height: 0px; }"
+				"color: %3; font-size: 10px; font-weight: 600; padding: 0px 8px; margin: 0px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %4; }")
 				.arg(sm_qs(th.accent_bg), sm_qs(th.accent_border), sm_qs(th.text_on_accent),
 				     sm_qs(th.accent_hover)));
+		fit_text_button_width(batch_edit_btn_, 10, true, 8, 4);
 	}
 	if (batch_del_btn_) {
 		batch_del_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-				"color: %3; font-size: 10px; font-weight: 600; padding: 0px 8px; min-width: 0px; min-height: 0px; }"
+				"color: %3; font-size: 10px; font-weight: 600; padding: 0px 8px; margin: 0px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %4; color: #ffffff; }")
 				.arg(sm_qs(th.danger_bg), sm_qs(th.danger_border), sm_qs(th.danger_text),
 				     sm_qs(th.pgm)));
+		fit_text_button_width(batch_del_btn_, 10, true, 8, 4);
 	}
 	if (batch_clr_btn_) {
 		batch_clr_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Close, QColor(sm_qs(th.accent_text)), 14));
@@ -1615,10 +1622,11 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	if (toast_undo_btn_) {
 		toast_undo_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-				"color: %3; font-size: 10px; font-weight: 700; padding: 0px 8px; min-width: 0px; min-height: 0px; }"
+				"color: %3; font-size: 10px; font-weight: 700; padding: 0px 8px; margin: 0px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { background-color: %4; }")
 				.arg(sm_qs(th.accent_bg), sm_qs(th.accent_border), sm_qs(th.text_on_accent),
 				     sm_qs(th.accent_hover)));
+		fit_text_button_width(toast_undo_btn_, 10, true, 8, 4);
 	}
 	if (toast_close_btn_) {
 		toast_close_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Close, icon_muted, 12));
@@ -1635,9 +1643,10 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 	if (watch_badge_btn_) {
 		watch_badge_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-				"color: %3; font-size: 10px; font-weight: 700; padding: 0px 7px; min-width: 0px; min-height: 0px; }"
+				"color: %3; font-size: 10px; font-weight: 700; padding: 0px 7px; margin: 0px; min-width: 0px; min-height: 0px; }"
 				"QPushButton:hover { opacity: 0.9; }")
 				.arg(sm_qs(th.teal_bg), sm_qs(th.teal_border), sm_qs(th.teal_text)));
+		fit_text_button_width(watch_badge_btn_, 10, true, 7, 4);
 	}
 }
 
@@ -2308,9 +2317,7 @@ void sm_drop_dock_widget_t::refresh_scene_playlist()
 
 		auto *close_tab_btn =
 			new QPushButton(QString::fromUtf8(obs_module_text("DockTabCloseBtn")), disc_card);
-		close_tab_btn->setFixedHeight(26);
-		close_tab_btn->setFocusPolicy(Qt::NoFocus);
-		close_tab_btn->setStyleSheet("QPushButton { padding: 4px 12px; min-width: 0px; min-height: 0px; border-radius: 4px; }");
+		configure_compact_text_btn(close_tab_btn, th, 26, 11, 12, false);
 		QObject::connect(close_tab_btn, &QPushButton::clicked, [this]() { close_pinned_tab(active_tab_id_); });
 		disc_layout->addWidget(close_tab_btn);
 
@@ -2357,9 +2364,7 @@ void sm_drop_dock_widget_t::refresh_scene_playlist()
 
 		auto *create_add_btn =
 			new QPushButton(QString::fromUtf8(obs_module_text("DockBtnCreateAndAddVideos")), cta_card);
-		create_add_btn->setFixedHeight(28);
-		create_add_btn->setFocusPolicy(Qt::NoFocus);
-		create_add_btn->setStyleSheet("QPushButton { padding: 4px 12px; min-width: 0px; min-height: 0px; border-radius: 4px; }");
+		configure_compact_text_btn(create_add_btn, th, 28, 11, 12, false);
 		QObject::connect(create_add_btn, &QPushButton::clicked, [this]() { prompt_and_add_videos(); });
 		cta_layout->addWidget(create_add_btn);
 
@@ -4201,9 +4206,10 @@ void sm_drop_dock_widget_t::confirm_and_remove_block_by_id(const std::string &bl
 				&dlg);
 	with_items_btn->setStyleSheet(
 		QString("QPushButton { background-color: %1; color: %2; font-weight: 700; "
-			"padding: 4px 12px; min-width: 0px; min-height: 0px; border-radius: 4px; }"
+			"padding: 4px 12px; margin: 0px; min-width: 0px; min-height: 0px; border-radius: 4px; }"
 			"QPushButton:hover { background-color: %3; }")
 			.arg(sm_qs(th.pgm), sm_qs(th.text_on_accent), sm_qs(th.pgm_hover)));
+	fit_text_button_width(with_items_btn, 11, true, 12, 8);
 	auto *cancel_btn = new QPushButton(QString::fromUtf8(obs_module_text("ItemCancelBtn")), &dlg);
 	cancel_btn->setDefault(true);
 
@@ -4997,7 +5003,7 @@ void sm_drop_dock_widget_t::sync_tab_bar_and_mode_visibility()
 			add_tab_btn_->setText("+");
 		}
 		add_tab_btn_->setStyleSheet(
-			QString("QPushButton { padding: 0px %1px; min-width: 0px; min-height: 0px; "
+			QString("QPushButton { padding: 0px %1px; margin: 0px; min-width: 0px; min-height: 0px; "
 				"font-size: %2px; font-weight: 700; border-radius: 5px; "
 				"border: 1px solid %3; background-color: %4; color: %5; }"
 				"QPushButton:hover { background-color: %6; border-color: %7; }")
@@ -5005,6 +5011,8 @@ void sm_drop_dock_widget_t::sync_tab_bar_and_mode_visibility()
 				.arg(show_pill ? 12 : 16)
 				.arg(sm_qs(th.border), sm_qs(th.surface_pill), sm_qs(th.text_primary),
 				     sm_qs(th.accent_bg), sm_qs(th.accent)));
+		if (show_pill)
+			fit_text_button_width(add_tab_btn_, 12, true, 10, 6);
 	}
 
 	std::string tab_key = std::to_string(static_cast<int>(cfg.dock_mode)) + "|" + active_tab_id_ + "|" +
@@ -5034,11 +5042,11 @@ void sm_drop_dock_widget_t::sync_tab_bar_and_mode_visibility()
 		if (active) {
 			return QString("QPushButton { background-color: %1; border: 1px solid %2; "
 				       "border-radius: 5px; color: %3; font-size: 12px; font-weight: 700; "
-				       "padding: 0px 12px; min-width: 0px; min-height: 0px; }")
+				       "padding: 0px 12px; margin: 0px; min-width: 0px; min-height: 0px; }")
 				.arg(sm_qs(th.accent_bg), sm_qs(th.accent), sm_qs(th.text_primary));
 		}
 		return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 5px; "
-			       "color: %3; font-size: 12px; font-weight: 600; padding: 0px 12px; min-width: 0px; min-height: 0px; }"
+			       "color: %3; font-size: 12px; font-weight: 600; padding: 0px 12px; margin: 0px; min-width: 0px; min-height: 0px; }"
 			       "QPushButton:hover { background-color: %4; border-color: %5; }")
 			.arg(sm_qs(th.surface_pill), sm_qs(th.border_subtle), sm_qs(th.text_secondary),
 			     sm_qs(th.surface_pill_hover), sm_qs(th.border_hover));
@@ -5053,6 +5061,7 @@ void sm_drop_dock_widget_t::sync_tab_bar_and_mode_visibility()
 		auto_btn->setFocusPolicy(Qt::NoFocus);
 		auto_btn->setCursor(Qt::PointingHandCursor);
 		auto_btn->setStyleSheet(make_auto_tab_style(auto_is_active));
+		fit_text_button_width(auto_btn, 12, auto_is_active, 12, 8);
 		QObject::connect(auto_btn, &QPushButton::clicked, [this]() { select_dock_tab(""); });
 		tab_strip_layout_->addWidget(auto_btn);
 		auto_tab_btn_ = auto_btn;

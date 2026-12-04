@@ -389,7 +389,7 @@ void sm_drop_handler_t::initialize_ui()
 	const bool preview_active = is_preview_hook_installed();
 	if (!impl_->dock) {
 		impl_->dock = new sm_drop_dock_widget_t(preview_active, main_win);
-		if (obs_frontend_add_dock_by_id(SM_DOCK_ID, SM_SOURCE_DISPLAY_NAME, impl_->dock)) {
+		if (obs_frontend_add_dock_by_id(SM_DOCK_ID, SM_DOCK_TITLE, impl_->dock)) {
 			impl_->dock_registered = true;
 		} else {
 			blog(LOG_WARNING, "[StreamMedia] Could not register StreamMedia dock");

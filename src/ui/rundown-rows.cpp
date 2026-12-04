@@ -74,82 +74,6 @@ QPixmap make_card_thumb_pixmap(const QImage &src)
 	return pm;
 }
 
-class sm_flow_layout_t : public QLayout {
-public:
-	explicit sm_flow_layout_t(QWidget *parent = nullptr, int margin = 0, int h_spacing = 4, int v_spacing = 4)
-		: QLayout(parent), h_space_(h_spacing), v_space_(v_spacing)
-	{
-		setContentsMargins(margin, margin, margin, margin);
-	}
-	~sm_flow_layout_t() override
-	{
-		while (QLayoutItem *item = takeAt(0))
-			delete item;
-	}
-	void addItem(QLayoutItem *item) override { items_.push_back(item); }
-	Qt::Orientations expandingDirections() const override { return {}; }
-	bool hasHeightForWidth() const override { return true; }
-	int heightForWidth(int width) const override { return do_layout(QRect(0, 0, width, 0), true); }
-	int count() const override { return static_cast<int>(items_.size()); }
-	QLayoutItem *itemAt(int index) const override
-	{
-		return (index >= 0 && index < static_cast<int>(items_.size())) ? items_[static_cast<size_t>(index)]
-									       : nullptr;
-	}
-	QSize minimumSize() const override
-	{
-		QSize size;
-		for (const QLayoutItem *it : items_)
-			size = size.expandedTo(it->minimumSize());
-		const QMargins m = contentsMargins();
-		return size + QSize(m.left() + m.right(), m.top() + m.bottom());
-	}
-	void setGeometry(const QRect &rect) override
-	{
-		QLayout::setGeometry(rect);
-		do_layout(rect, false);
-	}
-	QSize sizeHint() const override { return minimumSize(); }
-	QLayoutItem *takeAt(int index) override
-	{
-		if (index < 0 || index >= static_cast<int>(items_.size()))
-			return nullptr;
-		QLayoutItem *it = items_[static_cast<size_t>(index)];
-		items_.erase(items_.begin() + index);
-		return it;
-	}
-
-private:
-	int do_layout(const QRect &rect, bool test_only) const
-	{
-		int left = 0, top = 0, right = 0, bottom = 0;
-		getContentsMargins(&left, &top, &right, &bottom);
-		const QRect eff = rect.adjusted(+left, +top, -right, -bottom);
-		int x = eff.x();
-		int y = eff.y();
-		int line_h = 0;
-		for (QLayoutItem *it : items_) {
-			const QSize sh = it->sizeHint();
-			int next_x = x + sh.width() + h_space_;
-			if (next_x - h_space_ > eff.right() && line_h > 0) {
-				x = eff.x();
-				y += line_h + v_space_;
-				next_x = x + sh.width() + h_space_;
-				line_h = 0;
-			}
-			if (!test_only)
-				it->setGeometry(QRect(QPoint(x, y), sh));
-			x = next_x;
-			line_h = std::max(line_h, sh.height());
-		}
-		return y + line_h - rect.y() + bottom;
-	}
-
-	std::vector<QLayoutItem *> items_;
-	int h_space_ = 4;
-	int v_space_ = 4;
-};
-
 } // namespace
 
 // ============================================================================
@@ -1168,19 +1092,19 @@ void sm_playlist_row_widget_t::rebuild_overlay_controls(const sm_playlist_item_t
 
 	const QString style_idle =
 		QString("QPushButton { background-color: %1; border: 1px solid %2; color: %3; border-radius: 4px; "
-			"padding: 2px 8px; min-width: 0px; min-height: 0px; font-size: 11px; font-weight: 500; }"
+			"padding: 2px 8px; margin: 0px; min-width: 0px; min-height: 0px; font-size: 11px; font-weight: 500; }"
 			"QPushButton:hover { background-color: %4; border-color: %5; }")
 			.arg(sm_qs(th.surface_pill), sm_qs(th.border), sm_qs(th.text_primary),
 			     sm_qs(th.prv_soft_bg), sm_qs(th.accent));
 	const QString style_armed =
 		QString("QPushButton { background-color: %1; border: 1px solid %2; color: %3; border-radius: 4px; "
-			"padding: 2px 8px; min-width: 0px; min-height: 0px; font-size: 11px; font-weight: 700; }"
+			"padding: 2px 8px; margin: 0px; min-width: 0px; min-height: 0px; font-size: 11px; font-weight: 700; }"
 			"QPushButton:hover { border-color: %4; }")
 			.arg(sm_qs(th.prv_soft_bg), sm_qs(th.prv_border), sm_qs(th.prv_soft_text),
 			     sm_qs(th.accent));
 	const QString style_live =
 		QString("QPushButton { background-color: %1; border: 1px solid %2; color: #ffffff; border-radius: 4px; "
-			"padding: 2px 8px; min-width: 0px; min-height: 0px; font-size: 11px; font-weight: 700; }"
+			"padding: 2px 8px; margin: 0px; min-width: 0px; min-height: 0px; font-size: 11px; font-weight: 700; }"
 			"QPushButton:hover { background-color: %3; }")
 			.arg(sm_qs(th.accent), sm_qs(th.accent), sm_qs(th.accent_hover));
 
@@ -1234,6 +1158,8 @@ void sm_playlist_row_widget_t::rebuild_overlay_controls(const sm_playlist_item_t
 			ebtn->setFocusPolicy(Qt::NoFocus);
 			ebtn->setCursor(Qt::PointingHandCursor);
 			ebtn->setStyleSheet(is_live_on ? style_live : (is_selected ? style_armed : style_idle));
+			fit_text_button_width(ebtn, 11, is_live_on || is_selected, 8, 6);
+			ebtn->setMinimumWidth(std::min(ebtn->minimumWidth(), 220));
 			const QString full_lbl = QString::fromUtf8(sm_template_format_entry_label(sdef, entry).c_str());
 			ebtn->setToolTip(overlay_is_active_item_
 						 ? (is_live_on ? QString::fromUtf8(obs_module_text("DockGcBtnActiveTooltip"))
@@ -1262,9 +1188,10 @@ void sm_playlist_row_widget_t::update_secondary_icons()
 	if (pgm_btn_) {
 		pgm_btn_->setStyleSheet(
 			QString("QPushButton { background-color: %1; color: #ffffff; font-weight: 700; "
-				"font-size: 10px; padding: 0px 10px; min-width: 0px; min-height: 0px; border: none; border-radius: 4px; }"
+				"font-size: 10px; padding: 0px 10px; margin: 0px; min-width: 0px; min-height: 0px; border: none; border-radius: 4px; }"
 				"QPushButton:hover { background-color: %2; }")
 				.arg(sm_qs(th.pgm), sm_qs(th.pgm_hover)));
+		fit_text_button_width(pgm_btn_, 10, true, 10, 4);
 	}
 	if (cue_btn_) {
 		cue_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Eye, eye_col, 14));

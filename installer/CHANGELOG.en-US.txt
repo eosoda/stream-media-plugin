@@ -2,6 +2,34 @@
   StreamMedia Engine — Version History (Changelog)
 ====================================================================
 
+[v1.7.1] — Canvas-First Template Studio, Global Overlays (DSK) & SM Overlays Dock
+--------------------------------------------------------------------
+* Redesigned Canvas-First Template Studio (Focus on 1920x1080 Stage):
+  - Single-row Topbar, collapsible/resizable sidebars (Tab Focus Mode),
+    3-tab Inspector (Design | Animation | Data) with 9-point anchor grid,
+    and collapsible Simulator mini-bar at the bottom by default.
+  - 60 FPS direct Canvas editing: click slots or inner elements, double-click
+    inline text editing, contextual quickbar, right-click menu, "+ Insert"
+    popover, free Pan & Zoom, and slot-to-slot alignment snap guides.
+* Global Overlays without Scene Sources (DSK):
+  - New default "Global (All scenes)" scope in "+ New": renders multiple
+    simultaneous overlays across all scenes and transitions without
+    adding sources to every scene or cluttering OBS Sources/Mixer.
+  - Automatically saved per OBS Scene Collection, with Dock-synced
+    Z-order, optional audio, and "Excluded scenes" auto-hide rules.
+* "SM Overlays" Dock & Multi-Overlay Organization:
+  - Quick All | Global | Scene | On Air (N) filters, instant search across
+    sources, templates and entries, Collapse/Expand All, and panic "Hide All".
+  - Collapsible cards, pin favorites to top (★), saved custom ordering,
+    card ⋯ menu, direct "+" entry button per slot, and chip right-click
+    actions (Show/Hide, Edit, Duplicate, Remove).
+  - Guided "+ New Overlay" dialog with template list & smart name suggestion.
+* Compact Naming & Global OBS Yami Anti-Clipping Fixes:
+  - Shorter dock tab titles ("SM Overlays" and "SM Media") and default new
+    overlay instance name ("SM Overlay").
+  - Fixed missing OverlayTemplateLabel locale key, 2-row links/CSV toolbar
+    in Edit Overlay, Templates/Studio shortcuts, and QFontMetrics button sizing.
+
 [v1.7.0] — Broadcast Audio (LUFS + Fade-Out), Template Studio v2 & Dock Tabs
 --------------------------------------------------------------------
 * Configurable Broadcast Audio (Global + Per-Item):

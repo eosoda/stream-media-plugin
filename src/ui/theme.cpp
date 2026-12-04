@@ -25,6 +25,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QDesktopServices>
 #include <QDialog>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QPainter>
@@ -624,7 +625,7 @@ QString make_slim_slider_style(const QString &accent_color, const sm_theme_token
 QString make_dialog_seg_btn_style(const sm_theme_tokens_t &th)
 {
 	return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-		       "color: %3; font-size: 11px; font-weight: 600; padding: 3px 8px; min-width: 0px; min-height: 0px; }"
+		       "color: %3; font-size: 11px; font-weight: 600; padding: 3px 8px; margin: 0px; min-width: 0px; min-height: 0px; }"
 		       "QPushButton:hover { background-color: %4; }"
 		       "QPushButton:checked { background-color: %5; border: 1px solid %6; color: %7; }")
 		.arg(sm_qs(th.surface_pill), sm_qs(th.border_subtle), sm_qs(th.text_secondary),
@@ -635,7 +636,7 @@ QString make_dialog_seg_btn_style(const sm_theme_tokens_t &th)
 QString make_dialog_primary_btn_style(const sm_theme_tokens_t &th)
 {
 	return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-		       "color: %3; font-weight: 700; padding: 4px 16px; min-width: 0px; min-height: 0px; }"
+		       "color: %3; font-weight: 700; padding: 4px 16px; margin: 0px; min-width: 0px; min-height: 0px; }"
 		       "QPushButton:hover { background-color: %4; }"
 		       "QPushButton:disabled { background-color: %5; border-color: %6; color: %7; }")
 		.arg(sm_qs(th.is_dark ? "rgba(43, 108, 176, 0.55)" : "#2563eb"), sm_qs(th.accent_border),
@@ -646,7 +647,7 @@ QString make_dialog_primary_btn_style(const sm_theme_tokens_t &th)
 QString make_compact_icon_btn_style(const sm_theme_tokens_t &th)
 {
 	return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-		       "color: %3; padding: 0px; min-width: 0px; min-height: 0px; }"
+		       "color: %3; padding: 0px; margin: 0px; min-width: 0px; min-height: 0px; }"
 		       "QPushButton:hover { background-color: %4; border-color: %5; color: %6; }"
 		       "QPushButton:checked { background-color: %7; border-color: %8; color: %6; }"
 		       "QPushButton:disabled { opacity: 0.4; }")
@@ -658,7 +659,7 @@ QString make_compact_icon_btn_style(const sm_theme_tokens_t &th)
 QString make_pill_btn_style(const sm_theme_tokens_t &th, int font_px, int h_pad)
 {
 	return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-		       "color: %3; font-size: %4px; font-weight: 600; padding: 0px %5px; "
+		       "color: %3; font-size: %4px; font-weight: 600; padding: 0px %5px; margin: 0px; "
 		       "min-width: 0px; min-height: 0px; }"
 		       "QPushButton:hover { background-color: %6; border-color: %7; color: %8; }"
 		       "QPushButton:checked { background-color: %9; border-color: %10; color: %11; }")
@@ -666,7 +667,70 @@ QString make_pill_btn_style(const sm_theme_tokens_t &th, int font_px, int h_pad)
 		.arg(font_px)
 		.arg(h_pad)
 		.arg(sm_qs(th.surface_pill_hover), sm_qs(th.accent), sm_qs(th.text_primary), sm_qs(th.accent_bg),
-		     sm_qs(th.accent), sm_qs(th.accent_text));
+		     sm_qs(th.accent), sm_qs(th.is_dark ? th.text_on_accent : th.accent_text));
+}
+
+QString make_compact_text_btn_style(const sm_theme_tokens_t &th, int font_px, int h_pad, bool primary)
+{
+	if (primary) {
+		return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
+			       "color: #ffffff; font-size: %3px; font-weight: 700; padding: 0px %4px; margin: 0px; "
+			       "min-width: 0px; min-height: 0px; }"
+			       "QPushButton:hover { background-color: %5; border-color: %5; }"
+			       "QPushButton:disabled { background-color: %6; border-color: %7; color: %8; }")
+			.arg(sm_qs(th.accent), sm_qs(th.accent))
+			.arg(font_px)
+			.arg(h_pad)
+			.arg(sm_qs(th.accent_hover), sm_qs(th.surface_pill), sm_qs(th.border_subtle),
+			     sm_qs(th.text_dim));
+	}
+	return QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
+		       "color: %3; font-size: %4px; font-weight: 600; padding: 0px %5px; margin: 0px; "
+		       "min-width: 0px; min-height: 0px; }"
+		       "QPushButton:hover { background-color: %6; border-color: %7; color: %8; }"
+		       "QPushButton:checked { background-color: %9; border-color: %10; color: %11; }"
+		       "QPushButton:disabled { background-color: transparent; border-color: %12; color: %13; }")
+		.arg(sm_qs(th.surface_pill), sm_qs(th.border), sm_qs(th.text_primary))
+		.arg(font_px)
+		.arg(h_pad)
+		.arg(sm_qs(th.surface_pill_hover), sm_qs(th.accent), sm_qs(th.text_primary), sm_qs(th.accent_bg),
+		     sm_qs(th.accent), sm_qs(th.is_dark ? th.text_on_accent : th.accent_text),
+		     sm_qs(th.border_subtle), sm_qs(th.text_dim));
+}
+
+void fit_text_button_width(QPushButton *btn, int font_px, bool bold, int h_pad, int extra_px)
+{
+	if (!btn)
+		return;
+	QFont f = btn->font();
+	if (font_px > 0)
+		f.setPixelSize(font_px);
+	if (bold)
+		f.setBold(true);
+	const QFontMetrics fm(f);
+	const int text_w = btn->text().isEmpty() ? 0 : fm.horizontalAdvance(btn->text());
+	int icon_w = 0;
+	if (!btn->icon().isNull()) {
+		icon_w = btn->iconSize().width() + (btn->text().isEmpty() ? 0 : 6);
+	}
+	const int min_w = text_w + icon_w + (h_pad * 2) + extra_px;
+	btn->setMinimumWidth(std::max(min_w, 24));
+	const QSizePolicy sp = btn->sizePolicy();
+	if (sp.horizontalPolicy() != QSizePolicy::MinimumExpanding && sp.horizontalPolicy() != QSizePolicy::Expanding)
+		btn->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+}
+
+void configure_compact_text_btn(QPushButton *btn, const sm_theme_tokens_t &th, int height_px, int font_px, int h_pad,
+				bool primary)
+{
+	if (!btn)
+		return;
+	if (height_px > 0)
+		btn->setFixedHeight(height_px);
+	btn->setFocusPolicy(Qt::NoFocus);
+	btn->setCursor(Qt::PointingHandCursor);
+	btn->setStyleSheet(make_compact_text_btn_style(th, font_px, h_pad, primary));
+	fit_text_button_width(btn, font_px, true, h_pad, 8);
 }
 
 void populate_color_tag_combo(QComboBox *combo, bool is_dark)
@@ -1248,6 +1312,134 @@ void sm_click_slider_t::leaveEvent(QEvent *event)
 {
 	QToolTip::hideText();
 	QSlider::leaveEvent(event);
+}
+
+sm_flow_layout_t::sm_flow_layout_t(QWidget *parent, int margin, int h_spacing, int v_spacing)
+	: QLayout(parent), h_space_(h_spacing), v_space_(v_spacing)
+{
+	setContentsMargins(margin, margin, margin, margin);
+}
+
+sm_flow_layout_t::sm_flow_layout_t(int margin, int h_spacing, int v_spacing)
+	: h_space_(h_spacing), v_space_(v_spacing)
+{
+	setContentsMargins(margin, margin, margin, margin);
+}
+
+sm_flow_layout_t::~sm_flow_layout_t()
+{
+	QLayoutItem *item = nullptr;
+	while ((item = takeAt(0)) != nullptr)
+		delete item;
+}
+
+void sm_flow_layout_t::addItem(QLayoutItem *item)
+{
+	items_.append(item);
+}
+
+int sm_flow_layout_t::horizontalSpacing() const
+{
+	return h_space_;
+}
+
+int sm_flow_layout_t::verticalSpacing() const
+{
+	return v_space_;
+}
+
+Qt::Orientations sm_flow_layout_t::expandingDirections() const
+{
+	return {};
+}
+
+bool sm_flow_layout_t::hasHeightForWidth() const
+{
+	return true;
+}
+
+int sm_flow_layout_t::heightForWidth(int width) const
+{
+	return do_layout(QRect(0, 0, width, 0), true);
+}
+
+int sm_flow_layout_t::count() const
+{
+	return static_cast<int>(items_.size());
+}
+
+QLayoutItem *sm_flow_layout_t::itemAt(int index) const
+{
+	return (index >= 0 && index < items_.size()) ? items_.value(index) : nullptr;
+}
+
+QLayoutItem *sm_flow_layout_t::takeAt(int index)
+{
+	if (index >= 0 && index < items_.size())
+		return items_.takeAt(index);
+	return nullptr;
+}
+
+QSize sm_flow_layout_t::minimumSize() const
+{
+	QSize size;
+	for (const QLayoutItem *item : items_) {
+		if (item)
+			size = size.expandedTo(item->minimumSize());
+	}
+	const QMargins m = contentsMargins();
+	size += QSize(m.left() + m.right(), m.top() + m.bottom());
+	return size;
+}
+
+QSize sm_flow_layout_t::sizeHint() const
+{
+	return minimumSize();
+}
+
+void sm_flow_layout_t::setGeometry(const QRect &rect)
+{
+	QLayout::setGeometry(rect);
+	do_layout(rect, false);
+}
+
+int sm_flow_layout_t::do_layout(const QRect &rect, bool test_only) const
+{
+	int left = 0, top = 0, right = 0, bottom = 0;
+	getContentsMargins(&left, &top, &right, &bottom);
+	const QRect effective_rect = rect.adjusted(+left, +top, -right, -bottom);
+	int x = effective_rect.x();
+	int y = effective_rect.y();
+	int line_height = 0;
+	const int max_w = std::max(1, effective_rect.width());
+
+	for (QLayoutItem *item : items_) {
+		if (!item)
+			continue;
+		const QWidget *wid = item->widget();
+		if (wid && wid->isHidden())
+			continue;
+		QSize item_sz = item->sizeHint();
+		if (item_sz.width() <= 0)
+			item_sz = item->minimumSize();
+		const int w = std::min(item_sz.width(), max_w);
+		const int h = item_sz.height();
+		const int space_x = horizontalSpacing();
+		const int space_y = verticalSpacing();
+
+		int next_x = x + w + space_x;
+		if (next_x - space_x > effective_rect.right() + 1 && line_height > 0) {
+			x = effective_rect.x();
+			y = y + line_height + space_y;
+			next_x = x + w + space_x;
+			line_height = 0;
+		}
+		if (!test_only)
+			item->setGeometry(QRect(QPoint(x, y), QSize(w, h)));
+		x = next_x;
+		line_height = std::max(line_height, h);
+	}
+	return y + line_height - rect.y() + bottom;
 }
 
 #endif // SM_HAS_OBS && SM_HAS_QT && !SM_STANDALONE_TESTS
