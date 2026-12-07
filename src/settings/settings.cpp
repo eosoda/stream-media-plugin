@@ -1356,7 +1356,8 @@ bool sm_playlist_import_from_file(const std::string &path, std::vector<sm_playli
 			const std::filesystem::path fp = sm_path_from_utf8(raw_path);
 			if (!fp.is_relative())
 				return;
-			if (fp.has_root_directory() || fp.has_root_name()) {
+			// A Windows root-relative path also remains rooted when read on Linux.
+			if (fp.has_root_directory() || fp.has_root_name() || raw_path.front() == '\\') {
 				raw_path.clear();
 				return;
 			}

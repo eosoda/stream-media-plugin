@@ -276,7 +276,9 @@ bool sm_should_show_expanded_filename(const std::string &title, const std::strin
 {
 	if (file_path.empty())
 		return false;
-	const std::filesystem::path p = sm_path_from_utf8(file_path);
+	// A playlist can keep Windows separators even when opened on Linux.
+	const auto separator = file_path.find_last_of("/\\");
+	const std::filesystem::path p = sm_path_from_utf8(file_path.substr(separator == std::string::npos ? 0 : separator + 1));
 	const std::string fname = sm_path_to_utf8(p.filename());
 	const std::string stem = sm_path_to_utf8(p.stem());
 	if (fname.empty())

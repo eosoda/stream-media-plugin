@@ -289,13 +289,14 @@ int main()
 		s_person.key = "entrevistado";
 		s_person.label = "Entrevistado";
 		s_person.display_format = "{nome} — {profissao}";
-		s_person.subfields = {{"nome", "Nome"}, {"profissao", "Profissão"}};
+		s_person.subfields = {{"nome", "Nome", sm_template_field_type_t::Text, {}, {}, {}},
+				      {"profissao", "Profissão", sm_template_field_type_t::Text, {}, {}, {}}};
 
 		sm_template_slot_def_t s_mat;
 		s_mat.key = "materia";
 		s_mat.label = "Matéria";
 		s_mat.display_format = "{titulo}";
-		s_mat.subfields = {{"titulo", "Título"}};
+		s_mat.subfields = {{"titulo", "Título", sm_template_field_type_t::Text, {}, {}, {}}};
 
 		sm_overlay_template_def_t tpl;
 		tpl.id = SM_BUILTIN_NEWS_GC_TEMPLATE_ID;

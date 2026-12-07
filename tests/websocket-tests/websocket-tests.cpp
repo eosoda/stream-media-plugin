@@ -24,6 +24,13 @@ using namespace sm;
 
 namespace {
 
+sm_ws_request_t make_request(const char *command)
+{
+	sm_ws_request_t request{};
+	request.command = command;
+	return request;
+}
+
 class mock_ws_instance_t final : public sm_ws_target_t {
 public:
 	mock_ws_instance_t(std::string uuid, std::string name) : uuid_(std::move(uuid)), name_(std::move(name))
@@ -602,36 +609,36 @@ int main()
 		r.string_arg = "C:\\videos\\main_show.mp4";
 		SM_CHECK(send(r).ok);
 	}
-	SM_CHECK(send({"Pause"}).ok);
-	SM_CHECK(send({"GetMediaStatus"}).media_status.state == sm_playback_state_t::SM_MEDIA_STATE_PAUSED);
-	SM_CHECK(send({"Play"}).ok);
-	SM_CHECK(send({"GetMediaStatus"}).media_status.state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+	SM_CHECK(send(make_request("Pause")).ok);
+	SM_CHECK(send(make_request("GetMediaStatus")).media_status.state == sm_playback_state_t::SM_MEDIA_STATE_PAUSED);
+	SM_CHECK(send(make_request("Play")).ok);
+	SM_CHECK(send(make_request("GetMediaStatus")).media_status.state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
 
 	{
 		sm_ws_request_t r;
 		r.command = "Seek";
 		r.position_ms = 45000;
 		SM_CHECK(send(r).ok);
-		SM_CHECK(send({"GetMediaStatus"}).media_status.position_ms == 45000);
+		SM_CHECK(send(make_request("GetMediaStatus")).media_status.position_ms == 45000);
 	}
 	{
 		sm_ws_request_t r;
 		r.command = "SetVolume";
 		r.volume_percent = 60.0;
 		SM_CHECK(send(r).ok);
-		SM_CHECK(send({"GetMediaStatus"}).media_status.volume_percent == 60.0);
+		SM_CHECK(send(make_request("GetMediaStatus")).media_status.volume_percent == 60.0);
 	}
 	{
 		sm_ws_request_t r;
 		r.command = "SetLooping";
 		r.bool_arg = true;
 		SM_CHECK(send(r).ok);
-		SM_CHECK(send({"GetMediaStatus"}).media_status.looping);
+		SM_CHECK(send(make_request("GetMediaStatus")).media_status.looping);
 	}
-	SM_CHECK(send({"Stop"}).ok);
-	SM_CHECK(send({"GetMediaStatus"}).media_status.state == sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
-	SM_CHECK(send({"Restart"}).ok);
-	SM_CHECK(send({"GetMediaStatus"}).media_status.state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+	SM_CHECK(send(make_request("Stop")).ok);
+	SM_CHECK(send(make_request("GetMediaStatus")).media_status.state == sm_playback_state_t::SM_MEDIA_STATE_STOPPED);
+	SM_CHECK(send(make_request("Restart")).ok);
+	SM_CHECK(send(make_request("GetMediaStatus")).media_status.state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
 
 	// Browser commands
 	{
@@ -646,9 +653,9 @@ int main()
 		r.bool_arg = false;
 		SM_CHECK(send(r).ok);
 	}
-	SM_CHECK(send({"ReloadOverlay"}).ok);
+	SM_CHECK(send(make_request("ReloadOverlay")).ok);
 	{
-		const auto ov = send({"GetOverlayStatus"});
+		const auto ov = send(make_request("GetOverlayStatus"));
 		SM_CHECK(ov.ok && ov.has_overlay_status);
 		SM_CHECK(!ov.overlay_status.visible);
 		SM_CHECK(ov.overlay_status.url == "https://stream.local/lower-third");
@@ -662,8 +669,8 @@ int main()
 		r.string_arg = "item-1";
 		SM_CHECK(send(r).ok);
 
-		SM_CHECK(send({"NextPlaylistItem"}).ok);
-		auto pl = send({"GetPlaylist"});
+		SM_CHECK(send(make_request("NextPlaylistItem")).ok);
+		auto pl = send(make_request("GetPlaylist"));
 		SM_CHECK(pl.ok && pl.has_playlist);
 		SM_CHECK(pl.playlist_items.size() == 2);
 		SM_CHECK(pl.playlist_items[0].trim_in_ms == 1000);
@@ -676,8 +683,8 @@ int main()
 		SM_CHECK(!pl.sequential_playback);
 		SM_CHECK(!pl.playlist_loop);
 
-		SM_CHECK(send({"PreviousPlaylistItem"}).ok);
-		pl = send({"GetPlaylist"});
+		SM_CHECK(send(make_request("PreviousPlaylistItem")).ok);
+		pl = send(make_request("GetPlaylist"));
 		SM_CHECK(pl.active_item_id == "item-1");
 
 		sm_ws_request_t modes;
@@ -688,7 +695,7 @@ int main()
 		modes.extra_bool = true;
 		SM_CHECK(send(modes).ok);
 
-		pl = send({"GetPlaylist"});
+		pl = send(make_request("GetPlaylist"));
 		SM_CHECK(pl.sequential_playback);
 		SM_CHECK(pl.playlist_loop);
 	}
@@ -701,7 +708,7 @@ int main()
 		SM_CHECK(send(r).ok);
 	}
 	{
-		const auto st = send({"GetStreamMediaState"});
+		const auto st = send(make_request("GetStreamMediaState"));
 		SM_CHECK(st.ok && st.has_full_state);
 		SM_CHECK(st.full_state.instance_uuid == inst_a.uuid());
 		SM_CHECK(st.full_state.stop_stream_on_video_end);
@@ -752,10 +759,10 @@ int main()
 		r.has_bool_arg = true;
 		r.bool_arg = true;
 		SM_CHECK(send(r).ok);
-		SM_CHECK(send({"GetPlaylist"}).playlist_items[0].played);
+		SM_CHECK(send(make_request("GetPlaylist")).playlist_items[0].played);
 
-		SM_CHECK(send({"ResetPlayed"}).ok);
-		SM_CHECK(!send({"GetPlaylist"}).playlist_items[0].played);
+		SM_CHECK(send(make_request("ResetPlayed")).ok);
+		SM_CHECK(!send(make_request("GetPlaylist")).playlist_items[0].played);
 
 		sm_ws_request_t col;
 		col.command = "SetItemColor";
@@ -763,7 +770,7 @@ int main()
 		col.has_secondary_string_arg = true;
 		col.secondary_string_arg = "purple";
 		SM_CHECK(send(col).ok);
-		SM_CHECK(send({"GetPlaylist"}).playlist_items[0].color_tag == sm_item_color_t::SM_COLOR_PURPLE);
+		SM_CHECK(send(make_request("GetPlaylist")).playlist_items[0].color_tag == sm_item_color_t::SM_COLOR_PURPLE);
 
 		sm_ws_request_t col_int;
 		col_int.command = "SetItemColor";
@@ -771,7 +778,7 @@ int main()
 		col_int.has_secondary_int_arg = true;
 		col_int.secondary_int_arg = static_cast<int>(sm_item_color_t::SM_COLOR_GREEN);
 		SM_CHECK(send(col_int).ok);
-		SM_CHECK(send({"GetPlaylist"}).playlist_items[1].color_tag == sm_item_color_t::SM_COLOR_GREEN);
+		SM_CHECK(send(make_request("GetPlaylist")).playlist_items[1].color_tag == sm_item_color_t::SM_COLOR_GREEN);
 
 		sm_ws_request_t note;
 		note.command = "SetItemNote";
@@ -779,19 +786,19 @@ int main()
 		note.has_secondary_string_arg = true;
 		note.secondary_string_arg = "Bloco 2";
 		SM_CHECK(send(note).ok);
-		SM_CHECK(send({"GetPlaylist"}).playlist_items[0].note == "Bloco 2");
+		SM_CHECK(send(make_request("GetPlaylist")).playlist_items[0].note == "Bloco 2");
 
 		sm_ws_request_t nxt;
 		nxt.command = "SetNextItem";
 		nxt.string_arg = "item-2";
 		SM_CHECK(send(nxt).ok);
-		SM_CHECK(send({"GetPlaylist"}).queued_next_item_id == "item-2");
-		SM_CHECK(send({"GetStreamMediaState"}).full_state.queued_next_item_id == "item-2");
-		SM_CHECK(send({"GetStreamMediaState"}).full_state.in_program);
+		SM_CHECK(send(make_request("GetPlaylist")).queued_next_item_id == "item-2");
+		SM_CHECK(send(make_request("GetStreamMediaState")).full_state.queued_next_item_id == "item-2");
+		SM_CHECK(send(make_request("GetStreamMediaState")).full_state.in_program);
 
 		nxt.string_arg.clear();
 		SM_CHECK(send(nxt).ok);
-		SM_CHECK(send({"GetPlaylist"}).queued_next_item_id.empty());
+		SM_CHECK(send(make_request("GetPlaylist")).queued_next_item_id.empty());
 
 		sm_ws_request_t spd;
 		spd.command = "SetItemSpeed";
@@ -799,7 +806,7 @@ int main()
 		spd.has_secondary_int_arg = true;
 		spd.secondary_int_arg = 150;
 		SM_CHECK(send(spd).ok);
-		SM_CHECK(send({"GetPlaylist"}).playlist_items[0].speed_percent == 150);
+		SM_CHECK(send(make_request("GetPlaylist")).playlist_items[0].speed_percent == 150);
 
 		sm_ws_request_t tr;
 		tr.command = "SetItemTransition";
@@ -809,7 +816,7 @@ int main()
 		tr.has_secondary_int_arg = true;
 		tr.secondary_int_arg = 750;
 		SM_CHECK(send(tr).ok);
-		auto pl_after = send({"GetPlaylist"});
+		auto pl_after = send(make_request("GetPlaylist"));
 		SM_CHECK(pl_after.playlist_items[0].transition_type == sm_transition_type_t::SM_TRANSITION_SLIDE_LEFT);
 		SM_CHECK(pl_after.playlist_items[0].crossfade_ms == 750);
 
@@ -818,7 +825,7 @@ int main()
 		reord.string_arg = "item-2";
 		reord.index_arg = 0;
 		SM_CHECK(send(reord).ok);
-		SM_CHECK(send({"GetPlaylist"}).playlist_items[0].id == "item-2");
+		SM_CHECK(send(make_request("GetPlaylist")).playlist_items[0].id == "item-2");
 
 		// Invalid itemId must fail cleanly
 		sm_ws_request_t bad;
@@ -854,8 +861,8 @@ int main()
 		dup.command = "DuplicateItem";
 		dup.string_arg = "brk-open";
 		SM_CHECK(send(dup).ok);
-		SM_CHECK(send({"GetPlaylist"}).playlist_items.size() == 3);
-		SM_CHECK(send({"GetPlaylist"}).playlist_items[1].id != send({"GetPlaylist"}).playlist_items[2].id);
+		SM_CHECK(send(make_request("GetPlaylist")).playlist_items.size() == 3);
+		SM_CHECK(send(make_request("GetPlaylist")).playlist_items[1].id != send(make_request("GetPlaylist")).playlist_items[2].id);
 	}
 
 	// Verify v1.6.0 Overlay Template WebSocket commands & event
@@ -870,7 +877,7 @@ int main()
 		};
 		inst_a.seed_playlist({gc_item});
 
-		const auto tpls_res = send({"GetOverlayTemplates"});
+		const auto tpls_res = send(make_request("GetOverlayTemplates"));
 		SM_CHECK(tpls_res.ok);
 		SM_CHECK(tpls_res.has_overlay_templates);
 		SM_CHECK(tpls_res.overlay_templates.size() == 1);
@@ -1194,7 +1201,7 @@ int main()
 		};
 		router.set_overlay_source_hooks(std::move(ov_hooks));
 
-		SM_CHECK(router.dispatch({"ListOverlaySources"}).has_overlay_sources_json);
+		SM_CHECK(router.dispatch(make_request("ListOverlaySources")).has_overlay_sources_json);
 		{
 			sm_ws_request_t r;
 			r.command = "GetOverlaySourceState";
@@ -1280,7 +1287,7 @@ int main()
 			r.has_secondary_string_arg = true;
 			r.secondary_string_arg = "<html>sm_prev</html>";
 			SM_CHECK(send(r).ok);
-			SM_CHECK(send({"ClearOverlayPreview"}).ok);
+			SM_CHECK(send(make_request("ClearOverlayPreview")).ok);
 			router.unregister_instance(inst_a.uuid());
 		}
 

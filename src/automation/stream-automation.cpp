@@ -47,6 +47,7 @@ bool iequals_trimmed(const std::string &a, const std::string &b)
 	return to_lower_trim_ascii(a) == to_lower_trim_ascii(b);
 }
 
+#if defined(SM_HAS_FRONTEND) && !defined(SM_STANDALONE_TESTS)
 std::string join_names(const std::vector<std::string> &names)
 {
 	std::string out;
@@ -57,6 +58,7 @@ std::string join_names(const std::vector<std::string> &names)
 	}
 	return out;
 }
+#endif
 
 std::mutex g_stream_stopped_cb_mutex;
 std::function<void(const std::vector<std::string> &, const std::string &)> g_stream_stopped_cb;
