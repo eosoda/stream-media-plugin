@@ -2,6 +2,23 @@
   StreamMedia Engine — Version History (Changelog)
 ====================================================================
 
+[v1.7.4] — Repeat Playback, 00:00 Sequential Start & Instant Audio
+--------------------------------------------------------------------
+* Repeated File & Played Block Replay (✓) Fixes:
+  - Forced clean ffmpeg_source slot reopen when replaying the same
+    file ([A, A] or [A, B, A]) or starting a block whose videos were
+    marked as played (✓), preventing skipped items.
+  - Unified playback start in apply_item_runtime_config(), and updated
+    play()/restart() to reliably reopen stopped or ended slots.
+* Sequential Videos Starting at 00:00:
+  - Preloaded slot is held strictly stopped until transition commit
+    (eliminating silent background drift during preload).
+  - Double-buffer guards block stale end signals or Trim checks on
+    the previous slot while the incoming video loads its first frame.
+* Instant Audio Across Sequential Video Transitions:
+  - Added wall-clock continuous audio timestamping in sm_audio_mixer_t,
+    preventing silent audio delays at the start of the next video.
+
 [v1.7.3] — Multistream Stop (Aitum/OBS), UI Polish & Full en-US Locale
 --------------------------------------------------------------------
 * Automatic Multistream Stop (OBS Standard + Aitum Multistream):

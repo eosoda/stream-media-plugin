@@ -3489,13 +3489,11 @@ private:
 	{
 		sm_video_settings_t vs;
 		sm_browser_settings_t bs;
-		bool same_file = false;
 		const bool in_program = video_.is_owner_active();
 		const sm_audio_monitoring_t live_mon = audio_monitoring();
 		const auto reg = sm_get_all_overlay_templates();
 		{
 			std::lock_guard<std::mutex> lock(state_mutex_);
-			same_file = (settings_.video.file_path == item.file_path);
 			settings_.video.file_path = item.file_path;
 			settings_.video.item_type = item.item_type;
 			settings_.video.still_duration_ms = std::max<int64_t>(0, item.still_duration_ms);
@@ -3546,7 +3544,7 @@ private:
 		}
 
 		const uint64_t gen_before = browser_.content_generation();
-		video_.apply_settings(vs);
+		video_.apply_settings(vs, start_playback);
 		sync_active_item_audio_dsp(item, sm_global_config_get(),
 					   sm_media_probe_cache_t::instance().revision());
 		browser_.apply_settings(bs);
@@ -3558,11 +3556,8 @@ private:
 		audio_.set_browser_audio_enabled(bs.audio_enabled);
 		audio_.sync_sources(video_.child_source(), video_.fading_child_source(), browser_.child_source());
 
-		if (start_playback) {
-			if (same_file)
-				return video_.restart();
-			return video_.play();
-		}
+		if (start_playback)
+			return video_.get_status().state != sm_playback_state_t::SM_MEDIA_STATE_ERROR;
 		return true;
 	}
 

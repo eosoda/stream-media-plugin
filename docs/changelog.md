@@ -4,6 +4,14 @@ Registro consolidado de todas as entregas e correções realizadas no projeto `s
 
 ---
 
+## [1.7.4] — Repetição do Mesmo Vídeo, Reprodução de Itens Exibidos em Blocos, Início em `00:00` no Preload & Continuidade de Áudio
+
+- **Reprodução confiável de vídeo repetido e blocos já exibidos (`src/video/video-engine.{h,cpp}`, `src/stream-media.cpp`)**: `sync_obs_slot_settings_locked(..., force_reopen)` para o slot e limpa `local_file` quando reutiliza o mesmo caminho no `ffmpeg_source`, eliminando o salto de vídeos repetidos ou marcados como `played = true` (`✓`); `apply_settings(..., force_restart)` unificou o arranque em `apply_item_runtime_config()`.
+- **Preload sem avanço fantasma (`src/video/video-engine.cpp`)**: `preload_next()` e `on_obs_media_started()` mantêm o slot pré-carregado parado (`obs_source_media_stop`) no `00:00`, enquanto `on_obs_media_ended()` e `Trim In / Trim Out` no `tick()` ficam bloqueados até `pending_slot_` concluir a troca.
+- **Áudio instantâneo na troca entre vídeos (`src/audio/audio-mixer.{h,cpp}`)**: novo `compute_output_timestamp()` ancorado em `os_gettime_ns()` garante timestamps contínuos por bloco na troca de slots e no Browser Layer, com novos testes de regressão em `sm-video-tests` e `sm-composition-tests`.
+
+---
+
 ## [1.7.3] — Encerramento Multistream (Aitum/OBS), Fix de Crash, Botões Colapsáveis & Tradução Completa `en-US`
 
 - **Encerramento Automático de Transmissão Multistream (`src/automation/stream-automation.{h,cpp}`, `src/settings/settings.{h,cpp}`, `src/ui/{dialogs,dock-widget}.cpp`)**:

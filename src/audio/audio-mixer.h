@@ -87,6 +87,7 @@ public:
 	bool is_stop_fade_out_finished() const;
 
 	uint64_t ensure_monotonic_timestamp(uint64_t candidate_ts);
+	uint64_t compute_output_timestamp(uint64_t reference_ts_ns, uint32_t frames, uint32_t samples_per_sec);
 	void reset_rings();
 	void reset_timestamps();
 
@@ -117,6 +118,7 @@ private:
 
 	std::atomic<uint64_t> last_active_ts_ns_{0};
 	std::atomic<uint64_t> last_output_ts_ns_{0};
+	std::atomic<uint64_t> next_output_ts_ns_{0};
 
 	// Lock-free per-slot gain, hybrid LUFS normalization & fade-out state
 	std::atomic<float> active_manual_gain_lin_{1.0f};

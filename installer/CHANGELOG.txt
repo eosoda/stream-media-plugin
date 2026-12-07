@@ -2,6 +2,24 @@
   StreamMedia Engine — Histórico de Versões (Changelog)
 ====================================================================
 
+[v1.7.4] — Correções de Reprodução Repetida, Preload em 00:00 & Áudio
+--------------------------------------------------------------------
+* Reprodução de Vídeos Repetidos & Itens Exibidos em Blocos (✓):
+  - Forçada reabertura limpa do slot ffmpeg_source quando um mesmo
+    arquivo é reproduzido novamente ([A, A] ou [A, B, A]) ou ao dar
+    Play em um bloco com vídeos marcados como exibidos (✓), evitando
+    que vídeos sejam pulados.
+  - Unificado o arranque de mídia em apply_item_runtime_config(), e
+    play()/restart() agora reabrem slots encerrados com segurança.
+* Vídeos em Sequência Iniciando do 00:00:
+  - Slot pré-carregado mantido estritamente parado até a transição
+    real (evita reprodução fantasma no fundo durante o preload).
+  - Guardas durante a troca de double-buffer impedem que sinais de
+    fim ou Trim do vídeo anterior pulem o vídeo recém-iniciado.
+* Áudio Instantâneo na Troca de Vídeos em Sequência:
+  - Nova linha do tempo contínua ancorada em os_gettime_ns() no mixer
+    de áudio, eliminando atraso ou silêncio inicial ao trocar de slot.
+
 [v1.7.3] — Encerramento Multistream (Aitum/OBS), UI & Tradução en-US
 --------------------------------------------------------------------
 * Encerramento Automático de Transmissão Multistream (OBS + Aitum):

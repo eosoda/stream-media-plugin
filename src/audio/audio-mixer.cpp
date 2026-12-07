@@ -9,6 +9,10 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <cmath>
 #include <cstring>
 
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+#include <util/platform.h>
+#endif
+
 namespace sm {
 
 float sm_audio_soft_clip(float sample)
@@ -316,6 +320,33 @@ uint64_t sm_audio_mixer_t::ensure_monotonic_timestamp(uint64_t candidate_ts)
 	}
 }
 
+uint64_t sm_audio_mixer_t::compute_output_timestamp(uint64_t reference_ts_ns, uint32_t frames, uint32_t samples_per_sec)
+{
+	const uint32_t sr = std::max<uint32_t>(8000u, samples_per_sec);
+	const uint64_t block_dur_ns =
+		std::max<uint64_t>(1ULL, (static_cast<uint64_t>(std::max<uint32_t>(1u, frames)) * 1000000000ULL) / sr);
+	constexpr uint64_t kMaxGapResyncNs = 250ULL * 1000ULL * 1000ULL;
+	constexpr uint64_t kMaxLeadResyncNs = 400ULL * 1000ULL * 1000ULL;
+
+	uint64_t prev_end = next_output_ts_ns_.load(std::memory_order_relaxed);
+	while (true) {
+		uint64_t chosen = reference_ts_ns;
+		if (prev_end != 0) {
+			if (reference_ts_ns >= prev_end) {
+				chosen = ((reference_ts_ns - prev_end) > kMaxGapResyncNs) ? reference_ts_ns : prev_end;
+			} else {
+				chosen = ((prev_end - reference_ts_ns) > kMaxLeadResyncNs) ? reference_ts_ns : prev_end;
+			}
+		}
+		const uint64_t next_end = chosen + block_dur_ns;
+		if (next_output_ts_ns_.compare_exchange_weak(prev_end, next_end, std::memory_order_acq_rel,
+							     std::memory_order_relaxed)) {
+			last_output_ts_ns_.store(chosen, std::memory_order_relaxed);
+			return chosen;
+		}
+	}
+}
+
 void sm_audio_mixer_t::reset_rings()
 {
 	fading_ring_.clear();
@@ -326,6 +357,7 @@ void sm_audio_mixer_t::reset_timestamps()
 {
 	last_active_ts_ns_.store(0, std::memory_order_relaxed);
 	last_output_ts_ns_.store(0, std::memory_order_relaxed);
+	next_output_ts_ns_.store(0, std::memory_order_relaxed);
 }
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
@@ -350,7 +382,8 @@ float sm_audio_mixer_t::on_active_video_audio(obs_source_t *owner, const struct 
 	if (!owner || !audio_data || audio_data->frames == 0 || channels == 0)
 		return 0.0f;
 
-	last_active_ts_ns_.store(audio_data->timestamp, std::memory_order_release);
+	const uint64_t now_ns = os_gettime_ns();
+	last_active_ts_ns_.store(now_ns, std::memory_order_release);
 
 	const size_t ch_count = std::min<size_t>(channels, std::min<size_t>(kMaxChannels, MAX_AV_PLANES));
 	const uint32_t frames = audio_data->frames;
@@ -375,7 +408,7 @@ float sm_audio_mixer_t::on_active_video_audio(obs_source_t *owner, const struct 
 	out.speakers = speakers;
 	out.format = AUDIO_FORMAT_FLOAT_PLANAR;
 	out.samples_per_sec = samples_per_sec;
-	out.timestamp = ensure_monotonic_timestamp(audio_data->timestamp);
+	out.timestamp = compute_output_timestamp(now_ns, frames, samples_per_sec);
 
 	if (!need_antipop && !need_crossfade && !need_browser_mix && !need_dsp) {
 		if (fading_ring_.available() > 0)
@@ -443,13 +476,13 @@ void sm_audio_mixer_t::on_browser_audio(obs_source_t *owner, const struct audio_
 
 	const size_t ch_count = std::min<size_t>(channels, std::min<size_t>(kMaxChannels, MAX_AV_PLANES));
 	const uint64_t last_vid = last_active_ts_ns_.load(std::memory_order_acquire);
-	const uint64_t ts = audio_data->timestamp;
+	const uint64_t now_ns = os_gettime_ns();
 
 	// If active video audio clocked within the last 80ms, enqueue into browser_ring_
 	// so active video's callback sums both cleanly into a single obs_source_output_audio() call.
 	constexpr uint64_t kVideoActiveWindowNs = 80ULL * 1000ULL * 1000ULL;
-	const bool video_clocking = (last_vid > 0) && (ts >= last_vid ? (ts - last_vid) < kVideoActiveWindowNs
-								      : (last_vid - ts) < kVideoActiveWindowNs);
+	const bool video_clocking = (last_vid > 0) && (now_ns >= last_vid ? (now_ns - last_vid) < kVideoActiveWindowNs
+									  : (last_vid - now_ns) < kVideoActiveWindowNs);
 
 	if (video_clocking) {
 		const float *planes[kMaxChannels]{};
@@ -459,7 +492,7 @@ void sm_audio_mixer_t::on_browser_audio(obs_source_t *owner, const struct audio_
 		return;
 	}
 
-	// Video is idle/stopped/image: output browser audio directly with monotonic timestamp guard.
+	// Video is idle/stopped/image: output browser audio directly with continuous wall-clock timeline.
 	if (browser_ring_.available() > 0)
 		browser_ring_.clear();
 
@@ -470,7 +503,7 @@ void sm_audio_mixer_t::on_browser_audio(obs_source_t *owner, const struct audio_
 	out.speakers = speakers;
 	out.format = AUDIO_FORMAT_FLOAT_PLANAR;
 	out.samples_per_sec = samples_per_sec;
-	out.timestamp = ensure_monotonic_timestamp(ts);
+	out.timestamp = compute_output_timestamp(now_ns, audio_data->frames, samples_per_sec);
 	obs_source_output_audio(owner, &out);
 }
 

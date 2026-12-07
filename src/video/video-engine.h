@@ -172,7 +172,7 @@ public:
 	bool is_owner_showing() const;
 
 	void tick(float seconds);
-	void apply_settings(const sm_video_settings_t &settings);
+	void apply_settings(const sm_video_settings_t &settings, bool force_restart = false);
 	bool set_file(const std::string &file_path);
 	bool preload_next(const sm_video_settings_t &next_settings);
 	void clear_preloaded();
@@ -234,7 +234,8 @@ private:
 	obs_source_t *create_ffmpeg_child_locked(const sm_video_settings_t &cfg);
 	obs_source_t *create_image_child_locked(const std::string &file_path);
 	obs_source_t *slot_source_locked(int slot) const;
-	void sync_obs_slot_settings_locked(obs_source_t *slot_src, const sm_video_settings_t &cfg);
+	void sync_obs_slot_settings_locked(obs_source_t *slot_src, const sm_video_settings_t &cfg,
+					   bool force_reopen = true);
 	void sync_image_slot_settings_locked(int slot, const std::string &file_path);
 	void connect_slot_signals_locked(int slot);
 	void disconnect_slot_signals_locked(int slot);
@@ -287,6 +288,8 @@ private:
 	std::string preloaded_file_path_;
 	int64_t preloaded_trim_in_ms_ = 0;
 	int preloaded_speed_percent_ = 100;
+	sm_end_behavior_t preloaded_end_behavior_ = sm_end_behavior_t::SM_END_FREEZE_LAST_FRAME;
+	double preloaded_ready_ms_ = 0.0;
 	float transition_alpha_ = 1.0f;
 	sm_transition_type_t active_transition_type_ = sm_transition_type_t::SM_TRANSITION_CROSSFADE;
 	sm_transition_type_t pending_transition_type_ = sm_transition_type_t::SM_TRANSITION_CROSSFADE;

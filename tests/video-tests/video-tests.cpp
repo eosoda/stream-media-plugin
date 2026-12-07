@@ -842,6 +842,55 @@ int main()
 		std::filesystem::remove_all(f_vid.parent_path(), pr_ec);
 	}
 
+	// 12. Repeated same-file playback, preloaded repeat [A, A], and played-items block replay
+	{
+		const auto rep_file = create_temp_video_file("repeat_same_clip.mp4");
+		sm_video_engine_t rep_eng;
+		int rep_ends = 0;
+		rep_eng.set_callbacks({{}, [&](const sm_video_status_t &) { ++rep_ends; }, {}});
+
+		sm_video_settings_t rs;
+		rs.file_path = rep_file.string();
+		rs.autoplay = true;
+		rs.trim_in_ms = 500;
+		rep_eng.apply_settings(rs, true);
+		rep_eng.set_media_dimensions_for_test(1920, 1080, 5000);
+		rep_eng.set_position_for_test(4900);
+		rep_eng.simulate_natural_end_for_test();
+		SM_CHECK(rep_ends == 1);
+		SM_CHECK(rep_eng.get_status().state == sm_playback_state_t::SM_MEDIA_STATE_ENDED);
+
+		// Repeating the exact same file path with force_restart=true resets state, position, and end guard
+		SM_CHECK(rep_eng.preload_next(rs));
+		SM_CHECK(rep_eng.preloaded_file_path() == rep_file.string());
+		rep_eng.apply_settings(rs, true);
+		const auto st2 = rep_eng.get_status();
+		SM_CHECK(st2.state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+		SM_CHECK(st2.position_ms == 500);
+		SM_CHECK(rep_eng.preloaded_file_path().empty());
+		rep_eng.simulate_natural_end_for_test();
+		SM_CHECK(rep_ends == 2);
+
+		// Block replay & sequential traversal must NEVER skip items marked played=true
+		sm_playlist_item_t blk_hdr = sm_playlist_make_header_item("Bloco Replay");
+		blk_hdr.block_sequential = true;
+		sm_playlist_item_t blk_a = sm_playlist_make_item_from_path(rep_file.string());
+		blk_a.played = true;
+		sm_playlist_item_t blk_b = sm_playlist_make_item_from_path(rep_file.string());
+		blk_b.played = true;
+		sm_playlist_item_t blk_c = sm_playlist_make_item_from_path(rep_file.string());
+		blk_c.played = false;
+		const std::vector<sm_playlist_item_t> blk_list{blk_hdr, blk_a, blk_b, blk_c};
+
+		SM_CHECK(sm_playlist_find_first_playable_in_block(blk_list, 0, nullptr) == 1);
+		SM_CHECK(sm_playlist_find_next_in_block(blk_list, 1, true, true, false, nullptr) == 2);
+		SM_CHECK(sm_playlist_find_next_in_block(blk_list, 2, true, true, false, nullptr) == 3);
+		SM_CHECK(sm_playlist_find_next_in_block(blk_list, 3, true, true, false, nullptr) == -1);
+
+		std::error_code rep_ec;
+		std::filesystem::remove_all(rep_file.parent_path(), rep_ec);
+	}
+
 	std::cout << "[PASS] video-tests\n";
 	return 0;
 }

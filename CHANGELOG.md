@@ -6,6 +6,22 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ---
 
+## [1.7.4] — 2026-12-07
+
+### Corrigido
+- **Repetição do mesmo vídeo (`[A, A]`, `[A, B, A]`) e reprodução de itens já marcados como exibidos (`✓`) em blocos/separadores** (`src/video/video-engine.{h,cpp}`, `src/stream-media.cpp`):
+  - `sync_obs_slot_settings_locked(..., force_reopen)` agora interrompe o slot (`obs_source_media_stop`) e limpa `local_file` antes de reaplicar o mesmo caminho no `ffmpeg_source`, garantindo reabertura limpa a partir de `00:00` inclusive quando itens ou blocos inteiros já possuem vídeos marcados como exibidos (`✓`).
+  - `apply_settings(..., force_restart)` unificou o início em `apply_item_runtime_config()` eliminando a corrida `obs_source_update` + `restart()`, e `play()`/`restart()` reabrem slots parados/encerrados mesmo quando ainda fora do ar.
+- **Vídeos em sequência começando adiantados (sem tocar do início)** (`src/video/video-engine.cpp`):
+  - `preload_next()` e `on_obs_media_started()` agora mantêm o slot pré-carregado estritamente parado (`obs_source_media_stop`) em `00:00` (contornando o `m->pause = false` interno do `mp_media_reset` do OBS) até o momento exato da promoção.
+  - `on_obs_media_ended()` e a avaliação de `Trim In / Trim Out` no `tick()` ignoram eventos e posições do slot anterior enquanto `pending_slot_ >= 0`, aguardando o primeiro frame real do novo vídeo.
+- **Áudio mudo nos primeiros segundos do próximo vídeo em sequência** (`src/audio/audio-mixer.{h,cpp}`):
+  - Adicionado `sm_audio_mixer_t::compute_output_timestamp()` ancorado em `os_gettime_ns()` com avanço contínuo exato por bloco (`frames / sample_rate`) entre slots e para o Browser Layer, impedindo o descarte de pacotes de áudio pelo `libobs` quando o timestamp interno (`base_ts`) de um novo slot reinicia.
+- **Testes unitários de regressão** (`tests/composition-tests/composition-tests.cpp`, `tests/video-tests/video-tests.cpp`):
+  - Adicionados testes para continuidade da linha do tempo de áudio entre slots, repetição do mesmo arquivo `[A, A]` com preload e travessia sequencial de blocos com itens `played = true`.
+
+---
+
 ## [1.7.3] — 2026-12-07
 
 ### Adicionado & Melhorado

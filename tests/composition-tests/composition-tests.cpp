@@ -360,6 +360,37 @@ int main()
 		SM_CHECK(approx_eq(out_l[15], 0.0f, 0.001f));
 	}
 
+	// 9. Continuous wall-clock audio timeline across double-buffer slot switches
+	{
+		sm_audio_mixer_t mixer;
+		const uint64_t block_ns = (1024ULL * 1000000000ULL) / 48000ULL; // 21,333,333 ns
+		const uint64_t base_ns = 100000000000ULL;
+		const uint64_t c1 = mixer.compute_output_timestamp(base_ns, 1024, 48000);
+		SM_CHECK(c1 == base_ns);
+
+		// Within 250ms forward tolerance -> snaps cleanly to prev_end (seamless block continuity)
+		const uint64_t c2 = mixer.compute_output_timestamp(base_ns + block_ns + 500000ULL, 1024, 48000);
+		SM_CHECK(c2 == base_ns + block_ns);
+
+		// Small negative jitter (<400ms ahead) stays continuous instead of stalling at +1 ns
+		const uint64_t c3 = mixer.compute_output_timestamp(base_ns, 1024, 48000);
+		SM_CHECK(c3 == base_ns + (2ULL * block_ns));
+
+		// Large forward pause (>250ms gap) resyncs to wall clock
+		const uint64_t jump_ns = base_ns + 500000000ULL;
+		const uint64_t c4 = mixer.compute_output_timestamp(jump_ns, 1024, 48000);
+		SM_CHECK(c4 == jump_ns);
+
+		// Large clock jump backwards (>400ms lead) resyncs cleanly, and reset_timestamps() clears state
+		const uint64_t back_ns = base_ns;
+		const uint64_t c5 = mixer.compute_output_timestamp(back_ns, 1024, 48000);
+		SM_CHECK(c5 == back_ns);
+
+		mixer.reset_timestamps();
+		const uint64_t after_reset = 42000000ULL;
+		SM_CHECK(mixer.compute_output_timestamp(after_reset, 1024, 48000) == after_reset);
+	}
+
 	std::cout << "[PASS] composition-tests\n";
 	return 0;
 }

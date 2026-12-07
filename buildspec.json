@@ -38,7 +38,7 @@
   },
   "name": "stream-media-plugin",
   "displayName": "StreamMedia Engine",
-  "version": "1.7.3",
+  "version": "1.7.4",
   "author": "StreamMedia",
   "website": "https://github.com/stream-media/stream-media-plugin",
   "email": "support@streammedia.local"
