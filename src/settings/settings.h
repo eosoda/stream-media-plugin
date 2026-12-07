@@ -126,6 +126,21 @@ enum class sm_audio_norm_mode_t : int {
 	SM_AUDIO_NORM_FORCE_OFF = 2,
 };
 
+enum class sm_stop_stream_scope_t : int {
+	SM_STOP_STREAM_INHERIT_GLOBAL = 0,
+	SM_STOP_STREAM_ALL_ACTIVE = 1,
+	SM_STOP_STREAM_OBS_MAIN_ONLY = 2,
+	SM_STOP_STREAM_MULTISTREAM_ONLY = 3,
+	SM_STOP_STREAM_SPECIFIC_TARGETS = 4,
+};
+
+inline constexpr const char *SM_STREAM_TARGET_OBS_MAIN = "__obs_main__";
+
+struct sm_stop_stream_target_t {
+	sm_stop_stream_scope_t scope = sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL;
+	std::vector<std::string> targets;
+};
+
 struct sm_video_settings_t {
 	std::string file_path;
 	sm_item_type_t item_type = sm_item_type_t::SM_ITEM_VIDEO;
@@ -222,6 +237,9 @@ struct sm_playlist_item_t {
 	double audio_gain_db = 0.0;
 	sm_audio_norm_mode_t audio_norm_mode = sm_audio_norm_mode_t::SM_AUDIO_NORM_INHERIT;
 	int audio_fade_out_ms = -1; // -1 = inherit global, 0..2000 ms
+
+	// v1.7.3 Per-item / per-block Stop Stream target override
+	sm_stop_stream_target_t stop_stream_target;
 };
 
 struct sm_source_settings_t {
@@ -252,6 +270,10 @@ struct sm_source_settings_t {
 	int default_item_crossfade_ms = 0;
 	sm_transition_type_t default_item_transition = sm_transition_type_t::SM_TRANSITION_CROSSFADE;
 	std::string default_item_target_scene;
+
+	// v1.7.3 Stop Stream on playlist/last playable item end (per-source)
+	bool stop_stream_on_playlist_end = false;
+	sm_stop_stream_target_t playlist_stop_stream_target;
 };
 
 struct sm_dock_tab_t {
@@ -345,6 +367,9 @@ struct sm_global_config_t {
 	std::vector<std::string> overlay_dock_order;
 	std::vector<std::string> overlay_dock_pinned;
 	std::vector<std::string> overlay_dock_collapsed;
+
+	// v1.7.3 Global default Stop Stream scope (OBS default + Multistream)
+	sm_stop_stream_target_t stop_stream_default_target{sm_stop_stream_scope_t::SM_STOP_STREAM_ALL_ACTIVE, {}};
 };
 
 inline std::filesystem::path sm_path_from_utf8(const std::string &utf8)
@@ -398,6 +423,7 @@ std::vector<size_t> sm_overlay_dock_sort_indices(const std::vector<std::string> 
 bool sm_overlay_dock_move_order(std::vector<std::string> *order, const std::vector<std::string> &visible_ordered_uuids,
 				const std::vector<std::string> &pinned, const std::string &uuid, int delta);
 sm_audio_norm_mode_t sm_audio_norm_mode_from_int(int value);
+sm_stop_stream_scope_t sm_stop_stream_scope_from_int(int value);
 void sm_resolve_item_audio_policy(const sm_playlist_item_t &item, const sm_global_config_t &gcfg, double *out_gain_db,
 				  bool *out_norm_enabled, double *out_target_lufs, double *out_max_gain_db,
 				  int *out_fade_out_ms);
@@ -516,6 +542,8 @@ int sm_playlist_compute_next_index(int current_index, int total_count, bool sequ
 int sm_playlist_find_next_playable_index(const std::vector<sm_playlist_item_t> &items, int current_index,
 					 bool sequential_playback, bool playlist_loop,
 					 const std::function<bool(const std::string &)> &file_valid_fn);
+int sm_playlist_find_last_playable_index(const std::vector<sm_playlist_item_t> &playlist,
+					 const std::function<bool(const std::string &)> &is_file_valid);
 bool sm_playlist_move_block(std::vector<sm_playlist_item_t> *playlist, const std::string &block_id, int target_or_dir,
 			    bool by_block_step);
 bool sm_playlist_move_items_to_block(std::vector<sm_playlist_item_t> *playlist, const std::vector<std::string> &item_ids,

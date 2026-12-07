@@ -22,16 +22,19 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QApplication>
 #include <QButtonGroup>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QHBoxLayout>
+#include <QLayout>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPalette>
 #include <QPen>
 #include <QPixmap>
+#include <QPointer>
 #include <QPolygonF>
 #include <QPushButton>
 #include <QScrollBar>
@@ -40,6 +43,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QStyleOptionSlider>
 #include <QTextLayout>
 #include <QTextOption>
+#include <QTimer>
 #include <QToolTip>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -550,6 +554,13 @@ QIcon make_dock_icon(sm_dock_icon_t type, const QColor &color, int size)
 		p.drawLine(QPointF(s * 0.46, s * 0.64), QPointF(s * 0.68, s * 0.38));
 		break;
 	}
+	case sm_dock_icon_t::StopStream: {
+		p.setPen(QPen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		p.setBrush(Qt::NoBrush);
+		p.drawArc(QRectF(s * 0.20, s * 0.22, s * 0.60, s * 0.60), 130 * 16, 280 * 16);
+		p.drawLine(QPointF(s * 0.50, s * 0.15), QPointF(s * 0.50, s * 0.48));
+		break;
+	}
 	}
 
 	p.end();
@@ -731,6 +742,79 @@ void configure_compact_text_btn(QPushButton *btn, const sm_theme_tokens_t &th, i
 	btn->setCursor(Qt::PointingHandCursor);
 	btn->setStyleSheet(make_compact_text_btn_style(th, font_px, h_pad, primary));
 	fit_text_button_width(btn, font_px, true, h_pad, 8);
+}
+
+void configure_collapsible_section_btn(QPushButton *btn, const sm_theme_tokens_t &th)
+{
+	if (!btn)
+		return;
+	btn->setFlat(false);
+	btn->setFixedHeight(30);
+	btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	btn->setFocusPolicy(Qt::NoFocus);
+	btn->setCursor(Qt::PointingHandCursor);
+	btn->setStyleSheet(
+		QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 5px; "
+			"color: %3; text-align: left; font-size: 11px; font-weight: 700; "
+			"padding: 0px 12px; margin: 0px; min-width: 0px; min-height: 0px; }"
+			"QPushButton:hover { background-color: %4; border-color: %5; }"
+			"QPushButton:pressed { background-color: %6; border-color: %5; }")
+			.arg(sm_qs(th.surface_card_alt), sm_qs(th.border_subtle), sm_qs(th.text_primary),
+			     sm_qs(th.surface_pill_hover), sm_qs(th.border_hover), sm_qs(th.surface_card)));
+}
+
+void scroll_reveal_expanded_section(QWidget *toggle_btn, QWidget *content_widget)
+{
+	if (!content_widget)
+		return;
+
+	QScrollArea *scroll_area = nullptr;
+	for (QWidget *w = content_widget->parentWidget(); w; w = w->parentWidget()) {
+		if ((scroll_area = qobject_cast<QScrollArea *>(w)) != nullptr)
+			break;
+	}
+	if (!scroll_area && toggle_btn) {
+		for (QWidget *w = toggle_btn->parentWidget(); w; w = w->parentWidget()) {
+			if ((scroll_area = qobject_cast<QScrollArea *>(w)) != nullptr)
+				break;
+		}
+	}
+	if (!scroll_area)
+		return;
+
+	QPointer<QScrollArea> sa(scroll_area);
+	QPointer<QWidget> btn(toggle_btn);
+	QPointer<QWidget> content(content_widget);
+	QTimer::singleShot(0, sa, [sa, btn, content]() {
+		if (!sa || !content || !content->isVisible())
+			return;
+		QWidget *scroll_widget = sa->widget();
+		QScrollBar *sb = sa->verticalScrollBar();
+		if (!scroll_widget || !sb || !sa->viewport())
+			return;
+
+		for (QWidget *w = content.data(); w; w = w->parentWidget()) {
+			if (QLayout *lay = w->layout())
+				lay->activate();
+			if (w == scroll_widget)
+				break;
+		}
+		scroll_widget->updateGeometry();
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+
+		const int viewport_h = sa->viewport()->height();
+		if (viewport_h <= 0 || sb->maximum() <= sb->minimum())
+			return;
+
+		const int toggle_top =
+			btn ? btn->mapTo(scroll_widget, QPoint(0, 0)).y() : content->mapTo(scroll_widget, QPoint(0, 0)).y();
+		const int content_bottom = content->mapTo(scroll_widget, QPoint(0, content->height())).y();
+		const int reveal_bottom = content_bottom - viewport_h + 16;
+		const int keep_toggle_top = std::max(0, toggle_top - 8);
+		const int target = std::clamp(std::min(reveal_bottom, keep_toggle_top), sb->minimum(), sb->maximum());
+		if (target > sb->value())
+			sb->setValue(target);
+	});
 }
 
 void populate_color_tag_combo(QComboBox *combo, bool is_dark)

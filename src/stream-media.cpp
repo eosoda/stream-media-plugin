@@ -870,6 +870,8 @@ public:
 			settings_.default_item_crossfade_ms = sm_clamp_crossfade_ms(profile.default_item_crossfade_ms);
 			settings_.default_item_transition = profile.default_item_transition;
 			settings_.default_item_target_scene = profile.default_item_target_scene;
+			settings_.stop_stream_on_playlist_end = profile.stop_stream_on_playlist_end;
+			settings_.playlist_stop_stream_target = profile.playlist_stop_stream_target;
 			if (profile.apply_defaults_to_existing) {
 				for (auto &it : settings_.playlist) {
 					if (it.item_type == sm_item_type_t::SM_ITEM_HEADER)
@@ -1288,6 +1290,8 @@ public:
 		snap.default_item_crossfade_ms = settings_.default_item_crossfade_ms;
 		snap.default_item_transition = settings_.default_item_transition;
 		snap.default_item_target_scene = settings_.default_item_target_scene;
+		snap.stop_stream_on_playlist_end = settings_.stop_stream_on_playlist_end;
+		snap.playlist_stop_stream_target = settings_.playlist_stop_stream_target;
 		snap.active_block_id = active_block_id_;
 		snap.base_browser = base_browser_settings_;
 		auto browser_has_content = [](const sm_browser_settings_t &b) {
@@ -2109,6 +2113,17 @@ public:
 		return true;
 	}
 
+	bool ws_set_stop_stream_on_playlist_end(bool enabled) override
+	{
+		{
+			std::lock_guard<std::mutex> lock(state_mutex_);
+			settings_.stop_stream_on_playlist_end = enabled;
+		}
+		sync_settings_to_obs_data();
+		schedule_dock_refresh();
+		return true;
+	}
+
 	sm_stream_media_state_t ws_get_full_state() const override
 	{
 		sm_stream_media_state_t st;
@@ -2116,6 +2131,7 @@ public:
 			std::lock_guard<std::mutex> lock(state_mutex_);
 			st.instance_uuid = settings_.instance_uuid;
 			st.stop_stream_on_video_end = settings_.automation.stop_stream_on_video_end;
+			st.stop_stream_on_playlist_end = settings_.stop_stream_on_playlist_end;
 			st.playlist = settings_.playlist;
 			st.active_item_id = settings_.active_item_id;
 			st.active_block_id = active_block_id_;
@@ -3567,16 +3583,23 @@ private:
 		sm_playlist_item_t block_hdr_copy;
 		int block_first_playable_idx = -1;
 		bool replaying_opener = false;
+		bool playlist_loop = false;
+		bool playlist_stop_stream_enabled = false;
+		bool is_last_playable = false;
+		sm_stop_stream_target_t item_stop_target;
+		sm_stop_stream_target_t playlist_stop_target;
 		{
 			std::lock_guard<std::mutex> lock(state_mutex_);
 			dec.natural_end_reached = true;
 			dec.stop_stream_on_end = settings_.automation.stop_stream_on_video_end;
 			dec.already_triggered_for_playback = automation_.has_triggered_for_current_playback();
-			dec.is_streaming_active = obs_frontend_streaming_active();
 			dec.sequential_playback = settings_.sequential_playback;
 			dec.is_item_looping = settings_.video.loop;
 			isolate_blocks = settings_.isolate_blocks;
 			replaying_opener = block_replaying_opener_once_;
+			playlist_loop = settings_.playlist_loop;
+			playlist_stop_stream_enabled = settings_.stop_stream_on_playlist_end;
+			playlist_stop_target = settings_.playlist_stop_stream_target;
 
 			const int total = static_cast<int>(settings_.playlist.size());
 			for (int i = 0; i < total; ++i) {
@@ -3587,6 +3610,8 @@ private:
 					dec.is_item_looping = settings_.playlist[static_cast<size_t>(i)].loop;
 					dec.stop_stream_on_end =
 						settings_.playlist[static_cast<size_t>(i)].stop_stream_on_end;
+					item_stop_target =
+						settings_.playlist[static_cast<size_t>(i)].stop_stream_target;
 					break;
 				}
 			}
@@ -3610,6 +3635,10 @@ private:
 			};
 
 			if (cur_idx >= 0 && total > 0) {
+				const int last_playable_idx =
+					sm_playlist_find_last_playable_index(settings_.playlist, file_valid);
+				is_last_playable = (last_playable_idx >= 0 && cur_idx == last_playable_idx);
+
 				const sm_block_range_t range = sm_playlist_find_block_range(settings_.playlist, cur_idx);
 				if (range.header_index >= 0) {
 					has_block_header = true;
@@ -3624,15 +3653,23 @@ private:
 			if (next_idx < 0 && !replaying_opener && total > 0) {
 				next_idx = sm_playlist_find_next_in_block(
 					settings_.playlist, cur_idx, isolate_blocks, dec.sequential_playback,
-					settings_.playlist_loop, file_valid);
+					playlist_loop, file_valid);
 			}
 		}
+
+		// Evaluate active streams outside state_mutex_ so libobs output enumeration never locks with state_mutex_
+		if (dec.stop_stream_on_end)
+			dec.is_streaming_active = sm_automation_has_matching_active_stream(item_stop_target);
 
 		const sm_end_action_t action = sm_automation_decide_end_action(dec);
 
 		if (action == sm_end_action_t::SM_END_ACTION_STOP_STREAM) {
-			if (automation_.on_natural_video_end())
-				sm_websocket_emit_automation_triggered(instance_uuid_, source_name());
+			std::vector<std::string> stopped_names;
+			if (automation_.on_natural_video_end(false, &item_stop_target, &stopped_names)) {
+				sm_automation_notify_streams_stopped(stopped_names, "VIDEO_END");
+				sm_websocket_emit_automation_triggered(instance_uuid_, source_name(), "VIDEO_END",
+								       stopped_names);
+			}
 			schedule_dock_refresh();
 			return;
 		}
@@ -3672,15 +3709,23 @@ private:
 			sm_block_end_decision_input_t bdec;
 			bdec.configured_action = block_hdr_copy.block_end_action;
 			bdec.replaying_opener_once = replaying_opener;
-			bdec.is_streaming_active = dec.is_streaming_active;
+			bdec.is_streaming_active =
+				(block_hdr_copy.block_end_action == sm_block_end_action_t::SM_BLOCK_END_STOP_STREAM)
+					? sm_automation_has_matching_active_stream(block_hdr_copy.stop_stream_target)
+					: false;
 			bdec.already_triggered_stop_stream = dec.already_triggered_for_playback;
 			bdec.target_scene = block_hdr_copy.block_end_target_scene;
 			bdec.target_id = block_hdr_copy.block_end_target_id;
 
 			const sm_block_end_action_t b_action = sm_automation_decide_block_end(bdec);
 			if (b_action == sm_block_end_action_t::SM_BLOCK_END_STOP_STREAM) {
-				if (automation_.on_natural_video_end(true))
-					sm_websocket_emit_automation_triggered(instance_uuid_, source_name());
+				std::vector<std::string> stopped_names;
+				if (automation_.on_natural_video_end(true, &block_hdr_copy.stop_stream_target,
+								     &stopped_names)) {
+					sm_automation_notify_streams_stopped(stopped_names, "BLOCK_END");
+					sm_websocket_emit_automation_triggered(instance_uuid_, source_name(),
+									       "BLOCK_END", stopped_names);
+				}
 				schedule_dock_refresh();
 				return;
 			}
@@ -3783,6 +3828,27 @@ private:
 			video_.set_end_behavior(block_hdr_copy.block_end_screen);
 			if (block_hdr_copy.block_end_screen == sm_end_behavior_t::SM_END_CLEAR_SCREEN)
 				video_.stop();
+		}
+
+		// End of playlist / last playable video automation (applies sequentially or directly, unless looping)
+		if (playlist_stop_stream_enabled && is_last_playable && !replaying_opener && !dec.is_item_looping &&
+		    next_idx < 0) {
+			sm_playlist_end_decision_input_t pdec;
+			pdec.stop_stream_on_playlist_end = playlist_stop_stream_enabled;
+			pdec.is_last_playable_item = is_last_playable;
+			pdec.has_next_item = (next_idx >= 0);
+			pdec.is_item_looping = dec.is_item_looping;
+			pdec.is_playlist_looping = playlist_loop;
+			pdec.already_triggered_stop_stream = automation_.has_triggered_for_current_playback();
+			pdec.is_streaming_active = sm_automation_has_matching_active_stream(playlist_stop_target);
+			if (sm_automation_decide_playlist_end_stop_stream(pdec)) {
+				std::vector<std::string> stopped_names;
+				if (automation_.on_natural_video_end(true, &playlist_stop_target, &stopped_names)) {
+					sm_automation_notify_streams_stopped(stopped_names, "PLAYLIST_END");
+					sm_websocket_emit_automation_triggered(instance_uuid_, source_name(),
+									       "PLAYLIST_END", stopped_names);
+				}
+			}
 		}
 
 		schedule_dock_refresh();
@@ -5487,7 +5553,9 @@ std::vector<sm_overlay_template_def_t> sm_get_all_overlay_templates()
 {
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 	const std::string dir = resolve_templates_dir_utf8();
-	const auto builtins = sm_template_discover_builtins(dir);
+	auto builtins = sm_template_discover_builtins(dir);
+	for (auto &b : builtins)
+		sm_template_localize_builtin(&b);
 	const auto cfg = sm_global_config_get();
 	return sm_template_merge_registry(builtins, cfg.overlay_templates);
 #else
@@ -5663,6 +5731,18 @@ bool sm_target_set_playlist_modes(const sm_dock_target_t &target, bool has_seque
 	(void)sequential;
 	(void)has_loop;
 	(void)playlist_loop;
+	return false;
+#endif
+}
+
+bool sm_target_set_stop_stream_on_playlist_end(const sm_dock_target_t &target, bool enabled)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	sm_instance_lease_t inst = find_or_create_target_instance(target, true);
+	return inst ? inst->ws_set_stop_stream_on_playlist_end(enabled) : false;
+#else
+	(void)target;
+	(void)enabled;
 	return false;
 #endif
 }

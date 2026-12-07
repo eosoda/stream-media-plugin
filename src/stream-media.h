@@ -43,6 +43,8 @@ struct sm_scene_dock_snapshot_t {
 	bool has_configured_overlay = false;
 	bool sequential_playback = false;
 	bool playlist_loop = false;
+	bool stop_stream_on_playlist_end = false;
+	sm_stop_stream_target_t playlist_stop_stream_target;
 	bool watch_folder_enabled = false;
 	std::string watch_folder_path;
 	bool watch_folder_include_images = true;
@@ -109,6 +111,8 @@ struct sm_source_profile_t {
 	int default_item_crossfade_ms = 0;
 	sm_transition_type_t default_item_transition = sm_transition_type_t::SM_TRANSITION_CROSSFADE;
 	std::string default_item_target_scene;
+	bool stop_stream_on_playlist_end = false;
+	sm_stop_stream_target_t playlist_stop_stream_target;
 	bool update_watch_folder = false;
 	bool watch_folder_enabled = false;
 	std::string watch_folder_path;
@@ -234,6 +238,7 @@ bool sm_target_play_item_at(const sm_dock_target_t &target, const std::string &i
 			    bool to_program);
 bool sm_target_set_playlist_modes(const sm_dock_target_t &target, bool has_sequential, bool sequential, bool has_loop,
 				  bool playlist_loop);
+bool sm_target_set_stop_stream_on_playlist_end(const sm_dock_target_t &target, bool enabled);
 bool sm_target_relocate_item_file(const sm_dock_target_t &target, const std::string &item_id,
 				  const std::string &new_file_path);
 bool sm_target_export_playlist(const sm_dock_target_t &target, const std::string &file_path);

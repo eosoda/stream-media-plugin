@@ -2,6 +2,39 @@
   StreamMedia Engine — Version History (Changelog)
 ====================================================================
 
+[v1.7.3] — Multistream Stop (Aitum/OBS), UI Polish & Full en-US Locale
+--------------------------------------------------------------------
+* Automatic Multistream Stop (OBS Standard + Aitum Multistream):
+  - Added dedicated trigger to stop streams on the last playable video
+    of the playlist (Source Profile + quick arm button on SM Media
+    Dock), alongside single-video and block-end triggers (never affects
+    local recordings, Replay Buffer, or Virtual Camera).
+  - Native compatibility with Aitum Multistream, Aitum Vertical,
+    obs-multi-rtmp, and custom RTMP/SRT/WHIP outputs even when the
+    standard OBS stream is inactive.
+  - Global and per-trigger target selector ("Which stream to stop":
+    All Active, OBS Standard, Multistream Only, or Specific Outputs)
+    with confirmation toast on the Dock.
+  - WebSocket 5.x API expanded to 57 commands (GetStreamOutputs and
+    SetStopStreamOnPlaylistEnd).
+* Stability, UI Alignment & Full English Localization Fixes:
+  - Fixed OBS startup crash when Multistream plugins are not installed
+    (frontend lifecycle readiness guard).
+  - Unified collapsible section buttons in Yami theme and added auto-
+    scroll when expanding sections in overlay and item dialogs.
+  - Localized all 5 built-in overlay templates, overlay default names,
+    and slot editor placeholders in en-US/pt-BR (926 keys in parity).
+  - Compacted the Accent Color hex input (150 px) next to its swatch.
+
+[v1.7.2] — Program Overlay Delay (1.0s) & Composite Video+Overlay Preview
+--------------------------------------------------------------------
+* Configurable Source/Item Program delay for overlays (1.0s default,
+  0.0s to 60.0s) while keeping Preview overlays immediately visible.
+* Composite Video + Overlay preview in the Dock PRV · CUE monitor
+  (with GC toggle) and inside the Trim Preview editor.
+* Fixed Edit Overlay & Template Manager dialog layouts with QScrollArea
+  so expanding advanced/excluded sections never crushes inner lists.
+
 [v1.7.1] — Canvas-First Template Studio, Global Overlays (DSK) & SM Overlays Dock
 --------------------------------------------------------------------
 * Redesigned Canvas-First Template Studio (Focus on 1920x1080 Stage):

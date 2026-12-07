@@ -2,6 +2,39 @@
   StreamMedia Engine — Histórico de Versões (Changelog)
 ====================================================================
 
+[v1.7.3] — Encerramento Multistream (Aitum/OBS), UI & Tradução en-US
+--------------------------------------------------------------------
+* Encerramento Automático de Transmissão Multistream (OBS + Aitum):
+  - Novo gatilho dedicado para encerrar transmissão no último vídeo da
+    playlist (Perfil da Fonte + botão rápido na Dock SM Media), além
+    dos gatilhos por vídeo individual e por bloco isolado (nunca afeta
+    gravações locais, Replay Buffer ou Virtual Camera).
+  - Compatibilidade nativa com Aitum Multistream, Aitum Vertical,
+    obs-multi-rtmp e saídas RTMP/SRT/WHIP mesmo quando a transmissão
+    padrão do OBS estiver desligada.
+  - Seletor global e por gatilho "Qual transmissão encerrar" (Todas,
+    OBS padrão, Multistream ou Saídas específicas) e toast na Dock.
+  - API WebSocket 5.x ampliada para 57 comandos (GetStreamOutputs e
+    SetStopStreamOnPlaylistEnd).
+* Correções de Estabilidade, UI & Tradução Completa (en-US / pt-BR):
+  - Corrigido crash na inicialização do OBS quando não há plugins
+    Multistream instalados (guarda de inicialização do frontend).
+  - Botões colapsáveis padronizados no tema Yami com auto-scroll
+    automático para mostrar o conteúdo ao expandir.
+  - Tradução completa para inglês (en-US) dos 5 templates embutidos,
+    sugestões de overlay e placeholders (926 chaves em paridade).
+  - Campo de entrada de Cor de Destaque compactado (150 px) ao lado
+    do botão de amostra de cor.
+
+[v1.7.2] — Atraso de Overlay (1,0 s) & Preview Composto Vídeo + Overlay
+--------------------------------------------------------------------
+* Exibição programada do overlay ao entrar no Program (1,0 s padrão,
+  configurável por fonte e por vídeo entre 0,0 s e 60,0 s).
+* Preview composto Vídeo + Overlay no mini-player PRV · CUE (toggle GC)
+  e no Trim Preview do editor de vídeo.
+* Corrigido layout de Editar Overlay e Gerenciador de Templates com
+  QScrollArea e quebra de texto sem esmagamento ao expandir seções.
+
 [v1.7.1] — Template Studio Canvas-First, Overlays Globais (DSK) & Dock SM Overlays
 --------------------------------------------------------------------
 * Template Studio Redesenhado (Foco Total no Canvas 1920x1080):

@@ -6,9 +6,18 @@ Copyright (C) 2026 StreamMedia Contributors
 #include "automation/stream-automation.h"
 #include "settings/settings.h"
 
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <cstring>
+#include <filesystem>
+#include <unordered_set>
+
 #if defined(SM_HAS_FRONTEND) && !defined(SM_STANDALONE_TESTS)
 #include <obs-frontend-api.h>
 #include <obs-module.h>
+#include <obs.h>
+#include <util/platform.h>
 #endif
 
 #if defined(SM_HAS_QT) && !defined(SM_STANDALONE_TESTS)
@@ -21,38 +30,132 @@ namespace sm {
 
 namespace {
 
-bool default_is_streaming_active()
+std::string to_lower_trim_ascii(std::string s)
 {
-#if defined(SM_HAS_FRONTEND) && !defined(SM_STANDALONE_TESTS)
-	return obs_frontend_streaming_active();
-#else
-	return false;
-#endif
+	auto is_ws = [](unsigned char c) { return std::isspace(c) != 0; };
+	while (!s.empty() && is_ws(static_cast<unsigned char>(s.front())))
+		s.erase(s.begin());
+	while (!s.empty() && is_ws(static_cast<unsigned char>(s.back())))
+		s.pop_back();
+	std::transform(s.begin(), s.end(), s.begin(),
+		       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	return s;
 }
 
-void default_stop_streaming_only()
+bool iequals_trimmed(const std::string &a, const std::string &b)
 {
-#if defined(SM_HAS_FRONTEND) && !defined(SM_STANDALONE_TESTS)
-#if defined(SM_HAS_QT)
-	if (QApplication::instance()) {
-		QMetaObject::invokeMethod(
-			QApplication::instance(),
-			[]() {
-				if (obs_frontend_streaming_active())
-					obs_frontend_streaming_stop();
-			},
-			Qt::QueuedConnection);
-		return;
+	return to_lower_trim_ascii(a) == to_lower_trim_ascii(b);
+}
+
+std::string join_names(const std::vector<std::string> &names)
+{
+	std::string out;
+	for (size_t i = 0; i < names.size(); ++i) {
+		if (i > 0)
+			out += ", ";
+		out += names[i];
 	}
-#endif
-	if (obs_frontend_streaming_active())
-		obs_frontend_streaming_stop();
-#endif
+	return out;
+}
+
+std::mutex g_stream_stopped_cb_mutex;
+std::function<void(const std::vector<std::string> &, const std::string &)> g_stream_stopped_cb;
+std::atomic<bool> g_frontend_ready{false};
+
+bool default_is_streaming_active(const sm_stop_stream_target_t &override_policy)
+{
+	return sm_automation_has_matching_active_stream(override_policy);
+}
+
+std::vector<std::string> default_stop_streaming_targets(const sm_stop_stream_target_t &override_policy)
+{
+	return sm_automation_stop_matching_streams(override_policy);
 }
 
 std::mutex g_scene_history_mutex;
 std::string g_current_program_scene;
 std::string g_previous_program_scene;
+
+#if defined(SM_HAS_FRONTEND) && !defined(SM_STANDALONE_TESTS)
+void collect_aitum_profile_outputs(obs_data_t *container, std::vector<std::string> *out_names)
+{
+	if (!container || !out_names)
+		return;
+	obs_data_array_t *arr = obs_data_get_array(container, "outputs");
+	if (!arr)
+		return;
+	const size_t count = obs_data_array_count(arr);
+	for (size_t i = 0; i < count; ++i) {
+		obs_data_t *entry = obs_data_array_item(arr, i);
+		if (!entry)
+			continue;
+		const char *nm = obs_data_get_string(entry, "name");
+		if (nm && nm[0] != '\0')
+			out_names->emplace_back(nm);
+		obs_data_release(entry);
+	}
+	obs_data_array_release(arr);
+}
+
+std::vector<std::string> discover_aitum_configured_output_names()
+{
+	std::vector<std::string> names;
+	char *mod_cfg = obs_module_config_path("");
+	if (!mod_cfg)
+		return names;
+	std::filesystem::path cfg_dir = sm_path_from_utf8(mod_cfg);
+	bfree(mod_cfg);
+
+	if (cfg_dir.filename().empty() && cfg_dir.has_parent_path())
+		cfg_dir = cfg_dir.parent_path();
+	const std::filesystem::path aitum_cfg = cfg_dir.parent_path() / "aitum-multistream" / "config.json";
+	std::error_code ec;
+	if (!std::filesystem::exists(aitum_cfg, ec))
+		return names;
+
+	obs_data_t *cfg = obs_data_create_from_json_file(sm_path_to_utf8(aitum_cfg).c_str());
+	if (!cfg)
+		return names;
+
+	std::string cur_profile;
+	if (sm_automation_is_frontend_ready()) {
+		if (char *cur_profile_c = obs_frontend_get_current_profile()) {
+			cur_profile = cur_profile_c;
+			bfree(cur_profile_c);
+		}
+	}
+
+	bool matched_profile = false;
+	obs_data_array_t *profiles = obs_data_get_array(cfg, "profiles");
+	if (profiles) {
+		const size_t pcount = obs_data_array_count(profiles);
+		for (size_t i = 0; i < pcount; ++i) {
+			obs_data_t *prof = obs_data_array_item(profiles, i);
+			if (!prof)
+				continue;
+			const char *pname = obs_data_get_string(prof, "name");
+			if (!cur_profile.empty() && pname && cur_profile == pname) {
+				collect_aitum_profile_outputs(prof, &names);
+				matched_profile = true;
+			}
+			obs_data_release(prof);
+		}
+		if (!matched_profile) {
+			for (size_t i = 0; i < pcount; ++i) {
+				obs_data_t *prof = obs_data_array_item(profiles, i);
+				if (!prof)
+					continue;
+				collect_aitum_profile_outputs(prof, &names);
+				obs_data_release(prof);
+			}
+		}
+		obs_data_array_release(profiles);
+	}
+	collect_aitum_profile_outputs(cfg, &names);
+	obs_data_release(cfg);
+	return names;
+}
+#endif
 
 } // namespace
 
@@ -134,6 +237,351 @@ sm_block_end_action_t sm_automation_decide_block_end(const sm_block_end_decision
 	default:
 		return in.configured_action;
 	}
+}
+
+std::string sm_stream_normalize_display_name(const std::string &raw_name, std::string *out_provider)
+{
+	auto set_prov = [&](const char *p) {
+		if (out_provider)
+			*out_provider = p;
+	};
+	if (raw_name == SM_STREAM_TARGET_OBS_MAIN) {
+		set_prov("obs");
+		return "OBS";
+	}
+	struct prefix_map_t {
+		const char *prefix;
+		const char *provider;
+	};
+	static constexpr prefix_map_t kPrefixes[] = {
+		{"aitum_multi_output_", "aitum-multistream"},
+		{"aitum_vertical_", "aitum-vertical"},
+		{"multi_rtmp_", "multistream"},
+		{"rtmp_multi_", "multistream"},
+	};
+	for (const auto &entry : kPrefixes) {
+		const size_t len = std::strlen(entry.prefix);
+		if (raw_name.size() > len && raw_name.compare(0, len, entry.prefix) == 0) {
+			set_prov(entry.provider);
+			return raw_name.substr(len);
+		}
+	}
+	set_prov("multistream");
+	return raw_name;
+}
+
+sm_stop_stream_target_t sm_stream_resolve_target_policy(const sm_stop_stream_target_t &override_policy,
+							const sm_stop_stream_target_t &global_default)
+{
+	if (override_policy.scope != sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL)
+		return override_policy;
+	if (global_default.scope != sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL)
+		return global_default;
+	sm_stop_stream_target_t fallback;
+	fallback.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_ALL_ACTIVE;
+	return fallback;
+}
+
+std::vector<sm_stream_output_info_t> sm_stream_filter_matching_outputs(const std::vector<sm_stream_output_info_t> &outputs,
+								       const sm_stop_stream_target_t &resolved_policy,
+								       bool active_only)
+{
+	std::vector<sm_stream_output_info_t> matched;
+	for (const auto &o : outputs) {
+		if (active_only && !(o.is_active || o.is_reconnecting))
+			continue;
+		bool ok = false;
+		switch (resolved_policy.scope) {
+		case sm_stop_stream_scope_t::SM_STOP_STREAM_OBS_MAIN_ONLY:
+			ok = o.is_obs_main;
+			break;
+		case sm_stop_stream_scope_t::SM_STOP_STREAM_MULTISTREAM_ONLY:
+			ok = !o.is_obs_main;
+			break;
+		case sm_stop_stream_scope_t::SM_STOP_STREAM_SPECIFIC_TARGETS:
+			for (const auto &t : resolved_policy.targets) {
+				if (to_lower_trim_ascii(t).empty())
+					continue;
+				if (o.is_obs_main && iequals_trimmed(t, SM_STREAM_TARGET_OBS_MAIN)) {
+					ok = true;
+					break;
+				}
+				if (iequals_trimmed(t, o.raw_name) || iequals_trimmed(t, o.display_name)) {
+					ok = true;
+					break;
+				}
+			}
+			break;
+		case sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL:
+		case sm_stop_stream_scope_t::SM_STOP_STREAM_ALL_ACTIVE:
+		default:
+			ok = true;
+			break;
+		}
+		if (ok)
+			matched.push_back(o);
+	}
+	return matched;
+}
+
+bool sm_automation_decide_playlist_end_stop_stream(const sm_playlist_end_decision_input_t &in)
+{
+	if (!in.stop_stream_on_playlist_end)
+		return false;
+	if (!in.is_last_playable_item)
+		return false;
+	if (in.has_next_item)
+		return false;
+	if (in.is_item_looping || in.is_playlist_looping)
+		return false;
+	if (!in.is_streaming_active)
+		return false;
+	if (in.already_triggered_stop_stream)
+		return false;
+	return true;
+}
+
+void sm_automation_set_frontend_ready(bool ready)
+{
+	g_frontend_ready.store(ready, std::memory_order_release);
+}
+
+bool sm_automation_is_frontend_ready()
+{
+	return g_frontend_ready.load(std::memory_order_acquire);
+}
+
+bool sm_stream_is_obs_builtin_main_output_name(const std::string &raw_name)
+{
+	const std::string low = to_lower_trim_ascii(raw_name);
+	static constexpr const char *kObsMainNames[] = {
+		"simple_stream",
+		"adv_stream",
+		"simple_stream_multitrack",
+		"adv_stream_multitrack",
+		"multitrack_video_stream",
+		"default_service",
+	};
+	for (const char *n : kObsMainNames) {
+		if (low == n)
+			return true;
+	}
+	return false;
+}
+
+std::vector<sm_stream_output_info_t> sm_automation_list_stream_outputs(bool include_configured_offline)
+{
+	std::vector<sm_stream_output_info_t> out;
+#if defined(SM_HAS_FRONTEND) && !defined(SM_STANDALONE_TESTS)
+	const bool frontend_ready = sm_automation_is_frontend_ready();
+	const bool main_streaming_active = frontend_ready && obs_frontend_streaming_active();
+	obs_output_t *main_out = main_streaming_active ? obs_frontend_get_streaming_output() : nullptr;
+	{
+		sm_stream_output_info_t main_info;
+		main_info.raw_name = SM_STREAM_TARGET_OBS_MAIN;
+		const char *loc = obs_module_text("StopStreamObsMainName");
+		main_info.display_name = (loc && loc[0] != '\0') ? std::string(loc) : std::string("OBS");
+		main_info.provider = "obs";
+		main_info.is_obs_main = true;
+		main_info.is_active = main_streaming_active;
+		if (main_out)
+			main_info.is_reconnecting = obs_output_reconnecting(main_out);
+		out.push_back(std::move(main_info));
+	}
+
+	if (!frontend_ready) {
+		if (main_out)
+			obs_output_release(main_out);
+		return out;
+	}
+
+	struct enum_ctx_t {
+		obs_output_t *main_out;
+		std::vector<sm_stream_output_info_t> *out;
+	} ctx{main_out, &out};
+
+	obs_enum_outputs(
+		[](void *param, obs_output_t *o) -> bool {
+			auto *c = static_cast<enum_ctx_t *>(param);
+			if (!o || o == c->main_out)
+				return true;
+			if ((obs_output_get_flags(o) & OBS_OUTPUT_SERVICE) == 0)
+				return true;
+			const char *nm = obs_output_get_name(o);
+			if (!nm || nm[0] == '\0' || sm_stream_is_obs_builtin_main_output_name(nm))
+				return true;
+			sm_stream_output_info_t info;
+			info.raw_name = nm;
+			info.display_name = sm_stream_normalize_display_name(info.raw_name, &info.provider);
+			info.is_obs_main = false;
+			info.is_active = obs_output_active(o);
+			info.is_reconnecting = obs_output_reconnecting(o);
+			c->out->push_back(std::move(info));
+			return true;
+		},
+		&ctx);
+
+	if (main_out)
+		obs_output_release(main_out);
+
+	if (include_configured_offline) {
+		std::unordered_set<std::string> seen;
+		for (const auto &info : out) {
+			seen.insert(to_lower_trim_ascii(info.raw_name));
+			seen.insert(to_lower_trim_ascii(info.display_name));
+		}
+		for (const std::string &nm : discover_aitum_configured_output_names()) {
+			const std::string key = to_lower_trim_ascii(nm);
+			const std::string prefixed = "aitum_multi_output_" + nm;
+			if (key.empty() || seen.count(key) || seen.count(to_lower_trim_ascii(prefixed)))
+				continue;
+			seen.insert(key);
+			sm_stream_output_info_t off;
+			off.raw_name = prefixed;
+			off.display_name = nm;
+			off.provider = "aitum-multistream";
+			off.is_obs_main = false;
+			off.is_active = false;
+			off.is_reconnecting = false;
+			out.push_back(std::move(off));
+		}
+	}
+#else
+	(void)include_configured_offline;
+#endif
+	return out;
+}
+
+bool sm_automation_has_matching_active_stream(const sm_stop_stream_target_t &override_policy)
+{
+#if defined(SM_HAS_FRONTEND) && !defined(SM_STANDALONE_TESTS)
+	const sm_stop_stream_target_t resolved =
+		sm_stream_resolve_target_policy(override_policy, sm_global_config_get().stop_stream_default_target);
+	const auto outputs = sm_automation_list_stream_outputs(false);
+	return !sm_stream_filter_matching_outputs(outputs, resolved, true).empty();
+#else
+	(void)override_policy;
+	return false;
+#endif
+}
+
+std::vector<std::string> sm_automation_stop_matching_streams(const sm_stop_stream_target_t &override_policy)
+{
+	std::vector<std::string> stopped_names;
+#if defined(SM_HAS_FRONTEND) && !defined(SM_STANDALONE_TESTS)
+	if (!sm_automation_is_frontend_ready())
+		return stopped_names;
+	const sm_stop_stream_target_t resolved =
+		sm_stream_resolve_target_policy(override_policy, sm_global_config_get().stop_stream_default_target);
+	const auto outputs = sm_automation_list_stream_outputs(false);
+	const auto matched = sm_stream_filter_matching_outputs(outputs, resolved, true);
+	if (matched.empty())
+		return stopped_names;
+
+	bool stop_obs_main = false;
+	std::unordered_set<std::string> extra_raw_names;
+	for (const auto &m : matched) {
+		if (m.is_obs_main)
+			stop_obs_main = true;
+		else
+			extra_raw_names.insert(m.raw_name);
+		stopped_names.push_back(m.display_name);
+	}
+
+	if (stop_obs_main) {
+#if defined(SM_HAS_QT)
+		if (QApplication::instance()) {
+			QMetaObject::invokeMethod(
+				QApplication::instance(),
+				[]() {
+					if (obs_frontend_streaming_active())
+						obs_frontend_streaming_stop();
+				},
+				Qt::QueuedConnection);
+		} else if (obs_frontend_streaming_active()) {
+			obs_frontend_streaming_stop();
+		}
+#else
+		if (obs_frontend_streaming_active())
+			obs_frontend_streaming_stop();
+#endif
+	}
+
+	if (!extra_raw_names.empty()) {
+		obs_output_t *main_out =
+			obs_frontend_streaming_active() ? obs_frontend_get_streaming_output() : nullptr;
+		std::vector<obs_output_t *> to_stop;
+		struct collect_ctx_t {
+			obs_output_t *main_out;
+			const std::unordered_set<std::string> *targets;
+			std::vector<obs_output_t *> *to_stop;
+		} cctx{main_out, &extra_raw_names, &to_stop};
+
+		obs_enum_outputs(
+			[](void *param, obs_output_t *o) -> bool {
+				auto *c = static_cast<collect_ctx_t *>(param);
+				if (!o || o == c->main_out)
+					return true;
+				if ((obs_output_get_flags(o) & OBS_OUTPUT_SERVICE) == 0)
+					return true;
+				if (!(obs_output_active(o) || obs_output_reconnecting(o)))
+					return true;
+				const char *nm = obs_output_get_name(o);
+				if (nm && !sm_stream_is_obs_builtin_main_output_name(nm) && c->targets->count(nm)) {
+					if (obs_output_t *ref = obs_output_get_ref(o))
+						c->to_stop->push_back(ref);
+				}
+				return true;
+			},
+			&cctx);
+
+		if (main_out)
+			obs_output_release(main_out);
+
+		for (obs_output_t *ref : to_stop) {
+			obs_queue_task(
+				OBS_TASK_GRAPHICS,
+				[](void *param) {
+					auto *o = static_cast<obs_output_t *>(param);
+					if (!o)
+						return;
+					if (obs_output_active(o) || obs_output_reconnecting(o))
+						obs_output_stop(o);
+					obs_output_release(o);
+				},
+				ref, false);
+		}
+	}
+
+	if (!stopped_names.empty()) {
+		blog(LOG_INFO, "[StreamMedia] Stop Stream automation stopped: %s",
+		     join_names(stopped_names).c_str());
+	}
+#else
+	(void)override_policy;
+#endif
+	return stopped_names;
+}
+
+void sm_automation_set_stream_stopped_callback(
+	std::function<void(const std::vector<std::string> &stopped_names, const std::string &trigger_reason)> cb)
+{
+	std::lock_guard<std::mutex> lock(g_stream_stopped_cb_mutex);
+	g_stream_stopped_cb = std::move(cb);
+}
+
+void sm_automation_notify_streams_stopped(const std::vector<std::string> &stopped_names,
+					  const std::string &trigger_reason)
+{
+	if (stopped_names.empty())
+		return;
+	std::function<void(const std::vector<std::string> &, const std::string &)> cb;
+	{
+		std::lock_guard<std::mutex> lock(g_stream_stopped_cb_mutex);
+		cb = g_stream_stopped_cb;
+	}
+	if (cb)
+		cb(stopped_names, trigger_reason);
 }
 
 bool sm_automation_should_fire_cue(int64_t position_ms, int64_t effective_end_ms, int64_t cue_remaining_ms,
@@ -311,15 +759,22 @@ void sm_stream_automation_t::on_restarting()
 	triggered_for_playback_ = false;
 }
 
-bool sm_stream_automation_t::on_natural_video_end(bool force_option_enabled)
+bool sm_stream_automation_t::on_natural_video_end(bool force_option_enabled,
+						 const sm_stop_stream_target_t *target_override,
+						 std::vector<std::string> *out_stopped_names)
 {
 	std::function<void()> stop_fn;
 	std::function<void()> on_trig;
 	bool should_stop = false;
+	bool used_custom_hook = false;
+	const sm_stop_stream_target_t effective_override =
+		target_override ? *target_override : sm_stop_stream_target_t{};
 
 	{
 		std::lock_guard<std::mutex> lock(mutex_);
-		const bool streaming_now = is_streaming_fn_ ? is_streaming_fn_() : default_is_streaming_active();
+		used_custom_hook = static_cast<bool>(stop_stream_fn_);
+		const bool streaming_now = is_streaming_fn_ ? is_streaming_fn_()
+							    : default_is_streaming_active(effective_override);
 
 		sm_automation_eval_t eval;
 		eval.option_enabled = force_option_enabled || stop_stream_on_video_end_;
@@ -342,10 +797,14 @@ bool sm_stream_automation_t::on_natural_video_end(bool force_option_enabled)
 	if (!should_stop)
 		return false;
 
-	if (stop_fn) {
+	if (used_custom_hook && stop_fn) {
 		stop_fn();
+		if (out_stopped_names)
+			out_stopped_names->clear();
 	} else {
-		default_stop_streaming_only();
+		const std::vector<std::string> stopped = default_stop_streaming_targets(effective_override);
+		if (out_stopped_names)
+			*out_stopped_names = stopped;
 	}
 	if (on_trig)
 		on_trig();

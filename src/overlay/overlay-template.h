@@ -131,6 +131,7 @@ bool sm_template_parse_manifest_from_html(const std::string &html_content, sm_ov
 bool sm_template_load_from_file(const std::string &html_path_utf8, sm_overlay_template_def_t *out_def,
 				std::string *out_error = nullptr);
 std::vector<sm_overlay_template_def_t> sm_template_discover_builtins(const std::string &templates_dir_utf8);
+void sm_template_localize_builtin(sm_overlay_template_def_t *def);
 std::vector<sm_overlay_template_def_t>
 sm_template_merge_registry(const std::vector<sm_overlay_template_def_t> &builtins,
 			   const std::vector<sm_overlay_template_def_t> &user_templates);

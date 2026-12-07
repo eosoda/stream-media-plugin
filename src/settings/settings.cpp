@@ -228,6 +228,42 @@ bool skip_json_value(const std::string &s, size_t &pos)
 	return true;
 }
 
+std::vector<std::string> parse_string_array_json(const std::string &arr_json)
+{
+	std::vector<std::string> out;
+	size_t pos = 0;
+	skip_ws(arr_json, pos);
+	if (pos >= arr_json.size() || arr_json[pos] != '[')
+		return out;
+	++pos;
+	while (pos < arr_json.size()) {
+		skip_ws(arr_json, pos);
+		if (pos >= arr_json.size() || arr_json[pos] == ']')
+			break;
+		if (arr_json[pos] == ',') {
+			++pos;
+			continue;
+		}
+		std::string s;
+		if (!parse_json_string_at(arr_json, pos, &s))
+			break;
+		if (!s.empty() && std::find(out.begin(), out.end(), s) == out.end())
+			out.push_back(std::move(s));
+	}
+	return out;
+}
+
+void write_string_array_json(std::ostringstream &oss, const std::vector<std::string> &items)
+{
+	oss << "[";
+	for (size_t i = 0; i < items.size(); ++i) {
+		if (i > 0)
+			oss << ",";
+		oss << "\"" << json_escape(items[i]) << "\"";
+	}
+	oss << "]";
+}
+
 bool parse_json_bool(const std::string &json, const std::string &key, bool default_val)
 {
 	const std::string token = "\"" + key + "\"";
@@ -631,6 +667,23 @@ sm_audio_norm_mode_t sm_audio_norm_mode_from_int(int value)
 	}
 }
 
+sm_stop_stream_scope_t sm_stop_stream_scope_from_int(int value)
+{
+	switch (value) {
+	case 1:
+		return sm_stop_stream_scope_t::SM_STOP_STREAM_ALL_ACTIVE;
+	case 2:
+		return sm_stop_stream_scope_t::SM_STOP_STREAM_OBS_MAIN_ONLY;
+	case 3:
+		return sm_stop_stream_scope_t::SM_STOP_STREAM_MULTISTREAM_ONLY;
+	case 4:
+		return sm_stop_stream_scope_t::SM_STOP_STREAM_SPECIFIC_TARGETS;
+	case 0:
+	default:
+		return sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL;
+	}
+}
+
 void sm_resolve_item_audio_policy(const sm_playlist_item_t &item, const sm_global_config_t &gcfg, double *out_gain_db,
 				  bool *out_norm_enabled, double *out_target_lufs, double *out_max_gain_db,
 				  int *out_fade_out_ms)
@@ -1024,8 +1077,11 @@ std::string sm_playlist_serialize_json(const std::vector<sm_playlist_item_t> &it
 		    << ","
 		    << "\"audio_norm_mode\":" << static_cast<int>(it.audio_norm_mode) << ","
 		    << "\"audio_fade_out_ms\":"
-		    << ((it.audio_fade_out_ms < 0) ? -1 : sm_clamp_fade_out_ms(it.audio_fade_out_ms))
-		    << "}";
+		    << ((it.audio_fade_out_ms < 0) ? -1 : sm_clamp_fade_out_ms(it.audio_fade_out_ms)) << ","
+		    << "\"stop_stream_scope\":" << static_cast<int>(it.stop_stream_target.scope) << ","
+		    << "\"stop_stream_targets\":";
+		write_string_array_json(oss, it.stop_stream_target.targets);
+		oss << "}";
 	}
 	oss << "]";
 	return oss.str();
@@ -1199,9 +1255,18 @@ bool sm_playlist_deserialize_json(const std::string &json, std::vector<sm_playli
 					else if (key == "audio_fade_out_ms") {
 						const int v = std::stoi(num_str);
 						item.audio_fade_out_ms = (v < 0) ? -1 : sm_clamp_fade_out_ms(v);
+					} else if (key == "stop_stream_scope") {
+						item.stop_stream_target.scope =
+							sm_stop_stream_scope_from_int(std::stoi(num_str));
 					}
 				} catch (...) {
 				}
+			} else if (key == "stop_stream_targets" && json[pos] == '[') {
+				const size_t arr_start = pos;
+				if (!skip_json_value(json, pos))
+					return false;
+				item.stop_stream_target.targets =
+					parse_string_array_json(json.substr(arr_start, pos - arr_start));
 			} else if (key == "overlay_template_data" && json[pos] == '{') {
 				const size_t obj_start = pos;
 				if (!skip_json_value(json, pos))
@@ -1738,6 +1803,19 @@ int sm_playlist_find_first_playable_in_block(const std::vector<sm_playlist_item_
 	return -1;
 }
 
+int sm_playlist_find_last_playable_index(const std::vector<sm_playlist_item_t> &playlist,
+					 const std::function<bool(const std::string &)> &is_file_valid)
+{
+	for (int i = static_cast<int>(playlist.size()) - 1; i >= 0; --i) {
+		const auto &it = playlist[static_cast<size_t>(i)];
+		if (it.item_type == sm_item_type_t::SM_ITEM_HEADER)
+			continue;
+		if (!is_file_valid || is_file_valid(it.file_path))
+			return i;
+	}
+	return -1;
+}
+
 int sm_playlist_find_next_in_block(const std::vector<sm_playlist_item_t> &items, int current_index,
 				   bool isolate_blocks, bool sequential_playback, bool playlist_loop,
 				   const std::function<bool(const std::string &)> &file_valid_fn)
@@ -2001,42 +2079,6 @@ bool extract_json_array_for_key(const std::string &json, const std::string &key,
 	return true;
 }
 
-std::vector<std::string> parse_string_array_json(const std::string &arr_json)
-{
-	std::vector<std::string> out;
-	size_t pos = 0;
-	skip_ws(arr_json, pos);
-	if (pos >= arr_json.size() || arr_json[pos] != '[')
-		return out;
-	++pos;
-	while (pos < arr_json.size()) {
-		skip_ws(arr_json, pos);
-		if (pos >= arr_json.size() || arr_json[pos] == ']')
-			break;
-		if (arr_json[pos] == ',') {
-			++pos;
-			continue;
-		}
-		std::string s;
-		if (!parse_json_string_at(arr_json, pos, &s))
-			break;
-		if (!s.empty() && std::find(out.begin(), out.end(), s) == out.end())
-			out.push_back(std::move(s));
-	}
-	return out;
-}
-
-void write_string_array_json(std::ostringstream &oss, const std::vector<std::string> &items)
-{
-	oss << "[";
-	for (size_t i = 0; i < items.size(); ++i) {
-		if (i > 0)
-			oss << ",";
-		oss << "\"" << json_escape(items[i]) << "\"";
-	}
-	oss << "]";
-}
-
 std::vector<sm_dock_tab_t> parse_dock_tabs_json(const std::string &arr_json)
 {
 	std::vector<sm_dock_tab_t> out;
@@ -2188,6 +2230,7 @@ std::string sm_global_config_serialize_json(const sm_global_config_t &config)
 	    << "  \"dock_tabs_include_auto\": " << (config.dock_tabs_include_auto ? "true" : "false") << ",\n"
 	    << "  \"dock_active_tab_id\": \"" << json_escape(config.dock_active_tab_id) << "\",\n"
 	    << "  \"overlay_auto_link_on_create\": " << (config.overlay_auto_link_on_create ? "true" : "false") << ",\n"
+	    << "  \"stop_stream_default_scope\": " << static_cast<int>(config.stop_stream_default_target.scope) << ",\n"
 	    << "  \"dock_tabs\": [";
 	for (size_t i = 0; i < config.dock_tabs.size(); ++i) {
 		const auto &t = config.dock_tabs[i];
@@ -2221,6 +2264,8 @@ std::string sm_global_config_serialize_json(const sm_global_config_t &config)
 	write_string_array_json(oss, config.overlay_dock_pinned);
 	oss << ",\n  \"overlay_dock_collapsed\": ";
 	write_string_array_json(oss, config.overlay_dock_collapsed);
+	oss << ",\n  \"stop_stream_default_targets\": ";
+	write_string_array_json(oss, config.stop_stream_default_target.targets);
 	oss << "\n}\n";
 	return oss.str();
 }
@@ -2334,6 +2379,14 @@ bool sm_global_config_deserialize_json(const std::string &json, sm_global_config
 	std::string ov_collapsed_arr;
 	if (extract_json_array_for_key(json, "overlay_dock_collapsed", &ov_collapsed_arr))
 		parsed.overlay_dock_collapsed = parse_string_array_json(ov_collapsed_arr);
+
+	parsed.stop_stream_default_target.scope =
+		sm_stop_stream_scope_from_int(parse_json_int(top, "stop_stream_default_scope", 1));
+	if (parsed.stop_stream_default_target.scope == sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL)
+		parsed.stop_stream_default_target.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_ALL_ACTIVE;
+	std::string stop_targets_arr;
+	if (extract_json_array_for_key(json, "stop_stream_default_targets", &stop_targets_arr))
+		parsed.stop_stream_default_target.targets = parse_string_array_json(stop_targets_arr);
 
 	*out_config = parsed;
 	return true;
@@ -2560,6 +2613,10 @@ void sm_settings_apply_defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "default_item_transition",
 				 static_cast<int>(sm_transition_type_t::SM_TRANSITION_CROSSFADE));
 	obs_data_set_default_string(settings, "default_item_target_scene", "");
+	obs_data_set_default_bool(settings, "stop_stream_on_playlist_end", false);
+	obs_data_set_default_int(settings, "playlist_stop_stream_scope",
+				 static_cast<int>(sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL));
+	obs_data_set_default_string(settings, "playlist_stop_stream_targets", "");
 }
 
 sm_source_settings_t sm_settings_load_from_data(obs_data_t *settings)
@@ -2674,6 +2731,12 @@ sm_source_settings_t sm_settings_load_from_data(obs_data_t *settings)
 		sm_transition_type_from_int(static_cast<int>(obs_data_get_int(settings, "default_item_transition")));
 	const char *def_scene = obs_data_get_string(settings, "default_item_target_scene");
 	out.default_item_target_scene = def_scene ? def_scene : "";
+	out.stop_stream_on_playlist_end = obs_data_get_bool(settings, "stop_stream_on_playlist_end");
+	out.playlist_stop_stream_target.scope =
+		sm_stop_stream_scope_from_int(static_cast<int>(obs_data_get_int(settings, "playlist_stop_stream_scope")));
+	const char *pl_stop_targets = obs_data_get_string(settings, "playlist_stop_stream_targets");
+	if (pl_stop_targets && pl_stop_targets[0] != '\0')
+		out.playlist_stop_stream_target.targets = parse_string_array_json(pl_stop_targets);
 
 	return out;
 }
@@ -2742,6 +2805,14 @@ void sm_settings_save_to_data(const sm_source_settings_t &settings, obs_data_t *
 	obs_data_set_int(data, "default_item_crossfade_ms", sm_clamp_crossfade_ms(settings.default_item_crossfade_ms));
 	obs_data_set_int(data, "default_item_transition", static_cast<int>(settings.default_item_transition));
 	obs_data_set_string(data, "default_item_target_scene", settings.default_item_target_scene.c_str());
+	obs_data_set_bool(data, "stop_stream_on_playlist_end", settings.stop_stream_on_playlist_end);
+	obs_data_set_int(data, "playlist_stop_stream_scope",
+			 static_cast<int>(settings.playlist_stop_stream_target.scope));
+	{
+		std::ostringstream toss;
+		write_string_array_json(toss, settings.playlist_stop_stream_target.targets);
+		obs_data_set_string(data, "playlist_stop_stream_targets", toss.str().c_str());
+	}
 }
 
 void sm_global_config_load_default()

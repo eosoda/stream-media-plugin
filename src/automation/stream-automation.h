@@ -65,6 +65,46 @@ struct sm_block_end_decision_input_t {
 // Evaluates which block-end action should execute when reaching the end of an isolated block.
 sm_block_end_action_t sm_automation_decide_block_end(const sm_block_end_decision_input_t &in);
 
+struct sm_stream_output_info_t {
+	std::string raw_name;     // "__obs_main__", "aitum_multi_output_Instagram", etc.
+	std::string display_name; // "OBS Padrão", "Instagram", etc.
+	std::string provider;     // "obs", "aitum-multistream", "aitum-vertical", "multistream"
+	bool is_obs_main = false;
+	bool is_active = false;
+	bool is_reconnecting = false;
+};
+
+struct sm_playlist_end_decision_input_t {
+	bool stop_stream_on_playlist_end = false;
+	bool is_last_playable_item = false;
+	bool has_next_item = false;
+	bool is_item_looping = false;
+	bool is_playlist_looping = false;
+	bool is_streaming_active = false;
+	bool already_triggered_stop_stream = false;
+};
+
+// Pure Multistream target resolution & filtering helpers (testable without OBS/Qt)
+std::string sm_stream_normalize_display_name(const std::string &raw_name, std::string *out_provider = nullptr);
+sm_stop_stream_target_t sm_stream_resolve_target_policy(const sm_stop_stream_target_t &override_policy,
+							const sm_stop_stream_target_t &global_default);
+std::vector<sm_stream_output_info_t> sm_stream_filter_matching_outputs(const std::vector<sm_stream_output_info_t> &outputs,
+								       const sm_stop_stream_target_t &resolved_policy,
+								       bool active_only = true);
+bool sm_automation_decide_playlist_end_stop_stream(const sm_playlist_end_decision_input_t &in);
+
+// Live OBS / Multistream enumeration & safe stopping (only OBS_OUTPUT_SERVICE streaming outputs)
+void sm_automation_set_frontend_ready(bool ready);
+bool sm_automation_is_frontend_ready();
+bool sm_stream_is_obs_builtin_main_output_name(const std::string &raw_name);
+std::vector<sm_stream_output_info_t> sm_automation_list_stream_outputs(bool include_configured_offline = true);
+bool sm_automation_has_matching_active_stream(const sm_stop_stream_target_t &override_policy);
+std::vector<std::string> sm_automation_stop_matching_streams(const sm_stop_stream_target_t &override_policy);
+void sm_automation_set_stream_stopped_callback(
+	std::function<void(const std::vector<std::string> &stopped_names, const std::string &trigger_reason)> cb);
+void sm_automation_notify_streams_stopped(const std::vector<std::string> &stopped_names,
+					  const std::string &trigger_reason);
+
 // Pure Cue Point detector: triggers once when remaining_ms <= cue_remaining_ms
 bool sm_automation_should_fire_cue(int64_t position_ms, int64_t effective_end_ms, int64_t cue_remaining_ms,
 				   bool already_fired);
@@ -96,8 +136,10 @@ public:
 	void on_restarting();
 
 	// Evaluates whether streaming should be stopped on natural end and invokes stop_fn at most once.
-	// Never touches local recordings. Pass force_option_enabled = true for block-level SM_BLOCK_END_STOP_STREAM.
-	bool on_natural_video_end(bool force_option_enabled = false);
+	// Never touches local recordings. Pass force_option_enabled = true for block/playlist end triggers.
+	bool on_natural_video_end(bool force_option_enabled = false,
+				  const sm_stop_stream_target_t *target_override = nullptr,
+				  std::vector<std::string> *out_stopped_names = nullptr);
 
 	bool has_triggered_for_current_playback() const;
 

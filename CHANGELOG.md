@@ -6,6 +6,39 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ---
 
+## [1.7.3] — 2026-12-07
+
+### Adicionado & Melhorado
+- **Encerramento Automático de Transmissão Multistream (OBS Padrão + Aitum Multistream / Aitum Vertical / Multi-RTMP)** (`src/automation/stream-automation.{h,cpp}`, `src/settings/settings.{h,cpp}`, `src/stream-media.{h,cpp}`, `src/ui/dialogs.{h,cpp}`, `src/ui/dock-widget.{h,cpp}`):
+  - Novo gatilho dedicado **Encerrar transmissão ao fim da lista (último vídeo reproduzível)** no Perfil da Fonte e botão de armamento rápido na Dock `SM Media` (com aviso de conflito quando *Loop da lista* está ativo), somando-se aos gatilhos por vídeo individual e por bloco isolado (prioridade estrita `Stop Stream > Switch Scene > Sequential Next`, sem nunca afetar gravações locais, Replay Buffer ou Virtual Camera).
+  - Compatibilidade nativa com saídas multistream via enumeração de `obs_output_t` (`OBS_OUTPUT_SERVICE`), encerrando transmissões do **Aitum Multistream**, **Aitum Vertical**, **obs-multi-rtmp** e demais saídas RTMP/SRT/WHIP mesmo quando a transmissão padrão do OBS estiver desligada.
+  - Seletor **Qual transmissão encerrar** (padrão global em *Configurações Globais* + sobrescrita opcional por vídeo, bloco isolado e Perfil da Fonte): *Todas ativas (OBS + Multistream)*, *Apenas OBS padrão*, *Apenas Multistream* ou *Saídas específicas* (com lista dinâmica das saídas detectadas e inclusão de nomes personalizados), toast de confirmação na Dock e cobertura completa de testes unitários (`sm-automation-tests` e `sm-websocket-tests`).
+- **API WebSocket 5.x (57 comandos)** (`src/websocket/websocket-api.{h,cpp}`):
+  - Novos comandos `GetStreamOutputs` e `SetStopStreamOnPlaylistEnd`, além do evento `AutomationTriggered` enriquecido com `stoppedOutputs` e `triggerScope`.
+
+### Corrigido
+- **Crash na inicialização do OBS sem plugins Multistream instalados** (`src/plugin-main.cpp`, `src/automation/stream-automation.cpp`):
+  - Adicionada guarda de ciclo de vida do frontend (`sm_automation_set_frontend_ready` ativada apenas em `OBS_FRONTEND_EVENT_FINISHED_LOADING` e desativada em `PROFILE_CHANGING`/`EXIT`/`obs_module_unload`), consulta a `obs_frontend_get_streaming_output()` somente com `obs_frontend_streaming_active()` verdadeiro e filtro das saídas internas do OBS (`simple_stream`, `adv_stream`), eliminando o `Access Violation` durante o carregamento do OBS.
+- **Botões colapsáveis unificados & Auto-Scroll ao expandir** (`src/ui/theme.{h,cpp}`, `src/ui/overlay-template-dialogs.cpp`, `src/ui/dialogs.cpp`, `src/ui/overlay-dock-widget.cpp`):
+  - Novos helpers `configure_collapsible_section_btn` (altura fixa `30 px`, alinhamento e borda consistentes no tema `Yami`) e `scroll_reveal_expanded_section` (rolagem automática da `QScrollArea` para exibir a seção recém-aberta em *Configurações avançadas do template*, *Configurações avançadas* e *Cenas excluídas*).
+- **Tradução completa em Inglês (`en-US`) dos templates embutidos & UI** (`src/overlay/overlay-template.{h,cpp}`, `src/stream-media.cpp`, `src/ui/overlay-dock-widget.cpp`, `src/ui/overlay-template-dialogs.cpp`, `data/locale/{en-US,pt-BR}.ini`):
+  - Nova função `sm_template_localize_builtin()` que traduz em tempo de execução nomes, descrições, slots, campos, placeholders e opções visuais dos 5 templates embutidos conforme o idioma do OBS (preservando chaves internas e projetos salvos), além da tradução dos nomes sugeridos de overlay e placeholders do editor de slots (`926` chaves com paridade 100%).
+- **Campo de Cor de Destaque compacto** (`src/ui/overlay-template-dialogs.cpp`):
+  - `QLineEdit` hexadecimal ajustado para largura fixa de `150 px` com botão de amostra `28×26 px` adjacente e espaçador flexível à direita.
+
+---
+
+## [1.7.2] — 2026-12-04
+
+### Adicionado & Melhorado
+- **Exibição Programada de Overlay após Entrar no Program (Padrão `1,0 s`)**: herança configurável Fonte → Vídeo (`start_delay_ms`, `0,0 s` a `60,0 s`) mantendo o overlay visível imediatamente no Preview para conferência e exibindo automaticamente após o atraso ao entrar no Program.
+- **Preview Composto Vídeo + Overlay (`PRV · CUE` e Trim Preview)**: mini-player **`PRV · CUE`** na Dock `SM Media` (com botão **`GC`**) e **Trim Preview** agora renderizam a camada de overlay via GPU sobre o vídeo sem afetar áudio ou mixer.
+
+### Corrigido
+- **Layout em *Editar Overlay* e *Gerenciador de Templates***: `QScrollArea` com cabeçalho e rodapé fixos impedindo o esmagamento vertical de listas/grupos ao expandir seções, descrição multi-linha em `QPlainTextEdit`, `setWordWrap(true)`, `setCursorPosition(0)` e paridade de `785` chaves de localização.
+
+---
+
 ## [1.7.1] — 2026-12-04
 
 ### Adicionado & Melhorado

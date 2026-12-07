@@ -284,6 +284,193 @@ int main()
 		SM_CHECK(stop_count == 1);
 	}
 
+	// Multistream output normalization, target policy inheritance & filtering (Aitum Multistream, Vertical, etc.)
+	{
+		std::string prov;
+		SM_CHECK(sm_stream_normalize_display_name(SM_STREAM_TARGET_OBS_MAIN, &prov) == "OBS" && prov == "obs");
+		SM_CHECK(sm_stream_normalize_display_name("aitum_multi_output_Instagram", &prov) == "Instagram" &&
+			 prov == "aitum-multistream");
+		SM_CHECK(sm_stream_normalize_display_name("aitum_vertical_TikTok", &prov) == "TikTok" &&
+			 prov == "aitum-vertical");
+		SM_CHECK(sm_stream_normalize_display_name("multi_rtmp_YouTube", &prov) == "YouTube" &&
+			 prov == "multistream");
+		SM_CHECK(sm_stream_normalize_display_name("CustomRTMP", &prov) == "CustomRTMP" &&
+			 prov == "multistream");
+
+		sm_stop_stream_target_t g_def;
+		g_def.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_MULTISTREAM_ONLY;
+		sm_stop_stream_target_t inherit;
+		inherit.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL;
+		SM_CHECK(sm_stream_resolve_target_policy(inherit, g_def).scope ==
+			 sm_stop_stream_scope_t::SM_STOP_STREAM_MULTISTREAM_ONLY);
+
+		sm_stop_stream_target_t ovr;
+		ovr.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_SPECIFIC_TARGETS;
+		ovr.targets = {"instagram"};
+		const sm_stop_stream_target_t res_ovr = sm_stream_resolve_target_policy(ovr, g_def);
+		SM_CHECK(res_ovr.scope == sm_stop_stream_scope_t::SM_STOP_STREAM_SPECIFIC_TARGETS &&
+			 res_ovr.targets.size() == 1 && res_ovr.targets[0] == "instagram");
+
+		sm_stop_stream_target_t double_inherit;
+		SM_CHECK(sm_stream_resolve_target_policy(double_inherit, double_inherit).scope ==
+			 sm_stop_stream_scope_t::SM_STOP_STREAM_ALL_ACTIVE);
+
+		// Scenario A: OBS default OFF, Aitum Instagram ON (real user case!), YouTube offline
+		std::vector<sm_stream_output_info_t> outs;
+		outs.push_back({SM_STREAM_TARGET_OBS_MAIN, "OBS Padrão", "obs", true, false, false});
+		outs.push_back({"aitum_multi_output_Instagram", "Instagram", "aitum-multistream", false, true, false});
+		outs.push_back({"aitum_multi_output_YouTube", "YouTube", "aitum-multistream", false, false, false});
+
+		{
+			sm_stop_stream_target_t p;
+			p.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_ALL_ACTIVE;
+			const auto m = sm_stream_filter_matching_outputs(outs, p, true);
+			SM_CHECK(m.size() == 1 && m[0].display_name == "Instagram");
+		}
+		{
+			sm_stop_stream_target_t p;
+			p.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_OBS_MAIN_ONLY;
+			const auto m = sm_stream_filter_matching_outputs(outs, p, true);
+			SM_CHECK(m.empty());
+		}
+		{
+			sm_stop_stream_target_t p;
+			p.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_MULTISTREAM_ONLY;
+			const auto m = sm_stream_filter_matching_outputs(outs, p, true);
+			SM_CHECK(m.size() == 1 && m[0].display_name == "Instagram");
+		}
+		{
+			sm_stop_stream_target_t p;
+			p.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_SPECIFIC_TARGETS;
+			p.targets = {"instagram", "YouTube"};
+			const auto active_only = sm_stream_filter_matching_outputs(outs, p, true);
+			SM_CHECK(active_only.size() == 1 && active_only[0].display_name == "Instagram");
+			const auto incl_off = sm_stream_filter_matching_outputs(outs, p, false);
+			SM_CHECK(incl_off.size() == 2);
+		}
+
+		// Scenario B: Both OBS Main ON + Aitum Instagram ON
+		outs[0].is_active = true;
+		{
+			sm_stop_stream_target_t p;
+			p.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_SPECIFIC_TARGETS;
+			p.targets = {SM_STREAM_TARGET_OBS_MAIN};
+			const auto m = sm_stream_filter_matching_outputs(outs, p, true);
+			SM_CHECK(m.size() == 1 && m[0].is_obs_main);
+		}
+		{
+			sm_stop_stream_target_t p;
+			p.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_MULTISTREAM_ONLY;
+			const auto m = sm_stream_filter_matching_outputs(outs, p, true);
+			SM_CHECK(m.size() == 1 && m[0].display_name == "Instagram");
+		}
+		{
+			sm_stop_stream_target_t p;
+			p.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_ALL_ACTIVE;
+			const auto m = sm_stream_filter_matching_outputs(outs, p, true);
+			SM_CHECK(m.size() == 2);
+		}
+	}
+
+	// Playlist end decision matrix & last playable item lookup
+	{
+		sm_playlist_item_t hdr = sm_playlist_make_header_item("Bloco 1");
+		sm_playlist_item_t v1 = sm_playlist_make_item_from_path("C:\\media\\v1.mp4");
+		sm_playlist_item_t v2 = sm_playlist_make_item_from_path("C:\\media\\v2.mp4");
+		sm_playlist_item_t missing = sm_playlist_make_item_from_path("C:\\media\\missing.mp4");
+		sm_playlist_item_t hdr2 = sm_playlist_make_header_item("Rodapé Vazio");
+		std::vector<sm_playlist_item_t> pl = {hdr, v1, v2, missing, hdr2};
+		auto valid_fn = [](const std::string &p) { return p.find("missing") == std::string::npos; };
+		SM_CHECK(sm_playlist_find_last_playable_index(pl, valid_fn) == 2);
+		SM_CHECK(sm_playlist_find_last_playable_index({hdr, hdr2}, valid_fn) == -1);
+
+		sm_playlist_end_decision_input_t pin;
+		pin.stop_stream_on_playlist_end = true;
+		pin.is_last_playable_item = true;
+		pin.has_next_item = false;
+		pin.is_item_looping = false;
+		pin.is_playlist_looping = false;
+		pin.is_streaming_active = true;
+		pin.already_triggered_stop_stream = false;
+		SM_CHECK(sm_automation_decide_playlist_end_stop_stream(pin));
+
+		auto p_off = pin;
+		p_off.stop_stream_on_playlist_end = false;
+		SM_CHECK(!sm_automation_decide_playlist_end_stop_stream(p_off));
+
+		auto p_not_last = pin;
+		p_not_last.is_last_playable_item = false;
+		SM_CHECK(!sm_automation_decide_playlist_end_stop_stream(p_not_last));
+
+		auto p_has_next = pin;
+		p_has_next.has_next_item = true;
+		SM_CHECK(!sm_automation_decide_playlist_end_stop_stream(p_has_next));
+
+		auto p_loop_list = pin;
+		p_loop_list.is_playlist_looping = true;
+		SM_CHECK(!sm_automation_decide_playlist_end_stop_stream(p_loop_list));
+
+		auto p_loop_item = pin;
+		p_loop_item.is_item_looping = true;
+		SM_CHECK(!sm_automation_decide_playlist_end_stop_stream(p_loop_item));
+
+		auto p_no_stream = pin;
+		p_no_stream.is_streaming_active = false;
+		SM_CHECK(!sm_automation_decide_playlist_end_stop_stream(p_no_stream));
+
+		auto p_dup = pin;
+		p_dup.already_triggered_stop_stream = true;
+		SM_CHECK(!sm_automation_decide_playlist_end_stop_stream(p_dup));
+	}
+
+	// JSON round-trip for Global default & Playlist item Stop Stream target policies
+	{
+		sm_global_config_t cfg;
+		cfg.stop_stream_default_target.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_SPECIFIC_TARGETS;
+		cfg.stop_stream_default_target.targets = {SM_STREAM_TARGET_OBS_MAIN, "Instagram"};
+		const std::string gjson = sm_global_config_serialize_json(cfg);
+		sm_global_config_t parsed;
+		SM_CHECK(sm_global_config_deserialize_json(gjson, &parsed));
+		SM_CHECK(parsed.stop_stream_default_target.scope ==
+			 sm_stop_stream_scope_t::SM_STOP_STREAM_SPECIFIC_TARGETS);
+		SM_CHECK(parsed.stop_stream_default_target.targets.size() == 2);
+		SM_CHECK(parsed.stop_stream_default_target.targets[0] == SM_STREAM_TARGET_OBS_MAIN);
+		SM_CHECK(parsed.stop_stream_default_target.targets[1] == "Instagram");
+
+		sm_playlist_item_t item = sm_playlist_make_item_from_path("C:\\media\\show.mp4");
+		item.stop_stream_on_end = true;
+		item.stop_stream_target.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_MULTISTREAM_ONLY;
+		item.stop_stream_target.targets = {"Instagram", "TikTok"};
+		const std::string pjson = sm_playlist_serialize_json({item});
+		std::vector<sm_playlist_item_t> parsed_pl;
+		SM_CHECK(sm_playlist_deserialize_json(pjson, &parsed_pl));
+		SM_CHECK(parsed_pl.size() == 1);
+		SM_CHECK(parsed_pl[0].stop_stream_on_end);
+		SM_CHECK(parsed_pl[0].stop_stream_target.scope ==
+			 sm_stop_stream_scope_t::SM_STOP_STREAM_MULTISTREAM_ONLY);
+		SM_CHECK(parsed_pl[0].stop_stream_target.targets.size() == 2);
+		SM_CHECK(parsed_pl[0].stop_stream_target.targets[0] == "Instagram");
+		SM_CHECK(parsed_pl[0].stop_stream_target.targets[1] == "TikTok");
+	}
+
+	// Regression checks for OBS startup/shutdown frontend guard & built-in main output name filter
+	{
+		SM_CHECK(!sm_automation_is_frontend_ready());
+		SM_CHECK(sm_automation_list_stream_outputs(false).empty());
+		sm_automation_set_frontend_ready(true);
+		SM_CHECK(sm_automation_is_frontend_ready());
+		sm_automation_set_frontend_ready(false);
+		SM_CHECK(!sm_automation_is_frontend_ready());
+
+		SM_CHECK(sm_stream_is_obs_builtin_main_output_name("simple_stream"));
+		SM_CHECK(sm_stream_is_obs_builtin_main_output_name("adv_stream"));
+		SM_CHECK(sm_stream_is_obs_builtin_main_output_name("ADV_STREAM"));
+		SM_CHECK(sm_stream_is_obs_builtin_main_output_name("simple_stream_multitrack"));
+		SM_CHECK(sm_stream_is_obs_builtin_main_output_name("adv_stream_multitrack"));
+		SM_CHECK(!sm_stream_is_obs_builtin_main_output_name("aitum_multi_output_Instagram"));
+		SM_CHECK(!sm_stream_is_obs_builtin_main_output_name("Instagram"));
+	}
+
 	std::cout << "[PASS] automation-tests\n";
 	return 0;
 }

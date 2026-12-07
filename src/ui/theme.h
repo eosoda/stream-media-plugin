@@ -161,6 +161,7 @@ enum class sm_dock_icon_t {
 	Sequential,
 	Loop,
 	FilterUnplayed,
+	StopStream,
 };
 
 QIcon make_dock_icon(sm_dock_icon_t type, const QColor &color, int size = 16);
@@ -177,6 +178,8 @@ QString make_compact_text_btn_style(const sm_theme_tokens_t &th, int font_px = 1
 void fit_text_button_width(QPushButton *btn, int font_px = 11, bool bold = false, int h_pad = 10, int extra_px = 8);
 void configure_compact_text_btn(QPushButton *btn, const sm_theme_tokens_t &th, int height_px = 26, int font_px = 11,
 				int h_pad = 10, bool primary = false);
+void configure_collapsible_section_btn(QPushButton *btn, const sm_theme_tokens_t &th);
+void scroll_reveal_expanded_section(QWidget *toggle_btn, QWidget *content_widget);
 
 QString format_ms(int64_t ms);
 QString format_ms_precise(int64_t ms);

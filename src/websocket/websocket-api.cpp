@@ -322,6 +322,16 @@ void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, 
 			req.bool_arg = obs_data_has_user_value(request_data, "enabled")
 					       ? obs_data_get_bool(request_data, "enabled")
 					       : obs_data_get_bool(request_data, "stopStreamOnVideoEnd");
+		} else if (req.command == "SetStopStreamOnPlaylistEnd") {
+			req.has_bool_arg = true;
+			req.bool_arg = obs_data_has_user_value(request_data, "enabled")
+					       ? obs_data_get_bool(request_data, "enabled")
+					       : obs_data_get_bool(request_data, "stopStreamOnPlaylistEnd");
+		} else if (req.command == "GetStreamOutputs") {
+			req.has_bool_arg = true;
+			req.bool_arg = obs_data_has_user_value(request_data, "includeOffline")
+					       ? obs_data_get_bool(request_data, "includeOffline")
+					       : true;
 		} else if (req.command == "PlayPlaylistItem" || req.command == "PlayItemToProgram") {
 			if (const char *id = obs_data_get_string(request_data, "itemId"); id && id[0])
 				req.string_arg = id;
@@ -648,6 +658,27 @@ void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, 
 	if (res.has_playlist) {
 		write_playlist_to_obs_data(res.playlist_items, res.active_item_id, res.queued_next_item_id,
 					   res.sequential_playback, res.playlist_loop, response_data);
+		obs_data_set_bool(response_data, "stopStreamOnPlaylistEnd", res.stop_stream_on_playlist_end);
+	}
+	if (res.has_stream_outputs) {
+		bool any_active = false;
+		obs_data_array_t *arr = obs_data_array_create();
+		for (const auto &out_info : res.stream_outputs) {
+			if (out_info.is_active || out_info.is_reconnecting)
+				any_active = true;
+			obs_data_t *obj = obs_data_create();
+			obs_data_set_string(obj, "rawName", out_info.raw_name.c_str());
+			obs_data_set_string(obj, "displayName", out_info.display_name.c_str());
+			obs_data_set_string(obj, "provider", out_info.provider.c_str());
+			obs_data_set_bool(obj, "isObsMain", out_info.is_obs_main);
+			obs_data_set_bool(obj, "isActive", out_info.is_active);
+			obs_data_set_bool(obj, "isReconnecting", out_info.is_reconnecting);
+			obs_data_array_push_back(arr, obj);
+			obs_data_release(obj);
+		}
+		obs_data_set_bool(response_data, "hasAnyActiveStream", any_active);
+		obs_data_set_array(response_data, "outputs", arr);
+		obs_data_array_release(arr);
 	}
 	if (res.has_overlay_templates) {
 		const std::string wrapped = "{\"templates\":" + sm_template_defs_to_json_array(res.overlay_templates) + "}";
@@ -715,6 +746,8 @@ void handle_obs_ws_request(obs_data_t *request_data, obs_data_t *response_data, 
 		obs_data_set_int(response_data, "canvasWidth", res.full_state.canvas_width);
 		obs_data_set_int(response_data, "canvasHeight", res.full_state.canvas_height);
 		obs_data_set_bool(response_data, "stopStreamOnVideoEnd", res.full_state.stop_stream_on_video_end);
+		obs_data_set_bool(response_data, "stopStreamOnPlaylistEnd",
+				  res.full_state.stop_stream_on_playlist_end);
 		obs_data_set_bool(response_data, "inProgram", res.full_state.in_program);
 		obs_data_set_bool(response_data, "inPreview", res.full_state.in_preview);
 		obs_data_set_string(response_data, "activeBlockId", res.full_state.active_block_id.c_str());
@@ -792,6 +825,8 @@ const std::vector<std::string> &sm_websocket_router_t::supported_commands()
 		"ReloadOverlay",
 		"GetOverlayStatus",
 		"SetStopStreamOnVideoEnd",
+		"SetStopStreamOnPlaylistEnd",
+		"GetStreamOutputs",
 		"GetStreamMediaState",
 		"GetPlaylist",
 		"PlayPlaylistItem",
@@ -1137,6 +1172,14 @@ sm_ws_response_t sm_websocket_router_t::dispatch(const sm_ws_request_t &req)
 		return res;
 	}
 
+	if (req.command == "GetStreamOutputs") {
+		const bool include_offline = req.has_bool_arg ? req.bool_arg : true;
+		res.ok = true;
+		res.has_stream_outputs = true;
+		res.stream_outputs = sm_automation_list_stream_outputs(include_offline);
+		return res;
+	}
+
 	// Hold shared lock across target invocation so unregister_instance() waits for in-flight requests to drain
 	std::shared_lock<std::shared_mutex> lock(instances_mutex_);
 
@@ -1212,6 +1255,8 @@ sm_ws_response_t sm_websocket_router_t::dispatch(const sm_ws_request_t &req)
 		res.overlay_status = target->ws_get_overlay_status();
 	} else if (req.command == "SetStopStreamOnVideoEnd") {
 		res.ok = target->ws_set_stop_stream_on_video_end(req.bool_arg);
+	} else if (req.command == "SetStopStreamOnPlaylistEnd") {
+		res.ok = target->ws_set_stop_stream_on_playlist_end(req.bool_arg);
 	} else if (req.command == "GetStreamMediaState") {
 		res.ok = true;
 		res.has_full_state = true;
@@ -1224,6 +1269,7 @@ sm_ws_response_t sm_websocket_router_t::dispatch(const sm_ws_request_t &req)
 		res.queued_next_item_id = target->ws_get_queued_next_item_id();
 		res.sequential_playback = target->ws_get_sequential_playback();
 		res.playlist_loop = target->ws_get_playlist_loop();
+		res.stop_stream_on_playlist_end = target->ws_get_full_state().stop_stream_on_playlist_end;
 	} else if (req.command == "PlayPlaylistItem") {
 		res.ok = target->ws_play_playlist_item(req.string_arg, req.index_arg);
 		if (!res.ok)
@@ -1394,6 +1440,19 @@ void sm_websocket_router_t::emit_event(const sm_ws_event_t &evt)
 		obs_data_set_string(data, "state", evt.state.c_str());
 	if (!evt.message.empty())
 		obs_data_set_string(data, "message", evt.message.c_str());
+	if (!evt.trigger_reason.empty())
+		obs_data_set_string(data, "triggerReason", evt.trigger_reason.c_str());
+	if (!evt.stopped_outputs.empty()) {
+		obs_data_array_t *arr = obs_data_array_create();
+		for (const auto &nm : evt.stopped_outputs) {
+			obs_data_t *obj = obs_data_create();
+			obs_data_set_string(obj, "name", nm.c_str());
+			obs_data_array_push_back(arr, obj);
+			obs_data_release(obj);
+		}
+		obs_data_set_array(data, "stoppedOutputs", arr);
+		obs_data_array_release(arr);
+	}
 	obs_data_set_bool(data, "value", evt.bool_value);
 	obs_ws_emit_event_raw(g_obs_ws_vendor, evt.event_name.c_str(), data);
 	obs_data_release(data);
@@ -1489,7 +1548,9 @@ void sm_websocket_emit_overlay_state(const std::string &uuid, const std::string 
 	sm_websocket_router_t::instance().emit_event(evt);
 }
 
-void sm_websocket_emit_automation_triggered(const std::string &uuid, const std::string &source_name)
+void sm_websocket_emit_automation_triggered(const std::string &uuid, const std::string &source_name,
+					     const std::string &trigger_reason,
+					     const std::vector<std::string> &stopped_outputs)
 {
 	sm_ws_event_t evt;
 	evt.event_name = "AutomationTriggered";
@@ -1497,6 +1558,17 @@ void sm_websocket_emit_automation_triggered(const std::string &uuid, const std::
 	evt.source_name = source_name;
 	evt.state = "STOP_STREAM_REQUESTED";
 	evt.bool_value = true;
+	evt.trigger_reason = trigger_reason;
+	evt.stopped_outputs = stopped_outputs;
+	if (!stopped_outputs.empty()) {
+		std::string joined;
+		for (size_t i = 0; i < stopped_outputs.size(); ++i) {
+			if (i > 0)
+				joined += ", ";
+			joined += stopped_outputs[i];
+		}
+		evt.message = joined;
+	}
 	sm_websocket_router_t::instance().emit_event(evt);
 }
 

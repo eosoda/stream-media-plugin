@@ -34,6 +34,7 @@ namespace sm {
 
 class sm_trim_preview_panel_t;
 class sm_template_data_editor_widget_t;
+class sm_stop_stream_target_picker_t;
 
 using sm_item_nav_cb_t = std::function<bool(int delta, const sm_playlist_item_t &saved_item,
 					    sm_playlist_item_t *out_next, bool *out_has_prev, bool *out_has_next)>;
@@ -123,6 +124,7 @@ private:
 
 	QComboBox *scene_combo_ = nullptr;
 	QCheckBox *stop_stream_check_ = nullptr;
+	sm_stop_stream_target_picker_t *stop_stream_picker_ = nullptr;
 	QComboBox *ov_mode_combo_ = nullptr;
 	QLabel *ov_inherit_hint_lbl_ = nullptr;
 	QWidget *ov_tpl_picker_row_widget_ = nullptr;
@@ -195,6 +197,7 @@ private:
 	QComboBox *end_scene_combo_ = nullptr;
 	QLabel *end_target_lbl_ = nullptr;
 	QComboBox *end_target_combo_ = nullptr;
+	sm_stop_stream_target_picker_t *stop_stream_picker_ = nullptr;
 };
 
 class sm_source_profile_dialog_t : public QDialog {
@@ -210,6 +213,9 @@ private:
 	QLabel *role_desc_lbl_ = nullptr;
 	QCheckBox *seq_check_ = nullptr;
 	QCheckBox *loop_check_ = nullptr;
+	QCheckBox *stop_playlist_end_check_ = nullptr;
+	QLabel *stop_playlist_conflict_lbl_ = nullptr;
+	sm_stop_stream_target_picker_t *stop_playlist_picker_ = nullptr;
 	QCheckBox *isolate_check_ = nullptr;
 	QComboBox *leave_combo_ = nullptr;
 	QComboBox *dup_combo_ = nullptr;
@@ -316,6 +322,8 @@ private:
 	QCheckBox *stop_on_leave_check_ = nullptr;
 	QCheckBox *preload_next_check_ = nullptr;
 	QCheckBox *safety_strict_check_ = nullptr;
+	sm_stop_stream_target_picker_t *stop_stream_picker_ = nullptr;
+	QLabel *stop_stream_live_lbl_ = nullptr;
 	QSpinBox *countdown_warn_spin_ = nullptr;
 	QSpinBox *countdown_crit_spin_ = nullptr;
 	QCheckBox *anti_pop_check_ = nullptr;

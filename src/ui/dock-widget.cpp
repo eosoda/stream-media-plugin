@@ -55,9 +55,11 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QResizeEvent>
@@ -899,6 +901,18 @@ sm_drop_dock_widget_t::sm_drop_dock_widget_t(bool preview_hook_active, QWidget *
 	});
 	toolbar_row->addWidget(playlist_loop_btn_);
 
+	stop_stream_end_btn_ = new QPushButton(deck_controls_widget_);
+	stop_stream_end_btn_->setCheckable(true);
+	stop_stream_end_btn_->setFixedSize(26, 26);
+	stop_stream_end_btn_->setFocusPolicy(Qt::NoFocus);
+	stop_stream_end_btn_->setIconSize(QSize(14, 14));
+	stop_stream_end_btn_->setToolTip(QString::fromUtf8(obs_module_text("DockStopPlaylistEndArm")));
+	QObject::connect(stop_stream_end_btn_, &QPushButton::toggled, [this](bool checked) {
+		if (!syncing_ui_)
+			sm_target_set_stop_stream_on_playlist_end(current_target(), checked);
+	});
+	toolbar_row->addWidget(stop_stream_end_btn_);
+
 	more_btn_ = new QPushButton(deck_controls_widget_);
 	more_btn_->setFixedSize(26, 26);
 	more_btn_->setFocusPolicy(Qt::NoFocus);
@@ -1027,6 +1041,29 @@ sm_drop_dock_widget_t::sm_drop_dock_widget_t(bool preview_hook_active, QWidget *
 	apply_appearance_from_config();
 	refresh_scene_playlist();
 
+	QPointer<sm_drop_dock_widget_t> self_ptr(this);
+	sm_automation_set_stream_stopped_callback(
+		[self_ptr](const std::vector<std::string> &stopped_names, const std::string &) {
+			if (!self_ptr || stopped_names.empty())
+				return;
+			QStringList qnames;
+			for (const auto &n : stopped_names)
+				qnames.append(QString::fromUtf8(n.c_str()));
+			const QString joined = qnames.join(", ");
+			QMetaObject::invokeMethod(
+				self_ptr.data(),
+				[self_ptr, joined]() {
+					if (!self_ptr || self_ptr->shutting_down_)
+						return;
+					self_ptr->show_toast(
+						QString::fromUtf8(obs_module_text("DockToastStreamStoppedFmt"))
+							.arg(joined),
+						false, 8000);
+					self_ptr->update_stop_stream_end_btn_visual();
+				},
+				Qt::QueuedConnection);
+		});
+
 	poll_timer_ = new QTimer(this);
 	poll_timer_->setInterval(100);
 	QObject::connect(poll_timer_, &QTimer::timeout, [this]() { poll_playback_ui(); });
@@ -1041,6 +1078,7 @@ sm_drop_dock_widget_t::~sm_drop_dock_widget_t()
 void sm_drop_dock_widget_t::shutdown_preview()
 {
 	shutting_down_ = true;
+	sm_automation_set_stream_stopped_callback(nullptr);
 	if (poll_timer_)
 		poll_timer_->stop();
 	if (toast_timer_)
@@ -1102,6 +1140,8 @@ void sm_drop_dock_widget_t::apply_appearance_from_config()
 		sequential_btn_->setVisible(a.show_list_modes);
 	if (playlist_loop_btn_)
 		playlist_loop_btn_->setVisible(a.show_list_modes);
+	if (stop_stream_end_btn_)
+		stop_stream_end_btn_->setVisible(a.show_list_modes);
 	if (search_edit_)
 		search_edit_->setVisible(a.show_search_bar);
 	if (toolbar_spacer_)
@@ -1543,6 +1583,7 @@ void sm_drop_dock_widget_t::apply_static_theme_styles()
 		playlist_loop_btn_->setIcon(make_dock_icon(sm_dock_icon_t::Loop, icon_fg, 14));
 		playlist_loop_btn_->setStyleSheet(mode_pill_style);
 	}
+	update_stop_stream_end_btn_visual();
 
 	if (more_btn_) {
 		more_btn_->setIcon(make_dock_icon(sm_dock_icon_t::More, icon_fg, 16));
@@ -1726,7 +1767,13 @@ void sm_drop_dock_widget_t::refresh_scene_playlist()
 		sequential_btn_->setChecked(snap.sequential_playback);
 	if (playlist_loop_btn_)
 		playlist_loop_btn_->setChecked(snap.playlist_loop);
+	if (stop_stream_end_btn_)
+		stop_stream_end_btn_->setChecked(snap.stop_stream_on_playlist_end);
 	syncing_ui_ = false;
+	last_stop_stream_on_playlist_end_ = snap.stop_stream_on_playlist_end;
+	last_playlist_loop_ = snap.playlist_loop;
+	last_playlist_stop_target_ = snap.playlist_stop_stream_target;
+	update_stop_stream_end_btn_visual();
 
 	sync_watch_folder_monitor(snap);
 	update_player_from_snapshot(snap);
@@ -4885,6 +4932,88 @@ void sm_drop_dock_widget_t::poll_playback_ui()
 		tab_tally_poll_counter_ = 0;
 		refresh_tab_tallies();
 	}
+	if (++stream_status_poll_counter_ >= 10) {
+		stream_status_poll_counter_ = 0;
+		update_stop_stream_end_btn_visual();
+	}
+}
+
+void sm_drop_dock_widget_t::update_stop_stream_end_btn_visual()
+{
+	if (!stop_stream_end_btn_)
+		return;
+	const sm_theme_tokens_t th = sm_theme_from_widget(this);
+	const bool armed = last_stop_stream_on_playlist_end_;
+	const bool loop_conflict = armed && last_playlist_loop_;
+
+	QColor fg_col(sm_qs(th.icon_primary));
+	if (loop_conflict)
+		fg_col = QColor(sm_qs(th.amber_text));
+	else if (armed)
+		fg_col = QColor(sm_qs(th.pgm));
+	stop_stream_end_btn_->setIcon(make_dock_icon(sm_dock_icon_t::StopStream, fg_col, 14));
+
+	const QString checked_bg = loop_conflict ? sm_qs(th.amber_bg) : sm_qs(th.pgm_bg);
+	const QString checked_brd = loop_conflict ? sm_qs(th.amber_border) : sm_qs(th.pgm_border);
+	const QString checked_fg = loop_conflict ? sm_qs(th.amber_text) : sm_qs(th.pgm);
+	stop_stream_end_btn_->setStyleSheet(
+		QString("QPushButton { padding: 0px; margin: 0px; min-width: 0px; min-height: 0px; "
+			"border-radius: 4px; border: 1px solid %1; background-color: %2; color: %3; }"
+			"QPushButton:hover { background-color: %4; }"
+			"QPushButton:checked { background-color: %5; border-color: %6; color: %7; }")
+			.arg(sm_qs(th.border), sm_qs(th.surface_pill), sm_qs(th.text_secondary),
+			     sm_qs(th.surface_pill_hover), checked_bg, checked_brd, checked_fg));
+
+	const sm_stop_stream_target_t resolved = sm_stream_resolve_target_policy(
+		last_playlist_stop_target_, sm_global_config_get().stop_stream_default_target);
+	QString target_str;
+	switch (resolved.scope) {
+	case sm_stop_stream_scope_t::SM_STOP_STREAM_OBS_MAIN_ONLY:
+		target_str = QString::fromUtf8(obs_module_text("StopStreamScopeObsMainOnly"));
+		break;
+	case sm_stop_stream_scope_t::SM_STOP_STREAM_MULTISTREAM_ONLY:
+		target_str = QString::fromUtf8(obs_module_text("StopStreamScopeMultistreamOnly"));
+		break;
+	case sm_stop_stream_scope_t::SM_STOP_STREAM_SPECIFIC_TARGETS: {
+		QStringList tnames;
+		for (const auto &t : resolved.targets)
+			tnames.append(t == SM_STREAM_TARGET_OBS_MAIN
+					      ? QString::fromUtf8(obs_module_text("StopStreamObsMainName"))
+					      : QString::fromUtf8(t.c_str()));
+		target_str = tnames.isEmpty() ? QString::fromUtf8(obs_module_text("StopStreamScopeSpecific"))
+					      : tnames.join(", ");
+		break;
+	}
+	case sm_stop_stream_scope_t::SM_STOP_STREAM_ALL_ACTIVE:
+	case sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL:
+	default:
+		target_str = QString::fromUtf8(obs_module_text("StopStreamScopeAllActive"));
+		break;
+	}
+
+	QStringList active_list;
+	for (const auto &o : sm_automation_list_stream_outputs(false)) {
+		if (!o.is_active && !o.is_reconnecting)
+			continue;
+		const QString dn = QString::fromUtf8(o.display_name.c_str());
+		if (o.is_obs_main)
+			active_list.append(dn);
+		else
+			active_list.append(QString("%1 (%2)").arg(
+				dn, QString::fromUtf8(o.provider == "aitum-multistream"
+							      ? obs_module_text("StopStreamProviderAitum")
+							      : obs_module_text("StopStreamProviderMulti"))));
+	}
+	const QString active_str = active_list.isEmpty()
+					   ? QString::fromUtf8(obs_module_text("DockStopStreamArmedOff"))
+					   : active_list.join(", ");
+	QString tip = QString::fromUtf8(obs_module_text("DockStopPlaylistEndTooltipFmt"))
+			      .arg(QString::fromUtf8(
+					   obs_module_text(armed ? "DockStopStreamArmedOn" : "DockStopStreamArmedOff")),
+				   target_str, active_str);
+	if (loop_conflict)
+		tip += QString::fromUtf8(obs_module_text("DockStopPlaylistEndLoopNote"));
+	stop_stream_end_btn_->setToolTip(tip);
 }
 
 bool sm_drop_dock_widget_t::is_on_pinned_tab() const
@@ -5738,6 +5867,8 @@ void sm_drop_dock_widget_t::open_source_profile_dialog(int initial_tab)
 	init.source_role = snap.source_role;
 	init.sequential_playback = snap.sequential_playback;
 	init.playlist_loop = snap.playlist_loop;
+	init.stop_stream_on_playlist_end = snap.stop_stream_on_playlist_end;
+	init.playlist_stop_stream_target = snap.playlist_stop_stream_target;
 	init.isolate_blocks = snap.isolate_blocks;
 	init.scene_leave_action = snap.scene_leave_action;
 	init.duplicate_policy = snap.duplicate_policy;

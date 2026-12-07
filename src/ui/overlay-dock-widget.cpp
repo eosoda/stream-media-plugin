@@ -57,15 +57,15 @@ QString suggest_short_overlay_name(const sm_overlay_template_def_t &tpl)
 {
 	const std::string &id = tpl.id;
 	if (id.find("scoreboard") != std::string::npos)
-		return QString::fromUtf8("SM Placar");
+		return sm_ovl_tr("OverlayDefaultNameScoreboard");
 	if (id.find("breaking") != std::string::npos)
-		return QString::fromUtf8("SM Plantão");
+		return sm_ovl_tr("OverlayDefaultNameBreaking");
 	if (id.find("speaker") != std::string::npos)
-		return QString::fromUtf8("SM Crédito");
+		return sm_ovl_tr("OverlayDefaultNameCredit");
 	if (id.find("agenda") != std::string::npos)
-		return QString::fromUtf8("SM Pauta");
+		return sm_ovl_tr("OverlayDefaultNameAgenda");
 	if (id.find("news") != std::string::npos)
-		return QString::fromUtf8("SM Notícias");
+		return sm_ovl_tr("OverlayDefaultNameNews");
 	if (id.find("lower") != std::string::npos)
 		return QString::fromUtf8("SM Lower 3rd");
 	if (!tpl.name.empty()) {
@@ -381,13 +381,7 @@ bool sm_open_overlay_source_editor_dialog(const std::string &overlay_uuid, QWidg
 	QListWidget *excluded_list = nullptr;
 	if (snap.is_global) {
 		auto *excl_toggle = new QPushButton(scroll_body);
-		excl_toggle->setFlat(true);
-		excl_toggle->setFocusPolicy(Qt::NoFocus);
-		excl_toggle->setCursor(Qt::PointingHandCursor);
-		excl_toggle->setStyleSheet(
-			QString("QPushButton { text-align: left; font-weight: 700; font-size: 11px; color: %1; "
-				"border: none; padding: 4px 2px; margin: 0px; min-width: 0px; }")
-				.arg(sm_qs(th.text_secondary)));
+		configure_collapsible_section_btn(excl_toggle, th);
 
 		auto *excl_box = new QFrame(scroll_body);
 		excl_box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
@@ -448,9 +442,12 @@ bool sm_open_overlay_source_editor_dialog(const std::string &overlay_uuid, QWidg
 							     : (arrow + base));
 		};
 		update_toggle_text();
-		QObject::connect(excl_toggle, &QPushButton::clicked, [excl_box, update_toggle_text]() {
-			excl_box->setVisible(!excl_box->isVisible());
+		QObject::connect(excl_toggle, &QPushButton::clicked, [excl_toggle, excl_box, update_toggle_text]() {
+			const bool exp = !excl_box->isVisible();
+			excl_box->setVisible(exp);
 			update_toggle_text();
+			if (exp)
+				scroll_reveal_expanded_section(excl_toggle, excl_box);
 		});
 		QObject::connect(excluded_list, &QListWidget::itemChanged,
 				 [update_toggle_text](QListWidgetItem *) { update_toggle_text(); });

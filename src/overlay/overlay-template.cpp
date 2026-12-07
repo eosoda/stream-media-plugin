@@ -5,6 +5,10 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #include "overlay/overlay-template.h"
 
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+#include <obs-module.h>
+#endif
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -1307,6 +1311,81 @@ std::vector<sm_overlay_template_def_t> sm_template_discover_builtins(const std::
 		}
 	}
 	return result;
+}
+
+void sm_template_localize_builtin(sm_overlay_template_def_t *def)
+{
+#if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
+	if (!def || !def->is_builtin || def->id.empty())
+		return;
+
+	auto sanitize_token = [](const std::string &s) -> std::string {
+		std::string out;
+		out.reserve(s.size());
+		for (unsigned char c : s) {
+			if (std::isalnum(c))
+				out.push_back(static_cast<char>(c));
+			else
+				out.push_back('_');
+		}
+		return out;
+	};
+
+	auto apply_if_found = [](const std::string &key, std::string *target) -> bool {
+		if (!target)
+			return false;
+		const char *txt = obs_module_text(key.c_str());
+		if (txt && txt[0] && key != txt) {
+			*target = txt;
+			return true;
+		}
+		return false;
+	};
+
+	auto localize_select_options = [&](const std::string &primary_prefix, const std::string &fallback_prefix,
+					   std::vector<std::string> *opts) {
+		if (!opts)
+			return;
+		for (std::string &raw : *opts) {
+			const size_t sep = raw.find('|');
+			const std::string val = (sep == std::string::npos) ? raw : raw.substr(0, sep);
+			std::string disp = (sep == std::string::npos) ? raw : raw.substr(sep + 1);
+			const std::string tok = sanitize_token(val);
+			if (!apply_if_found(primary_prefix + tok, &disp) && !fallback_prefix.empty())
+				apply_if_found(fallback_prefix + tok, &disp);
+			raw = val + "|" + disp;
+		}
+	};
+
+	const std::string id = sanitize_token(def->id);
+	apply_if_found("Tpl_" + id + "_Name", &def->name);
+	apply_if_found("Tpl_" + id + "_Desc", &def->description);
+
+	for (auto &sl : def->slot_list) {
+		const std::string sk = sanitize_token(sl.key);
+		apply_if_found("Tpl_" + id + "_Slot_" + sk + "_Label", &sl.label);
+		for (auto &sf : sl.subfields) {
+			const std::string fk = sanitize_token(sf.key);
+			const std::string fbase = "Tpl_" + id + "_Slot_" + sk + "_Field_" + fk;
+			apply_if_found(fbase + "_Label", &sf.label);
+			apply_if_found(fbase + "_Placeholder", &sf.placeholder);
+			if (sf.type == sm_template_field_type_t::Select)
+				localize_select_options(fbase + "_Val_", "", &sf.select_options);
+		}
+	}
+
+	for (auto &opt : def->options) {
+		const std::string ok = sanitize_token(opt.key);
+		const std::string tpl_opt_base = "Tpl_" + id + "_Opt_" + ok;
+		const std::string common_opt_base = "Tpl_Common_Opt_" + ok;
+		if (!apply_if_found(tpl_opt_base + "_Label", &opt.label))
+			apply_if_found(common_opt_base + "_Label", &opt.label);
+		if (opt.type == sm_template_field_type_t::Select)
+			localize_select_options(tpl_opt_base + "_Val_", common_opt_base + "_Val_", &opt.select_options);
+	}
+#else
+	(void)def;
+#endif
 }
 
 std::vector<sm_overlay_template_def_t>

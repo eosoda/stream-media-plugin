@@ -48,6 +48,7 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
+#include <QSizePolicy>
 #include <QSpinBox>
 #include <QStringList>
 #include <QTabWidget>
@@ -56,6 +57,297 @@ Copyright (C) 2026 StreamMedia Contributors
 #include <QVBoxLayout>
 
 namespace sm {
+
+namespace {
+
+QString format_stream_provider_label(const std::string &provider)
+{
+	if (provider == "aitum-multistream")
+		return QString::fromUtf8(obs_module_text("StopStreamProviderAitum"));
+	if (provider == "aitum-vertical")
+		return QString::fromUtf8(obs_module_text("StopStreamProviderVertical"));
+	if (provider == "obs")
+		return QString::fromUtf8(obs_module_text("StopStreamObsMainName"));
+	return QString::fromUtf8(obs_module_text("StopStreamProviderMulti"));
+}
+
+QString format_live_streams_summary()
+{
+	const auto outputs = sm_automation_list_stream_outputs(false);
+	QStringList live;
+	for (const auto &o : outputs) {
+		if (!o.is_active && !o.is_reconnecting)
+			continue;
+		const QString d = QString::fromUtf8(o.display_name.c_str());
+		if (o.is_obs_main)
+			live.append(d);
+		else
+			live.append(QString("%1 (%2)").arg(d, format_stream_provider_label(o.provider)));
+	}
+	if (live.isEmpty())
+		return QString::fromUtf8(obs_module_text("GlobalSettingsStopStreamNoneLive"));
+	return QString::fromUtf8(obs_module_text("GlobalSettingsStopStreamLiveFmt")).arg(live.join(", "));
+}
+
+bool keys_match_ci(const std::string &a, const std::string &b)
+{
+	return QString::fromUtf8(a.c_str()).trimmed().compare(QString::fromUtf8(b.c_str()).trimmed(),
+							      Qt::CaseInsensitive) == 0;
+}
+
+} // namespace
+
+class sm_stop_stream_target_picker_t : public QWidget {
+public:
+	explicit sm_stop_stream_target_picker_t(bool allow_inherit, QWidget *parent = nullptr)
+		: QWidget(parent), allow_inherit_(allow_inherit)
+	{
+		const sm_theme_tokens_t th = sm_theme_from_widget(this);
+		auto *root = new QVBoxLayout(this);
+		root->setContentsMargins(0, 0, 0, 0);
+		root->setSpacing(6);
+
+		scope_combo_ = new QComboBox(this);
+		if (allow_inherit_) {
+			scope_combo_->addItem(
+				QString::fromUtf8(obs_module_text("StopStreamScopeInheritShort")),
+				static_cast<int>(sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL));
+		}
+		scope_combo_->addItem(QString::fromUtf8(obs_module_text("StopStreamScopeAllActive")),
+				      static_cast<int>(sm_stop_stream_scope_t::SM_STOP_STREAM_ALL_ACTIVE));
+		scope_combo_->addItem(QString::fromUtf8(obs_module_text("StopStreamScopeObsMainOnly")),
+				      static_cast<int>(sm_stop_stream_scope_t::SM_STOP_STREAM_OBS_MAIN_ONLY));
+		scope_combo_->addItem(QString::fromUtf8(obs_module_text("StopStreamScopeMultistreamOnly")),
+				      static_cast<int>(sm_stop_stream_scope_t::SM_STOP_STREAM_MULTISTREAM_ONLY));
+		scope_combo_->addItem(QString::fromUtf8(obs_module_text("StopStreamScopeSpecific")),
+				      static_cast<int>(sm_stop_stream_scope_t::SM_STOP_STREAM_SPECIFIC_TARGETS));
+		refresh_inherit_label();
+		root->addWidget(scope_combo_);
+
+		specific_panel_ = new QWidget(this);
+		auto *sp_v = new QVBoxLayout(specific_panel_);
+		sp_v->setContentsMargins(0, 2, 0, 0);
+		sp_v->setSpacing(5);
+
+		auto *sp_hint =
+			new QLabel(QString::fromUtf8(obs_module_text("StopStreamSpecificHint")), specific_panel_);
+		sp_hint->setWordWrap(true);
+		sp_hint->setStyleSheet(QString("color: %1; font-size: 11px;").arg(sm_qs(th.text_muted)));
+		sp_v->addWidget(sp_hint);
+
+		outputs_list_ = new QListWidget(specific_panel_);
+		outputs_list_->setMinimumHeight(92);
+		outputs_list_->setMaximumHeight(132);
+		outputs_list_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		outputs_list_->setWordWrap(true);
+		outputs_list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		sp_v->addWidget(outputs_list_);
+
+		auto *add_row = new QHBoxLayout();
+		add_row->setContentsMargins(0, 0, 0, 0);
+		add_row->setSpacing(6);
+		custom_edit_ = new QLineEdit(specific_panel_);
+		custom_edit_->setPlaceholderText(QString::fromUtf8(obs_module_text("StopStreamCustomPlaceholder")));
+		auto *add_btn = new QPushButton(QString::fromUtf8(obs_module_text("StopStreamAddCustomBtn")),
+						specific_panel_);
+		configure_compact_text_btn(add_btn, th, 24, 11, 10, false);
+		auto *refresh_btn =
+			new QPushButton(QString::fromUtf8(obs_module_text("StopStreamRefreshBtn")), specific_panel_);
+		configure_compact_text_btn(refresh_btn, th, 24, 11, 10, false);
+		add_row->addWidget(custom_edit_, 1);
+		add_row->addWidget(add_btn);
+		add_row->addWidget(refresh_btn);
+		sp_v->addLayout(add_row);
+		root->addWidget(specific_panel_);
+
+		QObject::connect(add_btn, &QPushButton::clicked, [this]() { add_custom_target(); });
+		QObject::connect(custom_edit_, &QLineEdit::returnPressed, [this]() { add_custom_target(); });
+		QObject::connect(refresh_btn, &QPushButton::clicked,
+				 [this]() { refresh_outputs(collect_checked_keys()); });
+		QObject::connect(scope_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int) {
+			sync_specific_visibility();
+		});
+
+		refresh_outputs({});
+		sync_specific_visibility();
+	}
+
+	void refresh_inherit_label()
+	{
+		if (!allow_inherit_ || !scope_combo_)
+			return;
+		const int idx =
+			scope_combo_->findData(static_cast<int>(sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL));
+		if (idx < 0)
+			return;
+		const auto def = sm_global_config_get().stop_stream_default_target;
+		const char *sub_key = "StopStreamScopeAllActive";
+		switch (def.scope) {
+		case sm_stop_stream_scope_t::SM_STOP_STREAM_OBS_MAIN_ONLY:
+			sub_key = "StopStreamScopeObsMainOnly";
+			break;
+		case sm_stop_stream_scope_t::SM_STOP_STREAM_MULTISTREAM_ONLY:
+			sub_key = "StopStreamScopeMultistreamOnly";
+			break;
+		case sm_stop_stream_scope_t::SM_STOP_STREAM_SPECIFIC_TARGETS:
+			sub_key = "StopStreamScopeSpecific";
+			break;
+		case sm_stop_stream_scope_t::SM_STOP_STREAM_ALL_ACTIVE:
+		case sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL:
+		default:
+			sub_key = "StopStreamScopeAllActive";
+			break;
+		}
+		scope_combo_->setItemText(idx, QString::fromUtf8(obs_module_text("StopStreamScopeInherit"))
+						       .arg(QString::fromUtf8(obs_module_text(sub_key))));
+	}
+
+	void set_target(const sm_stop_stream_target_t &target)
+	{
+		refresh_inherit_label();
+		sm_stop_stream_scope_t sc = target.scope;
+		if (!allow_inherit_ && sc == sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL)
+			sc = sm_stop_stream_scope_t::SM_STOP_STREAM_ALL_ACTIVE;
+		const int idx = scope_combo_->findData(static_cast<int>(sc));
+		if (idx >= 0) {
+			const QSignalBlocker blk(scope_combo_);
+			scope_combo_->setCurrentIndex(idx);
+		}
+		refresh_outputs(target.targets);
+		sync_specific_visibility();
+	}
+
+	sm_stop_stream_target_t collect_target() const
+	{
+		sm_stop_stream_target_t out;
+		out.scope = sm_stop_stream_scope_from_int(scope_combo_->currentData().toInt());
+		if (!allow_inherit_ && out.scope == sm_stop_stream_scope_t::SM_STOP_STREAM_INHERIT_GLOBAL)
+			out.scope = sm_stop_stream_scope_t::SM_STOP_STREAM_ALL_ACTIVE;
+		out.targets = collect_checked_keys();
+		return out;
+	}
+
+	void refresh_outputs(const std::vector<std::string> &selected_keys)
+	{
+		if (!outputs_list_)
+			return;
+		outputs_list_->clear();
+		const auto live_and_saved = sm_automation_list_stream_outputs(true);
+		auto is_selected = [&](const std::string &raw, const std::string &disp) {
+			for (const auto &k : selected_keys) {
+				if (keys_match_ci(k, raw) || keys_match_ci(k, disp))
+					return true;
+			}
+			return false;
+		};
+
+		for (const auto &o : live_and_saved) {
+			const std::string store_key = o.is_obs_main ? std::string(SM_STREAM_TARGET_OBS_MAIN)
+								    : o.display_name;
+			const QString state_txt =
+				o.is_reconnecting
+					? QString::fromUtf8(obs_module_text("StopStreamStateReconnecting"))
+					: (o.is_active ? QString::fromUtf8(obs_module_text("StopStreamStateOnAir"))
+						       : QString::fromUtf8(obs_module_text("StopStreamStateOffline")));
+			const QString label =
+				o.is_obs_main
+					? QString("%1  [%2]")
+						  .arg(QString::fromUtf8(o.display_name.c_str()), state_txt)
+					: QString("%1  (%2)  [%3]")
+						  .arg(QString::fromUtf8(o.display_name.c_str()),
+						       format_stream_provider_label(o.provider), state_txt);
+			auto *it = new QListWidgetItem(label, outputs_list_);
+			it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
+			it->setCheckState(is_selected(o.raw_name, o.display_name) ? Qt::Checked : Qt::Unchecked);
+			it->setData(Qt::UserRole, QString::fromUtf8(store_key.c_str()));
+			it->setData(Qt::UserRole + 1, QString::fromUtf8(o.raw_name.c_str()));
+		}
+
+		// Preserve any saved custom names that are currently offline/not discovered
+		for (const auto &k : selected_keys) {
+			const QString qk = QString::fromUtf8(k.c_str()).trimmed();
+			if (qk.isEmpty())
+				continue;
+			bool exists = false;
+			for (const auto &o : live_and_saved) {
+				if (keys_match_ci(k, o.raw_name) || keys_match_ci(k, o.display_name)) {
+					exists = true;
+					break;
+				}
+			}
+			if (exists)
+				continue;
+			auto *it = new QListWidgetItem(
+				QString("%1  [%2]").arg(qk, QString::fromUtf8(obs_module_text("StopStreamStateOffline"))),
+				outputs_list_);
+			it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
+			it->setCheckState(Qt::Checked);
+			it->setData(Qt::UserRole, qk);
+		}
+	}
+
+private:
+	void sync_specific_visibility()
+	{
+		if (!specific_panel_ || !scope_combo_)
+			return;
+		const bool is_spec = (sm_stop_stream_scope_from_int(scope_combo_->currentData().toInt()) ==
+				      sm_stop_stream_scope_t::SM_STOP_STREAM_SPECIFIC_TARGETS);
+		if (is_spec && !specific_panel_->isVisible())
+			refresh_outputs(collect_checked_keys());
+		specific_panel_->setVisible(is_spec);
+	}
+
+	std::vector<std::string> collect_checked_keys() const
+	{
+		std::vector<std::string> out;
+		if (!outputs_list_)
+			return out;
+		for (int i = 0; i < outputs_list_->count(); ++i) {
+			const QListWidgetItem *it = outputs_list_->item(i);
+			if (!it || it->checkState() != Qt::Checked)
+				continue;
+			const std::string k = it->data(Qt::UserRole).toString().trimmed().toUtf8().constData();
+			if (!k.empty())
+				out.push_back(k);
+		}
+		return out;
+	}
+
+	void add_custom_target()
+	{
+		if (!custom_edit_ || !outputs_list_)
+			return;
+		const QString name = custom_edit_->text().trimmed();
+		if (name.isEmpty())
+			return;
+		for (int i = 0; i < outputs_list_->count(); ++i) {
+			QListWidgetItem *it = outputs_list_->item(i);
+			if (!it)
+				continue;
+			const QString k = it->data(Qt::UserRole).toString().trimmed();
+			const QString r = it->data(Qt::UserRole + 1).toString().trimmed();
+			if (k.compare(name, Qt::CaseInsensitive) == 0 || r.compare(name, Qt::CaseInsensitive) == 0) {
+				it->setCheckState(Qt::Checked);
+				outputs_list_->setCurrentItem(it);
+				custom_edit_->clear();
+				return;
+			}
+		}
+		auto *it = new QListWidgetItem(name, outputs_list_);
+		it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
+		it->setCheckState(Qt::Checked);
+		it->setData(Qt::UserRole, name);
+		outputs_list_->setCurrentItem(it);
+		custom_edit_->clear();
+	}
+
+	bool allow_inherit_ = false;
+	QComboBox *scope_combo_ = nullptr;
+	QWidget *specific_panel_ = nullptr;
+	QListWidget *outputs_list_ = nullptr;
+	QLineEdit *custom_edit_ = nullptr;
+};
 
 // ============================================================================
 // sm_playlist_item_dialog_t
@@ -497,6 +789,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 	auto_layout->setSpacing(10);
 
 	auto *end_group = new QGroupBox(QString::fromUtf8(obs_module_text("ItemAutomationGroupTitle")), tab_auto);
+	end_group->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 	auto *end_form = new QFormLayout(end_group);
 	end_form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
 
@@ -523,6 +816,22 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 	stop_stream_check_ = new QCheckBox(QString::fromUtf8(obs_module_text("ItemStopStreamCheck")), end_group);
 	stop_stream_check_->setChecked(item_.stop_stream_on_end);
 	end_form->addRow(QString(), stop_stream_check_);
+
+	auto *stop_target_lbl = new QLabel(QString::fromUtf8(obs_module_text("StopStreamTargetLabel")), end_group);
+	stop_stream_picker_ = new sm_stop_stream_target_picker_t(true, end_group);
+	stop_stream_picker_->set_target(item_.stop_stream_target);
+	end_form->addRow(stop_target_lbl, stop_stream_picker_);
+
+	auto sync_item_stop_picker = [this, stop_target_lbl]() {
+		const bool en = stop_stream_check_ && stop_stream_check_->isChecked();
+		stop_target_lbl->setVisible(en);
+		if (stop_stream_picker_)
+			stop_stream_picker_->setVisible(en);
+	};
+	sync_item_stop_picker();
+	QObject::connect(stop_stream_check_, &QCheckBox::toggled, [sync_item_stop_picker](bool) {
+		sync_item_stop_picker();
+	});
 
 	auto *prio_hint = new QLabel(QString::fromUtf8(obs_module_text("ItemEndPriorityHint")), end_group);
 	prio_hint->setWordWrap(true);
@@ -611,6 +920,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 		sync_overlay_mode_ui();
 		ov_adv_container_->setVisible(true);
 		ov_adv_toggle_btn_->setText(QString::fromUtf8("▾ ") + QString::fromUtf8(obs_module_text("ItemOverlayAdvancedGroup")));
+		scroll_reveal_expanded_section(ov_adv_toggle_btn_, ov_adv_container_);
 	});
 
 	cta_btns->addWidget(cta_choose);
@@ -626,8 +936,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 
 	// 4. Collapsible Advanced Settings Section
 	ov_adv_toggle_btn_ = new QPushButton(QString::fromUtf8("▸ ") + QString::fromUtf8(obs_module_text("ItemOverlayAdvancedGroup")), tab_ov);
-	ov_adv_toggle_btn_->setFlat(true);
-	ov_adv_toggle_btn_->setStyleSheet("QPushButton { text-align: left; font-weight: bold; border: none; padding: 4px 0px; font-size: 11px; }");
+	configure_collapsible_section_btn(ov_adv_toggle_btn_, th);
 	ov_tab_layout->addWidget(ov_adv_toggle_btn_);
 
 	ov_adv_container_ = new QWidget(tab_ov);
@@ -637,6 +946,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 	adv_layout->setSpacing(8);
 
 	auto *ov_mode_grp = new QGroupBox(QString::fromUtf8(obs_module_text("ItemOverlayModeGroup")), ov_adv_container_);
+	ov_mode_grp->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 	auto *ov_mode_form = new QFormLayout(ov_mode_grp);
 	ov_mode_form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
 
@@ -672,6 +982,7 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 	auto *ov_br_v = new QVBoxLayout(ov_browser_panel_);
 	ov_br_v->setContentsMargins(0, 0, 0, 0);
 	overlay_group_ = new QGroupBox(QString::fromUtf8(obs_module_text("ItemCustomOverlayGroup")), ov_browser_panel_);
+	overlay_group_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 	overlay_group_->setCheckable(false);
 
 	auto *ov_form = new QFormLayout(overlay_group_);
@@ -788,6 +1099,8 @@ sm_playlist_item_dialog_t::sm_playlist_item_dialog_t(const sm_playlist_item_t &i
 		ov_adv_container_->setVisible(exp);
 		ov_adv_toggle_btn_->setText((exp ? QString::fromUtf8("▾ ") : QString::fromUtf8("▸ ")) +
 					    QString::fromUtf8(obs_module_text("ItemOverlayAdvancedGroup")));
+		if (exp)
+			scroll_reveal_expanded_section(ov_adv_toggle_btn_, ov_adv_container_);
 	});
 
 	tab_ov_scroll->setWidget(tab_ov);
@@ -1304,6 +1617,8 @@ bool sm_playlist_item_dialog_t::validate_and_collect()
 	item_.end_behavior = sm_end_behavior_from_int(end_group_->checkedId());
 	item_.loop = loop_check_->isChecked();
 	item_.stop_stream_on_end = stop_stream_check_->isChecked();
+	if (stop_stream_picker_)
+		item_.stop_stream_target = stop_stream_picker_->collect_target();
 	item_.trim_in_ms = is_img ? 0 : current_trim_in_ms();
 	item_.trim_out_ms = is_img ? 0 : current_trim_out_ms();
 	item_.crossfade_ms = sm_clamp_crossfade_ms(crossfade_spin_->value());
@@ -1525,6 +1840,8 @@ void sm_playlist_item_dialog_t::load_item_into_ui(const sm_playlist_item_t &next
 			scene_combo_->setCurrentIndex(sidx);
 	}
 	stop_stream_check_->setChecked(item_.stop_stream_on_end);
+	if (stop_stream_picker_)
+		stop_stream_picker_->set_target(item_.stop_stream_target);
 
 	const sm_item_overlay_mode_t next_ov_mode =
 		(item_.overlay_mode == sm_item_overlay_mode_t::SM_ITEM_OVERLAY_INHERIT && item_.use_custom_overlay)
@@ -2036,21 +2353,30 @@ sm_block_header_dialog_t::sm_block_header_dialog_t(const sm_playlist_item_t &ini
 		end_target_combo_->setCurrentIndex(tidx);
 	}
 	form->addRow(end_target_lbl_, end_target_combo_);
+
+	auto *blk_stop_lbl = new QLabel(QString::fromUtf8(obs_module_text("StopStreamTargetLabel")), grp_pb);
+	stop_stream_picker_ = new sm_stop_stream_target_picker_t(true, grp_pb);
+	stop_stream_picker_->set_target(initial_item.stop_stream_target);
+	form->addRow(blk_stop_lbl, stop_stream_picker_);
 	root->addWidget(grp_pb);
 
-	auto update_conditional_rows = [this]() {
+	auto update_conditional_rows = [this, blk_stop_lbl]() {
 		const sm_block_end_action_t act =
 			sm_block_end_action_from_int(end_action_combo_->currentData().toInt());
 		const bool show_screen = (act == sm_block_end_action_t::SM_BLOCK_END_STOP ||
 					  act == sm_block_end_action_t::SM_BLOCK_END_PLAY_FIRST_ONCE);
 		const bool show_scene = (act == sm_block_end_action_t::SM_BLOCK_END_SWITCH_SCENE);
 		const bool show_target = (act == sm_block_end_action_t::SM_BLOCK_END_PLAY_TARGET);
+		const bool show_stop_target = (act == sm_block_end_action_t::SM_BLOCK_END_STOP_STREAM);
 		end_screen_lbl_->setVisible(show_screen);
 		end_screen_combo_->setVisible(show_screen);
 		end_scene_lbl_->setVisible(show_scene);
 		end_scene_combo_->setVisible(show_scene);
 		end_target_lbl_->setVisible(show_target);
 		end_target_combo_->setVisible(show_target);
+		blk_stop_lbl->setVisible(show_stop_target);
+		if (stop_stream_picker_)
+			stop_stream_picker_->setVisible(show_stop_target);
 	};
 	QObject::connect(end_action_combo_, &QComboBox::currentIndexChanged,
 			 [update_conditional_rows](int) { update_conditional_rows(); });
@@ -2099,6 +2425,8 @@ sm_playlist_item_t sm_block_header_dialog_t::result_item() const
 	out.block_end_target_id =
 		end_target_combo_ ? end_target_combo_->currentData().toString().trimmed().toUtf8().constData()
 				  : std::string();
+	if (stop_stream_picker_)
+		out.stop_stream_target = stop_stream_picker_->collect_target();
 	return out;
 }
 
@@ -2124,7 +2452,12 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 	const QString seg_style = make_dialog_seg_btn_style(th);
 
 	// ======== Tab 1: Profile & Behavior ========
-	auto *tab1 = new QWidget(tabs);
+	auto *tab1_scroll = new QScrollArea(tabs);
+	tab1_scroll->setWidgetResizable(true);
+	tab1_scroll->setFrameShape(QFrame::NoFrame);
+	tab1_scroll->setStyleSheet("QScrollArea { background: transparent; border: none; }");
+	auto *tab1 = new QWidget(tab1_scroll);
+	tab1->setStyleSheet("background: transparent;");
 	auto *t1_layout = new QVBoxLayout(tab1);
 	t1_layout->setSpacing(10);
 
@@ -2177,6 +2510,37 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 	loop_check_->setChecked(initial.playlist_loop);
 	form1->addRow(QString(), loop_check_);
 
+	stop_playlist_end_check_ =
+		new QCheckBox(QString::fromUtf8(obs_module_text("SourceProfileStopPlaylistEndCheck")), tab1);
+	stop_playlist_end_check_->setChecked(initial.stop_stream_on_playlist_end);
+	form1->addRow(QString(), stop_playlist_end_check_);
+
+	stop_playlist_conflict_lbl_ =
+		new QLabel(QString::fromUtf8(obs_module_text("SourceProfileStopPlaylistLoopConflict")), tab1);
+	stop_playlist_conflict_lbl_->setWordWrap(true);
+	stop_playlist_conflict_lbl_->setStyleSheet(
+		QString("color: %1; font-size: 11px;").arg(sm_qs(th.amber_text)));
+	form1->addRow(QString(), stop_playlist_conflict_lbl_);
+
+	auto *src_stop_lbl = new QLabel(QString::fromUtf8(obs_module_text("StopStreamTargetLabel")), tab1);
+	stop_playlist_picker_ = new sm_stop_stream_target_picker_t(true, tab1);
+	stop_playlist_picker_->set_target(initial.playlist_stop_stream_target);
+	form1->addRow(src_stop_lbl, stop_playlist_picker_);
+
+	auto sync_src_stop_ui = [this, src_stop_lbl]() {
+		const bool armed = stop_playlist_end_check_ && stop_playlist_end_check_->isChecked();
+		const bool loop_on = loop_check_ && loop_check_->isChecked();
+		src_stop_lbl->setVisible(armed);
+		if (stop_playlist_picker_)
+			stop_playlist_picker_->setVisible(armed);
+		if (stop_playlist_conflict_lbl_)
+			stop_playlist_conflict_lbl_->setVisible(armed && loop_on);
+	};
+	sync_src_stop_ui();
+	QObject::connect(stop_playlist_end_check_, &QCheckBox::toggled,
+			 [sync_src_stop_ui](bool) { sync_src_stop_ui(); });
+	QObject::connect(loop_check_, &QCheckBox::toggled, [sync_src_stop_ui](bool) { sync_src_stop_ui(); });
+
 	isolate_check_ = new QCheckBox(QString::fromUtf8(obs_module_text("SourceProfileIsolateBlocksCheck")), tab1);
 	isolate_check_->setChecked(initial.isolate_blocks);
 	form1->addRow(QString(), isolate_check_);
@@ -2207,7 +2571,8 @@ sm_source_profile_dialog_t::sm_source_profile_dialog_t(const sm_source_profile_t
 
 	t1_layout->addLayout(form1);
 	t1_layout->addStretch(1);
-	tabs->addTab(tab1, QString::fromUtf8(obs_module_text("SourceProfileTabBehavior")));
+	tab1_scroll->setWidget(tab1);
+	tabs->addTab(tab1_scroll, QString::fromUtf8(obs_module_text("SourceProfileTabBehavior")));
 
 	// ======== Tab 2: Defaults for newly added items ========
 	auto *tab2 = new QWidget(tabs);
@@ -2722,6 +3087,9 @@ sm_source_profile_t sm_source_profile_dialog_t::result_profile() const
 	p.source_role = sm_source_role_from_int(role_group_->checkedId());
 	p.sequential_playback = seq_check_->isChecked();
 	p.playlist_loop = loop_check_->isChecked();
+	p.stop_stream_on_playlist_end = stop_playlist_end_check_ && stop_playlist_end_check_->isChecked();
+	if (stop_playlist_picker_)
+		p.playlist_stop_stream_target = stop_playlist_picker_->collect_target();
 	p.isolate_blocks = isolate_check_->isChecked();
 	p.scene_leave_action = sm_scene_leave_action_from_int(leave_combo_->currentData().toInt());
 	p.duplicate_policy = sm_duplicate_policy_from_int(dup_combo_->currentData().toInt());
@@ -3138,7 +3506,12 @@ sm_global_settings_dialog_t::sm_global_settings_dialog_t(bool preview_hook_activ
 	auto *tabs = new QTabWidget(this);
 
 	// ---- Tab 1: General & Operation ----
-	auto *tab_general = new QWidget(tabs);
+	auto *tab_general_scroll = new QScrollArea(tabs);
+	tab_general_scroll->setWidgetResizable(true);
+	tab_general_scroll->setFrameShape(QFrame::NoFrame);
+	tab_general_scroll->setStyleSheet("QScrollArea { background: transparent; border: none; }");
+	auto *tab_general = new QWidget(tab_general_scroll);
+	tab_general->setStyleSheet("background: transparent;");
 	auto *gen_layout = new QVBoxLayout(tab_general);
 	gen_layout->setSpacing(10);
 
@@ -3287,8 +3660,43 @@ sm_global_settings_dialog_t::sm_global_settings_dialog_t(bool preview_hook_activ
 	bottom_groups->addWidget(safety_group, 1);
 
 	gen_layout->addLayout(bottom_groups);
+
+	auto *stop_stream_group =
+		new QGroupBox(QString::fromUtf8(obs_module_text("GlobalSettingsStopStreamGroup")), tab_general);
+	stop_stream_group->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+	auto *ss_layout = new QVBoxLayout(stop_stream_group);
+	ss_layout->setSpacing(6);
+	auto *ss_desc =
+		new QLabel(QString::fromUtf8(obs_module_text("GlobalSettingsStopStreamDesc")), stop_stream_group);
+	ss_desc->setWordWrap(true);
+	ss_desc->setStyleSheet(QString("color: %1; font-size: 11px;").arg(sm_qs(th.text_muted)));
+	ss_layout->addWidget(ss_desc);
+
+	stop_stream_picker_ = new sm_stop_stream_target_picker_t(false, stop_stream_group);
+	ss_layout->addWidget(stop_stream_picker_);
+
+	auto *ss_live_row = new QHBoxLayout();
+	ss_live_row->setSpacing(6);
+	stop_stream_live_lbl_ = new QLabel(format_live_streams_summary(), stop_stream_group);
+	stop_stream_live_lbl_->setWordWrap(true);
+	stop_stream_live_lbl_->setStyleSheet(QString("color: %1; font-size: 11px;").arg(sm_qs(th.text_secondary)));
+	auto *ss_live_ref_btn =
+		new QPushButton(QString::fromUtf8(obs_module_text("StopStreamRefreshBtn")), stop_stream_group);
+	configure_compact_text_btn(ss_live_ref_btn, th, 22, 10, 8, false);
+	QObject::connect(ss_live_ref_btn, &QPushButton::clicked, [this]() {
+		if (stop_stream_live_lbl_)
+			stop_stream_live_lbl_->setText(format_live_streams_summary());
+		if (stop_stream_picker_)
+			stop_stream_picker_->refresh_outputs(stop_stream_picker_->collect_target().targets);
+	});
+	ss_live_row->addWidget(stop_stream_live_lbl_, 1);
+	ss_live_row->addWidget(ss_live_ref_btn);
+	ss_layout->addLayout(ss_live_row);
+	gen_layout->addWidget(stop_stream_group);
+
 	gen_layout->addStretch(1);
-	tabs->addTab(tab_general, QString::fromUtf8(obs_module_text("GlobalSettingsTabGeneral")));
+	tab_general_scroll->setWidget(tab_general);
+	tabs->addTab(tab_general_scroll, QString::fromUtf8(obs_module_text("GlobalSettingsTabGeneral")));
 
 	// ---- Tab 2: Dock Appearance ----
 	auto *tab_appear_scroll = new QScrollArea(tabs);
@@ -3593,6 +4001,8 @@ sm_global_settings_dialog_t::sm_global_settings_dialog_t(bool preview_hook_activ
 		updated.stop_on_scene_leave = stop_on_leave_check_->isChecked();
 		updated.preload_next_video = preload_next_check_->isChecked();
 		updated.safety_strict_mode = safety_strict_check_->isChecked();
+		if (stop_stream_picker_)
+			updated.stop_stream_default_target = stop_stream_picker_->collect_target();
 		updated.countdown_warn_sec = sm_clamp_countdown_sec(countdown_warn_spin_->value());
 		updated.countdown_critical_sec = sm_clamp_countdown_sec(countdown_crit_spin_->value());
 		updated.audio_anti_pop_enabled = anti_pop_check_->isChecked();
@@ -3733,6 +4143,10 @@ void sm_global_settings_dialog_t::load_config_into_ui(const sm_global_config_t &
 	stop_on_leave_check_->setChecked(cfg.stop_on_scene_leave);
 	preload_next_check_->setChecked(cfg.preload_next_video);
 	safety_strict_check_->setChecked(cfg.safety_strict_mode);
+	if (stop_stream_picker_)
+		stop_stream_picker_->set_target(cfg.stop_stream_default_target);
+	if (stop_stream_live_lbl_)
+		stop_stream_live_lbl_->setText(format_live_streams_summary());
 
 	countdown_warn_spin_->setValue(sm_clamp_countdown_sec(cfg.countdown_warn_sec));
 	countdown_crit_spin_->setValue(sm_clamp_countdown_sec(cfg.countdown_critical_sec));

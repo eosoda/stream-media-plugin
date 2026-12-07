@@ -4,6 +4,27 @@ Registro consolidado de todas as entregas e correções realizadas no projeto `s
 
 ---
 
+## [1.7.3] — Encerramento Multistream (Aitum/OBS), Fix de Crash, Botões Colapsáveis & Tradução Completa `en-US`
+
+- **Encerramento Automático de Transmissão Multistream (`src/automation/stream-automation.{h,cpp}`, `src/settings/settings.{h,cpp}`, `src/ui/{dialogs,dock-widget}.cpp`)**:
+  - Novo gatilho **Encerrar transmissão ao fim da lista (último vídeo reproduzível)** no Perfil da Fonte e botão rápido na Dock `SM Media` (com aviso se *Loop da lista* estiver ativo), somando-se aos gatilhos por vídeo e por bloco (prioridade `Stop Stream > Switch Scene > Sequential Next`, sem afetar gravações locais).
+  - Compatibilidade nativa com **Aitum Multistream**, **Aitum Vertical**, **obs-multi-rtmp** e demais saídas `OBS_OUTPUT_SERVICE` mesmo com a transmissão padrão do OBS desligada; seletor global e por gatilho **Qual transmissão encerrar** (*Todas*, *OBS padrão*, *Multistream* ou *Saídas específicas*), toast de confirmação e testes unitários (`sm-automation-tests`, `sm-websocket-tests`).
+  - WebSocket 5.x atualizado para **57 comandos** (`GetStreamOutputs`, `SetStopStreamOnPlaylistEnd` e evento `AutomationTriggered` enriquecido).
+- **Estabilidade & UI (`src/plugin-main.cpp`, `src/ui/theme.{h,cpp}`, `src/overlay/overlay-template.{h,cpp}`, `src/ui/*.cpp`, `data/locale/*.ini`)**:
+  - Guarda de ciclo de vida do frontend (`sm_automation_set_frontend_ready`) eliminando crash `0xC0000005` na inicialização do OBS sem plugins Multistream instalados.
+  - Helpers `configure_collapsible_section_btn` + `scroll_reveal_expanded_section` padronizando botões colapsáveis no tema `Yami` com auto-scroll ao expandir.
+  - Localização dinâmica dos 5 templates embutidos (`sm_template_localize_builtin`) e placeholders em `en-US` / `pt-BR` (`926` chaves em paridade) e input hexadecimal de Cor de Destaque compactado para `150 px`.
+
+---
+
+## [1.7.2] — Atraso Programável do Overlay no Program (`1,0 s`), Preview Composto Vídeo + Overlay & Layout de Diálogos
+
+- Herança configurável Fonte → Vídeo para atraso automático do overlay ao entrar no **Program** (`1,0 s` padrão, ajustável `0..60 s`) mantendo Preview visível para conferência.
+- Preview simultâneo Vídeo + Overlay em GPU no mini-player `PRV · CUE` (com toggle `GC`) e no Trim Preview.
+- Correções de layout com `QScrollArea` em *Editar Overlay* e *Gerenciador de Templates de Overlay (GC)* (`QPlainTextEdit`, `setWordWrap(true)`, `setCursorPosition(0)`).
+
+---
+
 ## [1.7.1] — Template Studio Canvas-First, Overlays Globais (DSK), Dock `SM Overlays` & Prevenção Global de Cortes (`Yami`)
 
 - **Template Studio Canvas-First (`data/studio/index.html`)**:

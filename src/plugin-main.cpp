@@ -29,6 +29,7 @@ OBS_MODULE_USE_DEFAULT_LOCALE("stream-media-plugin", "en-US")
 namespace {
 
 sm::sm_drop_handler_t *g_drop_handler = nullptr;
+std::atomic<bool> g_frontend_loaded{false};
 std::atomic<bool> g_frontend_shutting_down{false};
 std::atomic<bool> g_unload_started{false};
 std::vector<obs_hotkey_id> g_hotkey_ids;
@@ -340,9 +341,27 @@ void sm_record_current_program_scene()
 void sm_frontend_event_cb(enum obs_frontend_event event, void *)
 {
 	if (event == OBS_FRONTEND_EVENT_FINISHED_LOADING) {
+		g_frontend_loaded = true;
+		sm::sm_automation_set_frontend_ready(true);
 		sm_record_current_program_scene();
-		if (g_drop_handler)
+		if (g_drop_handler) {
 			g_drop_handler->initialize_ui();
+			g_drop_handler->refresh_scene_playlist();
+		}
+		return;
+	}
+
+	if (event == OBS_FRONTEND_EVENT_PROFILE_CHANGING) {
+		sm::sm_automation_set_frontend_ready(false);
+		return;
+	}
+
+	if (event == OBS_FRONTEND_EVENT_PROFILE_CHANGED) {
+		if (g_frontend_loaded && !g_frontend_shutting_down) {
+			sm::sm_automation_set_frontend_ready(true);
+			if (g_drop_handler)
+				g_drop_handler->refresh_scene_playlist();
+		}
 		return;
 	}
 
@@ -373,6 +392,8 @@ void sm_frontend_event_cb(enum obs_frontend_event event, void *)
 
 	if (event == OBS_FRONTEND_EVENT_EXIT) {
 		g_frontend_shutting_down = true;
+		g_frontend_loaded = false;
+		sm::sm_automation_set_frontend_ready(false);
 		sm::sm_overlay_global_shutdown();
 		if (g_drop_handler)
 			g_drop_handler->shutdown_ui(true);
@@ -394,8 +415,10 @@ const char *obs_module_description(void)
 
 bool obs_module_load(void)
 {
+	g_frontend_loaded = false;
 	g_frontend_shutting_down = false;
 	g_unload_started = false;
+	sm::sm_automation_set_frontend_ready(false);
 
 	if (obs_get_version() < MAKE_SEMANTIC_VERSION(30, 0, 0)) {
 		obs_log(LOG_WARNING, "StreamMedia Engine was designed for OBS Studio 30.0 or newer");
@@ -443,6 +466,7 @@ void obs_module_unload(void)
 	if (g_unload_started)
 		return;
 	g_unload_started = true;
+	sm::sm_automation_set_frontend_ready(false);
 
 	sm_unregister_hotkeys();
 	sm::sm_overlay_cleanup_all_previews();

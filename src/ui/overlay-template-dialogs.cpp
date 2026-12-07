@@ -165,10 +165,15 @@ public:
 					form->addRow(lbl, fw.combo);
 				} else if (sf.type == sm_template_field_type_t::Color) {
 					auto *row = new QHBoxLayout();
+					row->setContentsMargins(0, 0, 0, 0);
+					row->setSpacing(6);
 					fw.line = new QLineEdit(QString::fromUtf8(cur.empty() ? "#2563eb" : cur.c_str()),
 								fields_group);
+					fw.line->setFixedWidth(150);
 					auto *swatch = new QPushButton(fields_group);
-					swatch->setFixedSize(28, 24);
+					swatch->setFixedSize(28, 26);
+					swatch->setCursor(Qt::PointingHandCursor);
+					swatch->setFocusPolicy(Qt::NoFocus);
 					style_color_swatch(swatch, fw.line->text());
 					QObject::connect(fw.line, &QLineEdit::textChanged,
 							 [swatch](const QString &t) { style_color_swatch(swatch, t); });
@@ -179,8 +184,9 @@ public:
 							style_color_swatch(swatch, c.name());
 						}
 					});
-					row->addWidget(fw.line, 1);
+					row->addWidget(fw.line);
 					row->addWidget(swatch);
+					row->addStretch(1);
 					form->addRow(lbl, row);
 				} else if (sf.type == sm_template_field_type_t::ImageUrl) {
 					auto *row = new QHBoxLayout();
@@ -337,13 +343,13 @@ public:
 		auto *root = new QVBoxLayout(this);
 		auto *form = new QFormLayout();
 		key_edit_ = new QLineEdit(QString::fromUtf8(slot_.key.c_str()), this);
-		key_edit_->setPlaceholderText("entrevistado");
+		key_edit_->setPlaceholderText(sm_tr("OverlaySlotKeyPlaceholder"));
 		label_edit_ = new QLineEdit(QString::fromUtf8(slot_.label.c_str()), this);
-		label_edit_->setPlaceholderText("Entrevistado");
+		label_edit_->setPlaceholderText(sm_tr("OverlaySlotLabelPlaceholder"));
 		fmt_edit_ = new QLineEdit(QString::fromUtf8(slot_.display_format.c_str()), this);
-		fmt_edit_->setPlaceholderText("{nome} — {profissao}");
+		fmt_edit_->setPlaceholderText(sm_tr("OverlaySlotFormatPlaceholder"));
 		subfields_edit_ = new QLineEdit(this);
-		subfields_edit_->setPlaceholderText("nome:Nome, profissao:Profissão");
+		subfields_edit_->setPlaceholderText(sm_tr("OverlaySlotSubfieldsPlaceholder"));
 
 		QStringList sf_parts;
 		for (const auto &sf : slot_.subfields) {
@@ -798,16 +804,7 @@ sm_template_data_editor_widget_t::sm_template_data_editor_widget_t(bool is_sourc
 
 	// 3. Collapsible Advanced Settings (Behavior + Options)
 	adv_toggle_btn_ = new QPushButton(QString::fromUtf8("▸ ") + sm_tr("OverlayTemplateAdvancedSettings"), this);
-	adv_toggle_btn_->setMinimumHeight(28);
-	adv_toggle_btn_->setCursor(Qt::PointingHandCursor);
-	adv_toggle_btn_->setFocusPolicy(Qt::NoFocus);
-	adv_toggle_btn_->setStyleSheet(
-		QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; "
-			"color: %3; text-align: left; font-weight: 700; padding: 4px 10px; margin: 0px; "
-			"min-height: 28px; font-size: 11px; }"
-			"QPushButton:hover { background-color: %4; border-color: %5; }")
-			.arg(sm_qs(th.surface_card_alt), sm_qs(th.border_subtle), sm_qs(th.text_primary),
-			     sm_qs(th.surface_pill_hover), sm_qs(th.border_hover)));
+	configure_collapsible_section_btn(adv_toggle_btn_, th);
 	root->addWidget(adv_toggle_btn_);
 	adv_toggle_btn_->setVisible(false);
 
@@ -906,6 +903,8 @@ sm_template_data_editor_widget_t::sm_template_data_editor_widget_t(bool is_sourc
 		adv_container_->setVisible(exp);
 		adv_toggle_btn_->setText((exp ? QString::fromUtf8("▾ ") : QString::fromUtf8("▸ ")) +
 					 sm_tr("OverlayTemplateAdvancedSettings"));
+		if (exp)
+			scroll_reveal_expanded_section(adv_toggle_btn_, adv_container_);
 	});
 }
 
@@ -1303,12 +1302,17 @@ void sm_template_data_editor_widget_t::rebuild_options_ui()
 			form->addRow(lbl, ui.combo);
 		} else if (opt.type == sm_template_field_type_t::Color) {
 			auto *row = new QHBoxLayout();
+			row->setContentsMargins(0, 0, 0, 0);
+			row->setSpacing(6);
 			ui.line_edit = new QLineEdit(QString::fromUtf8(shown.c_str()), form_holder);
+			ui.line_edit->setFixedWidth(150);
 			ui.line_edit->setPlaceholderText(
 				is_source_level_ ? QString::fromUtf8(opt.default_value.c_str())
 						 : sm_tr("OverlayInheritFromSource"));
 			ui.color_btn = new QPushButton(form_holder);
-			ui.color_btn->setFixedSize(28, 24);
+			ui.color_btn->setFixedSize(28, 26);
+			ui.color_btn->setCursor(Qt::PointingHandCursor);
+			ui.color_btn->setFocusPolicy(Qt::NoFocus);
 			const QString init_col = shown.empty() ? QString::fromUtf8(opt.default_value.c_str())
 							       : QString::fromUtf8(shown.c_str());
 			style_color_swatch(ui.color_btn, init_col);
@@ -1327,8 +1331,9 @@ void sm_template_data_editor_widget_t::rebuild_options_ui()
 							 style_color_swatch(btn, c.name());
 						 }
 					 });
-			row->addWidget(ui.line_edit, 1);
+			row->addWidget(ui.line_edit);
 			row->addWidget(ui.color_btn);
+			row->addStretch(1);
 			form->addRow(lbl, row);
 		} else if (opt.type == sm_template_field_type_t::Bool) {
 			ui.check = new QCheckBox(lbl, form_holder);
@@ -1697,9 +1702,10 @@ void sm_overlay_templates_dialog_t::register_html_template()
 		def.html_path = utf8_path;
 		sm_template_slot_def_t s;
 		s.key = "texto";
-		s.label = "Texto";
+		s.label = obs_module_text("OverlayFallbackSlotLabel");
 		s.display_format = "{titulo}";
-		s.subfields.push_back({"titulo", "Título", sm_template_field_type_t::Text, "", "", {}, true});
+		s.subfields.push_back({"titulo", obs_module_text("OverlayFallbackFieldLabel"),
+				       sm_template_field_type_t::Text, "", "", {}, true});
 		def.slot_list.push_back(std::move(s));
 		sm_silent_notice(this, sm_tr("OverlayTemplatesMgrTitle"), sm_tr("OverlayTemplateNoManifestInfo"));
 	} else {

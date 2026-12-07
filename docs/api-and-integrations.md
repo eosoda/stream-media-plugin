@@ -9,7 +9,7 @@ Referência completa de integrações externas do **StreamMedia Engine** (`strea
 - **Vendor Name:** `stream_media`
 - **Endereçamento de instância:** passe `"uuid"` (aceita tanto o `instance_uuid` interno quanto o `inputUuid` nativo do OBS) ou `"sourceName"` em `requestData`. Quando existem múltiplas instâncias e nenhum identificador é fornecido, o roteador recusa com erro para evitar ambiguidade (exceto `ListInstances`).
 
-### 1.1 Comandos Suportados (55 comandos)
+### 1.1 Comandos Suportados (57 comandos)
 
 | Grupo | Comando | Parâmetros principais (`requestData`) | Retorno / Efeito |
 |---|---|---|---|
@@ -26,9 +26,11 @@ Referência completa de integrações externas do **StreamMedia Engine** (`strea
 | **Browser** | `SetOverlayUrl` | `uuid`, `url`, `isLocalFile` (opcional) | Altera URL externa ou arquivo HTML local |
 | **Browser** | `ReloadOverlay` | `uuid` | Recarrega Browser Layer sem cache |
 | **Browser** | `GetOverlayStatus` | `uuid` | Retorna estado, URL/arquivo, resolução, FPS, visibilidade, `reloadCount` |
-| **Automação** | `SetStopStreamOnVideoEnd` | `uuid`, `enabled` (`bool`) | Ativa/desativa encerramento automático da transmissão |
-| **Estado** | `GetStreamMediaState` | `uuid` | Estado completo: canvas, `inProgram`, `inPreview`, `activeBlockId`, `queuedNextItemId`, `resolvedNextItemId`, `resolvedNextTitle`, mídia, overlay e playlist |
-| **Playlist** | `GetPlaylist` | `uuid` | Retorna itens (incl. `itemType`, `headerCollapsed`, `blockEndAction`, `blockEndActionName`, `blockEndTargetScene`, `blockEndTargetId`, `blockSequential`, `played`, `colorTag`, `colorHex`, `note`, `speedPercent`, `transitionType`, `stillDurationMs`, `effectiveDurationMs`), `activeItemId`, `queuedNextItemId`, `sequentialPlayback`, `playlistLoop` |
+| **Automação** | `SetStopStreamOnVideoEnd` | `uuid`, `enabled` (`bool`) | Ativa/desativa encerramento automático ao fim do vídeo legado |
+| **Automação** | `SetStopStreamOnPlaylistEnd` | `uuid`, `enabled` (`bool`) | Arma/desarma encerramento automático ao fim do último vídeo da playlist |
+| **Automação** | `GetStreamOutputs` | `includeOffline` (opcional, padrão `true`) | Lista saídas de transmissão detectadas (OBS Padrão + Aitum Multistream / outputs `OBS_OUTPUT_SERVICE`), status `isActive` e `hasAnyActiveStream` |
+| **Estado** | `GetStreamMediaState` | `uuid` | Estado completo: canvas, `inProgram`, `inPreview`, `activeBlockId`, `queuedNextItemId`, `resolvedNextItemId`, `resolvedNextTitle`, `stopStreamOnPlaylistEnd`, mídia, overlay e playlist |
+| **Playlist** | `GetPlaylist` | `uuid` | Retorna itens (incl. `itemType`, `headerCollapsed`, `blockEndAction`, `blockEndActionName`, `blockEndTargetScene`, `blockEndTargetId`, `blockSequential`, `played`, `colorTag`, `colorHex`, `note`, `speedPercent`, `transitionType`, `stillDurationMs`, `effectiveDurationMs`), `activeItemId`, `queuedNextItemId`, `sequentialPlayback`, `playlistLoop`, `stopStreamOnPlaylistEnd` |
 | **Playlist** | `PlayPlaylistItem` | `uuid`, `itemId` **ou** `index` (`0`-based) | Reproduz item específico com suas configurações individuais |
 | **Playlist** | `PlayItemToProgram` | `uuid`, `itemId` **ou** `index` (`0`-based) | Reproduz item específico e transiciona a cena da fonte para o Program |
 | **Playlist** | `SendToProgram` | `uuid` | Transiciona a cena da fonte para o Program |
@@ -79,7 +81,7 @@ Referência completa de integrações externas do **StreamMedia Engine** (`strea
 | `OverlaySourcesChanged` | `uuid` (`overlayUuid`), `sourceName`, `state` (`activated`/`cleared`/`upserted`/`deleted`/`counter`/`timer`/`preview`), `message` (`templateId\|revision`) | Qualquer alteração de conteúdo, widget ou preview em uma fonte `StreamMedia Overlay` |
 | `OverlayTemplatesChanged` | `uuid` (`templateId`), `state` (`saved`/`duplicated`/`deleted`), `sourceName` (`totalCount`) | Criação, edição, clonagem ou exclusão de um template na biblioteca global |
 | `PlaylistChanged` | `uuid`, `sourceName`, `state` (`itemCount`), `message` (`revision`) | Qualquer adição, importação, Watch Folder, edição, reordenação ou remoção na playlist |
-| `AutomationTriggered` | `uuid`, `sourceName`, `state: "STOP_STREAM_REQUESTED"` | Encerramento automático da transmissão disparado com segurança |
+| `AutomationTriggered` | `uuid`, `sourceName`, `state: "STOP_STREAM_REQUESTED"`, `triggerReason` (`"VIDEO_END"` / `"BLOCK_END"` / `"PLAYLIST_END"`), `stoppedOutputs` | Encerramento automático da transmissão disparado com segurança (OBS e/ou Multistream) |
 | `MediaCuePointReached` | `uuid`, `sourceName`, `state` (`itemId`), `message` (`remainingMs`) | Disparo único quando tempo restante atinge `cue_remaining_ms` |
 | `MediaError` | `uuid`, `sourceName`, `state: "ERROR"`, `message` | Arquivo ausente, incompatível ou falha de mídia |
 

@@ -94,6 +94,11 @@ public:
 		automation_.set_stop_stream_on_video_end(enabled);
 		return true;
 	}
+	bool ws_set_stop_stream_on_playlist_end(bool enabled) override
+	{
+		stop_stream_on_playlist_end_ = enabled;
+		return true;
+	}
 	sm_stream_media_state_t ws_get_full_state() const override
 	{
 		sm_stream_media_state_t st;
@@ -102,6 +107,7 @@ public:
 		st.canvas_width = canvas_.width();
 		st.canvas_height = canvas_.height();
 		st.stop_stream_on_video_end = automation_.stop_stream_on_video_end();
+		st.stop_stream_on_playlist_end = stop_stream_on_playlist_end_;
 		st.media = video_.get_status();
 		st.overlay = browser_.get_status();
 		st.playlist = playlist_;
@@ -532,6 +538,7 @@ private:
 	bool in_preview_ = false;
 	bool sequential_playback_ = false;
 	bool playlist_loop_ = false;
+	bool stop_stream_on_playlist_end_ = false;
 	int program_transitions_ = 0;
 	bool preview_active_ = false;
 };
@@ -541,7 +548,7 @@ private:
 int main()
 {
 	auto &router = sm_websocket_router_t::instance();
-	SM_CHECK(sm_websocket_router_t::supported_commands().size() == 55);
+	SM_CHECK(sm_websocket_router_t::supported_commands().size() == 57);
 
 	std::vector<sm_ws_event_t> emitted;
 	router.set_event_sink([&](const sm_ws_event_t &evt) { emitted.push_back(evt); });
@@ -1278,6 +1285,48 @@ int main()
 		}
 
 		router.set_overlay_source_hooks({});
+	}
+
+	// Verify SetStopStreamOnPlaylistEnd, GetStreamOutputs & enriched AutomationTriggered event
+	{
+		router.register_instance(inst_a.uuid(), &inst_a);
+
+		sm_ws_request_t set_pl;
+		set_pl.command = "SetStopStreamOnPlaylistEnd";
+		set_pl.uuid = inst_a.uuid();
+		set_pl.has_bool_arg = true;
+		set_pl.bool_arg = true;
+		SM_CHECK(router.dispatch(set_pl).ok);
+
+		sm_ws_request_t get_st;
+		get_st.command = "GetStreamMediaState";
+		get_st.uuid = inst_a.uuid();
+		const sm_ws_response_t st_res = router.dispatch(get_st);
+		SM_CHECK(st_res.ok && st_res.has_full_state && st_res.full_state.stop_stream_on_playlist_end);
+
+		sm_ws_request_t get_pl;
+		get_pl.command = "GetPlaylist";
+		get_pl.uuid = inst_a.uuid();
+		const sm_ws_response_t pl_res = router.dispatch(get_pl);
+		SM_CHECK(pl_res.ok && pl_res.has_playlist && pl_res.stop_stream_on_playlist_end);
+
+		sm_ws_request_t get_out;
+		get_out.command = "GetStreamOutputs";
+		get_out.has_bool_arg = true;
+		get_out.bool_arg = true;
+		const sm_ws_response_t out_res = router.dispatch(get_out);
+		SM_CHECK(out_res.ok && out_res.has_stream_outputs);
+
+		const size_t prev_events = emitted.size();
+		sm_websocket_emit_automation_triggered(inst_a.uuid(), inst_a.source_name(), "PLAYLIST_END",
+						       {"Instagram", "YouTube"});
+		SM_CHECK(emitted.size() == prev_events + 1);
+		SM_CHECK(emitted.back().event_name == "AutomationTriggered");
+		SM_CHECK(emitted.back().trigger_reason == "PLAYLIST_END");
+		SM_CHECK(emitted.back().stopped_outputs.size() == 2);
+		SM_CHECK(emitted.back().message == "Instagram, YouTube");
+
+		router.unregister_instance(inst_a.uuid());
 	}
 
 	router.set_event_sink(nullptr);

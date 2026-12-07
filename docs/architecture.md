@@ -108,10 +108,13 @@ Frontend / Global Singletons
 
 ### 2.8 Stream Automation (`src/automation/stream-automation.h`, `src/automation/stream-automation.cpp`)
 - `sm_automation_should_stop_stream()` aplica as 7 regras de segurança (nunca encerrar com opção desligada, pausado, parado manualmente, reiniciando, em loop, sem live ativa ou mais de uma vez por reprodução; nunca encerra gravações locais).
-- `sm_automation_decide_end_action()` impõe prioridade determinística:
-  1. `SM_END_ACTION_STOP_STREAM`
+- **Compatibilidade nativa Multistream & Descoberta Segura**: `sm_automation_list_stream_outputs()`, `sm_automation_has_matching_active_stream()` e `sm_automation_stop_matching_streams()` combinam o streaming padrão do OBS (`obs_frontend_streaming_active()` / `obs_frontend_streaming_stop()`) com todas as saídas ativas/reconectando do `libobs` filtradas estritamente por `(obs_output_get_flags(o) & OBS_OUTPUT_SERVICE) != 0` via `obs_enum_outputs()`, encerrando saídas extras (`aitum_multi_output_*` do Aitum Multistream, Aitum Vertical, `obs-multi-rtmp`) com `obs_output_get_ref()` + `obs_queue_task(OBS_TASK_GRAPHICS, obs_output_stop)`. Gravações locais, replay buffer e câmera virtual nunca possuem `OBS_OUTPUT_SERVICE` e permanecem intocados. Inclui política configurável Global + override por vídeo/bloco/fonte (`Todas as transmissões ativas`, `Somente OBS padrão`, `Somente Multistream` ou `Saídas específicas...` com leitura somente-leitura opcional de `aitum-multistream/config.json`).
+- `sm_automation_decide_end_action()` e `sm_automation_decide_playlist_end_stop_stream()` impõem prioridade determinística no **Program**:
+  1. `SM_END_ACTION_STOP_STREAM` (item individual -> `VIDEO_END`)
   2. `SM_END_ACTION_SWITCH_SCENE` (`target_scene_on_end`)
   3. `SM_END_ACTION_NEXT_PLAYLIST_ITEM` (pulando arquivos ausentes via `sm_playlist_find_next_playable_index`)
+  4. Fim de Bloco isolado (`SM_BLOCK_END_STOP_STREAM` -> `BLOCK_END`, ou demais ações do bloco)
+  5. Fim da lista / Último vídeo válido (`stop_stream_on_playlist_end` -> `PLAYLIST_END`, exceto se em Loop)
 - `sm_automation_should_fire_cue()` dispara o Cue Point uma vez quando `effective_end_ms - position_ms <= cue_remaining_ms`.
 
 ### 2.9 Drop Handler & StreamMedia Dock (`src/dragdrop/drop-handler.h`, `src/dragdrop/drop-handler.cpp`)

@@ -5,6 +5,7 @@ Copyright (C) 2026 StreamMedia Contributors
 
 #pragma once
 
+#include "automation/stream-automation.h"
 #include "browser/browser-layer.h"
 #include "canvas/canvas-manager.h"
 #include "overlay/overlay-source.h"
@@ -30,6 +31,7 @@ struct sm_stream_media_state_t {
 	uint32_t canvas_width = SM_DEFAULT_CANVAS_WIDTH;
 	uint32_t canvas_height = SM_DEFAULT_CANVAS_HEIGHT;
 	bool stop_stream_on_video_end = false;
+	bool stop_stream_on_playlist_end = false;
 	sm_video_status_t media;
 	sm_browser_status_t overlay;
 
@@ -73,6 +75,11 @@ public:
 
 	// Automation & full state commands
 	virtual bool ws_set_stop_stream_on_video_end(bool enabled) = 0;
+	virtual bool ws_set_stop_stream_on_playlist_end(bool enabled)
+	{
+		(void)enabled;
+		return false;
+	}
 	virtual sm_stream_media_state_t ws_get_full_state() const = 0;
 
 	// Playlist commands
@@ -304,6 +311,9 @@ struct sm_ws_response_t {
 	std::string queued_next_item_id;
 	bool sequential_playback = false;
 	bool playlist_loop = false;
+	bool stop_stream_on_playlist_end = false;
+	bool has_stream_outputs = false;
+	std::vector<sm_stream_output_info_t> stream_outputs;
 	bool has_overlay_templates = false;
 	std::vector<sm_overlay_template_def_t> overlay_templates;
 	bool has_template_def = false;
@@ -377,6 +387,8 @@ struct sm_ws_event_t {
 	std::string state;
 	std::string message;
 	bool bool_value = false;
+	std::string trigger_reason;
+	std::vector<std::string> stopped_outputs;
 };
 
 class sm_websocket_router_t {
@@ -417,7 +429,9 @@ void sm_websocket_emit_media_state(const std::string &uuid, const std::string &s
 				   sm_playback_state_t state, const std::string &file_path);
 void sm_websocket_emit_overlay_state(const std::string &uuid, const std::string &source_name,
 				     const sm_browser_status_t &status);
-void sm_websocket_emit_automation_triggered(const std::string &uuid, const std::string &source_name);
+void sm_websocket_emit_automation_triggered(const std::string &uuid, const std::string &source_name,
+					     const std::string &trigger_reason = "VIDEO_END",
+					     const std::vector<std::string> &stopped_outputs = {});
 void sm_websocket_emit_cue_point(const std::string &uuid, const std::string &source_name, const std::string &item_id,
 				 int64_t remaining_ms);
 void sm_websocket_emit_error(const std::string &uuid, const std::string &source_name, const std::string &message);

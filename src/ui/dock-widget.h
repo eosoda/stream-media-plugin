@@ -156,6 +156,7 @@ private:
 	QString resolve_tally_accent(const sm_scene_dock_snapshot_t &snap) const;
 	void apply_countdown_style(int tier);
 	void apply_static_theme_styles();
+	void update_stop_stream_end_btn_visual();
 	void open_list_overflow_menu(QPushButton *anchor);
 	bool confirm_destructive_action(const QString &title, const QString &message);
 	void confirm_and_remove_item(std::string id, std::string item_title);
@@ -274,6 +275,11 @@ private:
 
 	QPushButton *sequential_btn_ = nullptr;
 	QPushButton *playlist_loop_btn_ = nullptr;
+	QPushButton *stop_stream_end_btn_ = nullptr;
+	bool last_stop_stream_on_playlist_end_ = false;
+	bool last_playlist_loop_ = false;
+	sm_stop_stream_target_t last_playlist_stop_target_;
+	int stream_status_poll_counter_ = 0;
 	QFrame *batch_bar_widget_ = nullptr;
 	QLabel *batch_count_label_ = nullptr;
 	QPushButton *batch_edit_btn_ = nullptr;
