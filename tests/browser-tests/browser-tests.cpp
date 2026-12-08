@@ -281,6 +281,43 @@ int main()
 		const std::string delay_sig_before = sm_template_data_signature(item_delay_data);
 		item_delay_data.start_delay_ms = 1500;
 		SM_CHECK(sm_template_data_signature(item_delay_data) != delay_sig_before);
+
+		// Overlay stage decisions: NEVER flash on load unless configured for immediate AUTO_SHOW (delay_ms == 0)
+		{
+			const auto d_pgm = sm_template_decide_stage_overlay(
+				sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW, 3000, 8, true, true);
+			SM_CHECK(!d_pgm.show_immediately && !d_pgm.browser_visible);
+			SM_CHECK(d_pgm.arm_delay_timer && d_pgm.delay_ms == 3000 && d_pgm.auto_hide_sec == 0);
+
+			for (bool enter : {true, false}) {
+				const auto d_prev = sm_template_decide_stage_overlay(
+					sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW, 3000, 8, false, enter);
+				SM_CHECK(!d_prev.show_immediately && !d_prev.browser_visible && !d_prev.arm_delay_timer);
+			}
+
+			const auto d_imm_pgm = sm_template_decide_stage_overlay(
+				sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW, 0, 8, true, true);
+			SM_CHECK(d_imm_pgm.show_immediately && d_imm_pgm.browser_visible &&
+				 !d_imm_pgm.arm_delay_timer && d_imm_pgm.auto_hide_sec == 8);
+
+			const auto d_imm_prev = sm_template_decide_stage_overlay(
+				sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW, 0, 8, false, true);
+			SM_CHECK(d_imm_prev.show_immediately && d_imm_prev.browser_visible &&
+				 !d_imm_prev.arm_delay_timer && d_imm_prev.auto_hide_sec == 0);
+
+			const auto d_cue_stop = sm_template_decide_stage_overlay(
+				sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW, 0, 8, true, false);
+			SM_CHECK(!d_cue_stop.show_immediately && !d_cue_stop.browser_visible);
+
+			for (auto beh : {sm_template_start_behavior_t::SM_TPL_START_MANUAL,
+					 sm_template_start_behavior_t::SM_TPL_START_ON_CUE}) {
+				for (bool in_pgm : {false, true}) {
+					const auto d_hid = sm_template_decide_stage_overlay(beh, 0, 8, in_pgm, true);
+					SM_CHECK(!d_hid.show_immediately && !d_hid.browser_visible &&
+						 !d_hid.arm_delay_timer);
+				}
+			}
+		}
 	}
 
 	// 9. Dynamic slot entries, label formatting, optional bidirectional links, toggle off & pre-arm

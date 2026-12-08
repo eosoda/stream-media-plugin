@@ -4,6 +4,13 @@ Registro consolidado de todas as entregas e correções realizadas no projeto `s
 
 ---
 
+## [1.7.5] — Replay Confiável do Mesmo Vídeo Já Exibido (`✓`) & Fim do Flash Inicial de Overlay com Atraso
+
+- **Replay do mesmo vídeo no PGM/Preview/Blocos (`src/video/video-engine.{h,cpp}`, `tests/video-tests/video-tests.cpp`)**: `sync_obs_slot_settings_locked()` agora cria um novo `ffmpeg_source` privado limpo (`sm_video_slot_needs_fresh_source()` + `release_retired_slot()` fora de `mutex_`) ao reabrir um slot já utilizado, evitando o coalescimento de `obs_source_update()` adiado no `libobs` que travava a reprodução apenas no overlay; o seek inicial (`trim_in_ms` / `pending_start_seek_ms_`) passou a ser aplicado em `on_obs_media_started()` / `commit_pending_slot_locked()` após a mídia abrir.
+- **Fim do flash do overlay ao carregar o vídeo (`src/overlay/overlay-template.{h,cpp}`, `src/stream-media.cpp`, `tests/browser-tests/browser-tests.cpp`)**: novo helper `sm_template_decide_stage_overlay()` garante `browser.visible = false` desde o frame 0 quando há atraso (`delay_ms > 0`), modo *Manual* ou *Cue Point* (exibindo no carregamento apenas quando configurado como automático imediato `delay_ms == 0`), enquanto `show_template_overlay()` reativa `browser.visible = true` ao revelar após o atraso e `restore_active_item_overlay_if_pending()` avalia o estágio antes de aplicar a camada Browser.
+
+---
+
 ## [1.7.4] — Repetição do Mesmo Vídeo, Reprodução de Itens Exibidos em Blocos, Início em `00:00` no Preload & Continuidade de Áudio
 
 - **Reprodução confiável de vídeo repetido e blocos já exibidos (`src/video/video-engine.{h,cpp}`, `src/stream-media.cpp`)**: `sync_obs_slot_settings_locked(..., force_reopen)` para o slot e limpa `local_file` quando reutiliza o mesmo caminho no `ffmpeg_source`, eliminando o salto de vídeos repetidos ou marcados como `played = true` (`✓`); `apply_settings(..., force_restart)` unificou o arranque em `apply_item_runtime_config()`.

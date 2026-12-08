@@ -204,6 +204,18 @@ int sm_template_resolve_auto_hide_sec(const sm_overlay_template_def_t *tpl_def, 
 bool sm_template_resolve_hide_on_stop(const sm_overlay_template_def_t *tpl_def, const sm_template_data_t *source_data,
 				      const sm_template_data_t *item_data);
 
+struct sm_overlay_stage_decision_t {
+	bool show_immediately = false;
+	bool browser_visible = false;
+	bool arm_delay_timer = false;
+	int delay_ms = 0;
+	int auto_hide_sec = 0;
+};
+
+sm_overlay_stage_decision_t sm_template_decide_stage_overlay(sm_template_start_behavior_t start_behavior, int delay_ms,
+							     int auto_hide_sec, bool in_program,
+							     bool trigger_stage_enter);
+
 // JSON serialization / deserialization (zero-dependency)
 std::string sm_template_json_escape(const std::string &in);
 std::string sm_template_def_to_json(const sm_overlay_template_def_t &def);

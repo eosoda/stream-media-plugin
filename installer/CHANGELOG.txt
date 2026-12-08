@@ -2,6 +2,20 @@
   StreamMedia Engine — Histórico de Versões (Changelog)
 ====================================================================
 
+[v1.7.5] — Replay do Mesmo Vídeo no PGM & Overlay sem Flash Inicial
+--------------------------------------------------------------------
+* Replay Confiável do Mesmo Vídeo Já Exibido (✓):
+  - Substituição limpa do slot ffmpeg_source privado ao reabrir o
+    mesmo arquivo no PGM, Preview ou Blocos (evita coalescimento de
+    obs_source_update no libobs), impedindo que o vídeo fique preso
+    apenas no overlay após já ter sido exibido.
+  - Seek inicial (Trim In / start_ms) aplicado em on_obs_media_started
+    após a abertura real da mídia.
+* Fim do Flash Inicial de Overlay Configurado com Atraso:
+  - Quando o overlay está configurado com atraso (> 0 s), modo Manual
+    ou Cue Point, permanece oculto desde o carregamento (sem aparecer
+    rapidamente e sumir), exibindo somente no tempo configurado.
+
 [v1.7.4] — Correções de Reprodução Repetida, Preload em 00:00 & Áudio
 --------------------------------------------------------------------
 * Reprodução de Vídeos Repetidos & Itens Exibidos em Blocos (✓):

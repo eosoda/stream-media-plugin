@@ -50,4 +50,4 @@ Read only the document matching your current branch of work:
 - **Changing WebSocket 5.x commands/events, Browser Layer JS events, OBS Hotkeys, or JSON schemas** → read [`docs/api-and-integrations.md`](docs/api-and-integrations.md)
 - **Creating, cloning, or validating Overlay Templates (GC / Lower Thirds) and `sm-template-manifest` schemas** → read [`docs/overlay-templates.md`](docs/overlay-templates.md)
 - **Editing CMake presets, `build-windows.ps1`, Inno Setup installer, upgrade detection, Authenticode signing, or local release policy** → read [`docs/build-packaging-and-ci.md`](docs/build-packaging-and-ci.md)
-- **Reviewing release history and shipped features (v1.0.0 → v1.7.4)** → read [`docs/changelog.md`](docs/changelog.md)
+- **Reviewing release history and shipped features (v1.0.0 → v1.7.5)** → read [`docs/changelog.md`](docs/changelog.md)

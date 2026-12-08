@@ -2,6 +2,19 @@
   StreamMedia Engine — Version History (Changelog)
 ====================================================================
 
+[v1.7.5] — Same-Video PGM Replay & Zero-Flash Delayed Overlay
+--------------------------------------------------------------------
+* Reliable Replay of Already-Played Videos (✓):
+  - Replaces the private ffmpeg_source slot cleanly on reopen so
+    libobs deferred obs_source_update coalescing cannot leave a
+    replayed same-file item stuck showing only its overlay.
+  - Moves initial Trim In / start_ms seeking to on_obs_media_started
+    once media is actually open.
+* Eliminated Initial Overlay Flash When Delayed / Manual / Cue:
+  - Overlays configured with a start delay (> 0 s), Manual, or Cue
+    Point stay hidden from frame 0 in both Preview and Program,
+    appearing immediately on load only when configured for 0 s delay.
+
 [v1.7.4] — Repeat Playback, 00:00 Sequential Start & Instant Audio
 --------------------------------------------------------------------
 * Repeated File & Played Block Replay (✓) Fixes:

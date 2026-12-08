@@ -6,6 +6,18 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [V
 
 ---
 
+## [1.7.5] — 2026-12-08
+
+### Corrigido
+- **Replay confiável do mesmo vídeo já exibido (`✓`) no PGM/Preview/Blocos** (`src/video/video-engine.{h,cpp}`, `tests/video-tests/video-tests.cpp`):
+  - Corrigido o coalescimento de `obs_source_update()` adiado no `libobs` (`ffmpeg_source_update` ignorava a reabertura quando `local_file` voltava ao mesmo caminho após `obs_source_media_stop`), substituindo o `ffmpeg_source` privado do slot por uma nova instância limpa (`sm_video_slot_needs_fresh_source()` + `release_retired_slot()` fora de `mutex_`) sempre que um slot já usado é reaberto; vídeos marcados como exibidos (`✓`) agora tocam normalmente em qualquer repetição sem ficar presos apenas no overlay.
+  - Corrigido o seek inicial (`trim_in_ms` / `pending_start_seek_ms_`) para executar em `on_obs_media_started()` / `commit_pending_slot_locked()` depois que a mídia é aberta (em vez de antes do `obs_source_deferred_update()`).
+- **Eliminação do flash inicial do overlay quando configurado com atraso ou modo Manual/Cue** (`src/overlay/overlay-template.{h,cpp}`, `src/stream-media.cpp`, `tests/browser-tests/browser-tests.cpp`):
+  - Novo helper `sm_template_decide_stage_overlay()` unifica a decisão de estágio em `evaluate_active_item_overlay_for_stage_locked()` para templates e Browser customizado: o overlay só aparece imediatamente no carregamento quando configurado para início automático imediato (`delay_ms == 0`), mantendo `settings_.browser.visible = false` desde o frame 0 quando há atraso (`delay_ms > 0`), modo *Manual* ou *Cue Point* (tanto no Preview quanto no Programa).
+  - `show_template_overlay()` agora restaura `browser.visible = true` antes de disparar o evento quando o timer de atraso ou acionamento manual revela o overlay, e `restore_active_item_overlay_if_pending()` avalia o estágio antes de aplicar a Browser Layer.
+
+---
+
 ## [1.7.4] — 2026-12-07
 
 ### Corrigido

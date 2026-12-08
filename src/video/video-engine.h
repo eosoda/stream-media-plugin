@@ -81,6 +81,8 @@ sm_video_validation_t sm_video_validate_file(const std::string &file_path, bool 
 sm_video_validation_t sm_video_validate_media_file(const std::string &file_path, bool check_disk_exists = true);
 sm_trim_eval_t sm_video_evaluate_trim(int64_t position_ms, int64_t duration_ms, int64_t trim_in_ms,
 				      int64_t trim_out_ms, bool loop);
+bool sm_video_slot_needs_fresh_source(bool force_reopen, const std::string &current_loaded_file,
+				      const std::string &target_file);
 
 #if defined(SM_HAS_OBS) && !defined(SM_STANDALONE_TESTS)
 struct sm_video_render_snapshot_t {
@@ -230,12 +232,19 @@ private:
 		sm_video_engine_t *engine = nullptr;
 		int slot = 0;
 	};
+	struct retired_slot_t {
+		obs_source_t *slot = nullptr;
+		obs_source_t *owner = nullptr;
+		bool was_showing = false;
+		bool was_active = false;
+	};
+	static void release_retired_slot(retired_slot_t &retired);
 
 	obs_source_t *create_ffmpeg_child_locked(const sm_video_settings_t &cfg);
 	obs_source_t *create_image_child_locked(const std::string &file_path);
 	obs_source_t *slot_source_locked(int slot) const;
-	void sync_obs_slot_settings_locked(obs_source_t *slot_src, const sm_video_settings_t &cfg,
-					   bool force_reopen = true);
+	void sync_obs_slot_settings_locked(int slot_idx, const sm_video_settings_t &cfg, bool force_reopen = true,
+					   retired_slot_t *out_retired = nullptr);
 	void sync_image_slot_settings_locked(int slot, const std::string &file_path);
 	void connect_slot_signals_locked(int slot);
 	void disconnect_slot_signals_locked(int slot);

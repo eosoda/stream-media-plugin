@@ -2229,6 +2229,35 @@ bool sm_template_resolve_hide_on_stop(const sm_overlay_template_def_t *tpl_def, 
 	return true;
 }
 
+sm_overlay_stage_decision_t sm_template_decide_stage_overlay(sm_template_start_behavior_t start_behavior, int delay_ms,
+							     int auto_hide_sec, bool in_program,
+							     bool trigger_stage_enter)
+{
+	sm_overlay_stage_decision_t dec;
+	const int clamped_delay = std::clamp(delay_ms, 0, 60000);
+	const int clamped_hide = std::max(0, auto_hide_sec);
+
+	if (start_behavior == sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW) {
+		if (clamped_delay > 0) {
+			dec.show_immediately = false;
+			dec.browser_visible = false;
+			if (in_program && trigger_stage_enter) {
+				dec.arm_delay_timer = true;
+				dec.delay_ms = clamped_delay;
+			}
+			dec.auto_hide_sec = 0;
+		} else if (trigger_stage_enter || !in_program) {
+			dec.show_immediately = true;
+			dec.browser_visible = true;
+			dec.auto_hide_sec = (in_program && trigger_stage_enter) ? clamped_hide : 0;
+		} else {
+			dec.show_immediately = false;
+			dec.browser_visible = false;
+		}
+	}
+	return dec;
+}
+
 std::string sm_template_def_to_json(const sm_overlay_template_def_t &def)
 {
 	std::ostringstream oss;

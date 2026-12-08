@@ -861,6 +861,12 @@ int main()
 		SM_CHECK(rep_eng.get_status().state == sm_playback_state_t::SM_MEDIA_STATE_ENDED);
 
 		// Repeating the exact same file path with force_restart=true resets state, position, and end guard
+		SM_CHECK(!sm_video_slot_needs_fresh_source(true, "", "a.mp4"));
+		SM_CHECK(sm_video_slot_needs_fresh_source(true, "a.mp4", "a.mp4"));
+		SM_CHECK(sm_video_slot_needs_fresh_source(true, "b.mp4", "a.mp4"));
+		SM_CHECK(!sm_video_slot_needs_fresh_source(false, "a.mp4", "a.mp4"));
+		SM_CHECK(!sm_video_slot_needs_fresh_source(true, "a.mp4", ""));
+
 		SM_CHECK(rep_eng.preload_next(rs));
 		SM_CHECK(rep_eng.preloaded_file_path() == rep_file.string());
 		rep_eng.apply_settings(rs, true);
@@ -870,6 +876,26 @@ int main()
 		SM_CHECK(rep_eng.preloaded_file_path().empty());
 		rep_eng.simulate_natural_end_for_test();
 		SM_CHECK(rep_ends == 2);
+
+		// Consecutive replays after both SM_END_CLEAR_SCREEN and SM_END_FREEZE_LAST_FRAME
+		for (auto eb : {sm_end_behavior_t::SM_END_CLEAR_SCREEN, sm_end_behavior_t::SM_END_FREEZE_LAST_FRAME}) {
+			rs.end_behavior = eb;
+			rep_eng.apply_settings(rs, true);
+			SM_CHECK(rep_eng.get_status().state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+			SM_CHECK(rep_eng.get_status().position_ms == 500);
+			rep_eng.simulate_natural_end_for_test();
+			SM_CHECK(rep_eng.get_status().state == sm_playback_state_t::SM_MEDIA_STATE_ENDED);
+
+			SM_CHECK(rep_eng.play());
+			SM_CHECK(rep_eng.get_status().state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+			rep_eng.simulate_natural_end_for_test();
+
+			SM_CHECK(rep_eng.restart());
+			SM_CHECK(rep_eng.get_status().state == sm_playback_state_t::SM_MEDIA_STATE_PLAYING);
+			SM_CHECK(rep_eng.get_status().position_ms == 500);
+			rep_eng.simulate_natural_end_for_test();
+		}
+		SM_CHECK(rep_ends == 8);
 
 		// Block replay & sequential traversal must NEVER skip items marked played=true
 		sm_playlist_item_t blk_hdr = sm_playlist_make_header_item("Bloco Replay");

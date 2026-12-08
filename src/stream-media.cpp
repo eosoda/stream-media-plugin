@@ -2699,35 +2699,68 @@ public:
 
 	bool show_template_overlay(const std::string &item_id)
 	{
+		const auto reg = sm_get_all_overlay_templates();
 		bool found = false;
 		bool is_live = false;
+		bool ensure_browser_loaded = false;
+		sm_browser_settings_t bs_copy;
 		{
 			std::lock_guard<std::mutex> lock(state_mutex_);
 			if (item_id.empty()) {
-				sm_template_show_armed_or_first(&base_browser_settings_.template_data,
-								base_browser_settings_.template_data.links_enabled);
+				const bool activated =
+					sm_template_show_armed_or_first(
+						&base_browser_settings_.template_data,
+						base_browser_settings_.template_data.links_enabled) ||
+					sm_template_data_has_visible_slot(base_browser_settings_.template_data);
 				found = true;
 				is_live = true;
+				if (activated) {
+					overlay_reset_on_stop_ = false;
+					settings_.browser = base_browser_settings_;
+					settings_.browser.enabled = true;
+					settings_.browser.visible = true;
+					materialize_browser_for_template(&settings_.browser, reg);
+					bs_copy = settings_.browser;
+					ensure_browser_loaded = true;
+					template_auto_show_pending_ = false;
+					template_auto_show_delay_ms_ = 0.0;
+				}
 			} else {
 				for (auto &it : settings_.playlist) {
-					if (it.id == item_id) {
-						sm_template_show_armed_or_first(&it.overlay_template_data,
-										it.overlay_template_data.links_enabled);
-						found = true;
-						is_live = (settings_.active_item_id == item_id);
-						if (is_live) {
-							template_auto_show_pending_ = false;
-							template_auto_show_delay_ms_ = 0.0;
+					if (it.id != item_id)
+						continue;
+					const bool activated =
+						sm_template_show_armed_or_first(
+							&it.overlay_template_data,
+							it.overlay_template_data.links_enabled) ||
+						sm_template_data_has_visible_slot(it.overlay_template_data);
+					found = true;
+					is_live = (!settings_.active_item_id.empty() &&
+						   settings_.active_item_id == item_id);
+					if (is_live) {
+						template_auto_show_pending_ = false;
+						template_auto_show_delay_ms_ = 0.0;
+						if (activated) {
+							overlay_reset_on_stop_ = false;
+							bs_copy = active_item_browser_settings_locked(reg);
+							bs_copy.enabled = true;
+							bs_copy.visible = true;
+							settings_.browser = bs_copy;
+							ensure_browser_loaded = true;
 						}
-						break;
 					}
+					break;
 				}
 			}
 		}
 		if (!found)
 			return false;
-		if (is_live)
-			dispatch_template_event(false);
+		if (is_live) {
+			const uint64_t gen_before = browser_.content_generation();
+			if (ensure_browser_loaded)
+				apply_browser_runtime_settings(bs_copy);
+			dispatch_template_event(ensure_browser_loaded && browser_.content_generation() != gen_before);
+		}
 		sync_settings_to_obs_data();
 		schedule_dock_refresh();
 		return true;
@@ -3350,42 +3383,38 @@ private:
 			tpl_def, &base_browser_settings_.template_data, &pit->overlay_template_data);
 		const int hide_sec = sm_template_resolve_auto_hide_sec(
 			tpl_def, &base_browser_settings_.template_data, &pit->overlay_template_data);
+		const sm_overlay_stage_decision_t dec =
+			sm_template_decide_stage_overlay(start_b, delay_ms, hide_sec, in_program, trigger_stage_enter);
 
 		if (settings_.browser.overlay_mode == sm_overlay_mode_t::SM_OVERLAY_MODE_TEMPLATE) {
 			if (sm_template_data_total_entries(pit->overlay_template_data) == 0) {
-				template_auto_show_pending_ = false;
-				template_auto_show_delay_ms_ = 0.0;
-				return;
-			}
-			if (!in_program) {
-				// OBS Studio Mode Preview: keep armed/first overlay visible so operator previews Video + Overlay together.
+				settings_.browser.visible = false;
 				template_auto_show_pending_ = false;
 				template_auto_show_delay_ms_ = 0.0;
 				template_auto_hide_ms_ = 0.0;
-				sm_template_show_armed_or_first(&pit->overlay_template_data,
-								pit->overlay_template_data.links_enabled);
-				settings_.browser.visible = true;
-			} else if (trigger_stage_enter && start_b == sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW) {
-				if (delay_ms > 0) {
-					sm_template_clear_slots(&pit->overlay_template_data);
-					template_auto_show_pending_ = true;
-					template_auto_show_delay_ms_ = static_cast<double>(delay_ms);
-					template_auto_show_for_browser_ = false;
-					template_auto_hide_ms_ = 0.0;
-				} else {
-					template_auto_show_pending_ = false;
-					template_auto_show_delay_ms_ = 0.0;
-					if (sm_template_show_armed_or_first(&pit->overlay_template_data,
-									    pit->overlay_template_data.links_enabled)) {
-						settings_.browser.visible = true;
-						template_auto_hide_ms_ =
-							(hide_sec > 0) ? (static_cast<double>(hide_sec) * 1000.0) : 0.0;
-					}
-				}
-			} else if (trigger_stage_enter) {
+				return;
+			}
+			if (dec.show_immediately) {
 				template_auto_show_pending_ = false;
 				template_auto_show_delay_ms_ = 0.0;
+				if (sm_template_show_armed_or_first(&pit->overlay_template_data,
+								    pit->overlay_template_data.links_enabled)) {
+					settings_.browser.visible = true;
+					template_auto_hide_ms_ = (dec.auto_hide_sec > 0)
+									 ? (static_cast<double>(dec.auto_hide_sec) * 1000.0)
+									 : 0.0;
+				} else {
+					settings_.browser.visible = false;
+					template_auto_hide_ms_ = 0.0;
+				}
+			} else {
 				sm_template_clear_slots(&pit->overlay_template_data);
+				settings_.browser.visible = false;
+				template_auto_show_pending_ = dec.arm_delay_timer;
+				template_auto_show_delay_ms_ =
+					dec.arm_delay_timer ? static_cast<double>(dec.delay_ms) : 0.0;
+				template_auto_show_for_browser_ = false;
+				template_auto_hide_ms_ = 0.0;
 			}
 			return;
 		}
@@ -3399,28 +3428,18 @@ private:
 		if (!item_has_browser)
 			return;
 
-		if (!in_program) {
+		if (dec.show_immediately) {
+			settings_.browser.visible = true;
 			template_auto_show_pending_ = false;
 			template_auto_show_delay_ms_ = 0.0;
-			settings_.browser.visible = true;
-		} else if (trigger_stage_enter) {
-			if (start_b == sm_template_start_behavior_t::SM_TPL_START_AUTO_SHOW && delay_ms > 0) {
-				settings_.browser.visible = false;
-				template_auto_show_pending_ = true;
-				template_auto_show_delay_ms_ = static_cast<double>(delay_ms);
-				template_auto_show_for_browser_ = true;
-				template_auto_hide_ms_ = 0.0;
-			} else if (start_b == sm_template_start_behavior_t::SM_TPL_START_ON_CUE) {
-				settings_.browser.visible = false;
-				template_auto_show_pending_ = false;
-				template_auto_show_delay_ms_ = 0.0;
-			} else {
-				settings_.browser.visible = true;
-				template_auto_show_pending_ = false;
-				template_auto_show_delay_ms_ = 0.0;
-				template_auto_hide_ms_ =
-					(hide_sec > 0) ? (static_cast<double>(hide_sec) * 1000.0) : 0.0;
-			}
+			template_auto_hide_ms_ =
+				(dec.auto_hide_sec > 0) ? (static_cast<double>(dec.auto_hide_sec) * 1000.0) : 0.0;
+		} else {
+			settings_.browser.visible = false;
+			template_auto_show_pending_ = dec.arm_delay_timer;
+			template_auto_show_delay_ms_ = dec.arm_delay_timer ? static_cast<double>(dec.delay_ms) : 0.0;
+			template_auto_show_for_browser_ = true;
+			template_auto_hide_ms_ = 0.0;
 		}
 	}
 
@@ -4096,19 +4115,21 @@ private:
 	void restore_active_item_overlay_if_pending()
 	{
 		const auto reg = sm_get_all_overlay_templates();
+		const bool in_program = video_.is_owner_active();
 		sm_browser_settings_t bs;
 		{
 			std::lock_guard<std::mutex> lock(state_mutex_);
 			if (!overlay_reset_on_stop_)
 				return;
 			overlay_reset_on_stop_ = false;
-			bs = active_item_browser_settings_locked(reg);
-			settings_.browser = bs;
+			settings_.browser = active_item_browser_settings_locked(reg);
+			evaluate_active_item_overlay_for_stage_locked(reg, in_program, true);
+			bs = settings_.browser;
 		}
 		const uint64_t gen_before = browser_.content_generation();
 		apply_browser_runtime_settings(bs);
 		dispatch_template_event(browser_.content_generation() != gen_before);
-		trigger_active_item_overlay_on_stage_change(video_.is_owner_active());
+		schedule_dock_refresh();
 	}
 
 	void reset_active_playback_and_restore_base_overlay()
